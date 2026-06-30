@@ -18,7 +18,12 @@ Exportable Docs Studio publishing utilities and starter governance repository fo
 - `docs/repository_structure.md`: content structure and generated-output guide.
 - `docs/developer_guide.md`: maintainer architecture, workflows, extension points, and pitfalls.
 - `CONTRIBUTING.md`: contributor setup, test commands, and PR checklist.
+- `NOTICE.md`: attribution and permitted-source notice for the original repository.
 - `scripts/testing/publish/`: focused unit tests for the package and wrapper.
+
+## Attribution
+
+This repository includes functionality and content copied and adapted with permission from Matthew Baker Thompson's `ArchitectureMethod` repository. See `NOTICE.md`.
 
 ## Install
 
