@@ -9,7 +9,15 @@ description = "Exportable Docs Studio publish utilities for SharePoint-ready doc
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+  "PyYAML",
+  "python-docx",
+  "reportlab",
   "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+pandoc-pdf = [
+  "weasyprint",
 ]
 
 [project.scripts]

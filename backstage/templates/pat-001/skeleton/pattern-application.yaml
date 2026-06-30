@@ -1,0 +1,73 @@
+pattern_application:
+  pattern_id: ${{ values.patternId }}
+  implementation_name: "${{ values.implementationName }}"
+  change_reference: "${{ values.changeReference }}"
+  implementation_owner_org_id: "${{ values.implementationOwner }}"
+  implementation_owner_contact: "${{ values.implementationOwnerContact }}"
+
+  systems:
+    consumer_system_id: "${{ values.consumerSystemId }}"
+    producer_system_id: "${{ values.producerSystemId }}"
+    platform_service_dependencies:
+{% if values.platformServiceDependencies and values.platformServiceDependencies.length > 0 %}
+{% for dependency in values.platformServiceDependencies %}
+      - "{{ dependency }}"
+{% endfor %}
+{% else %}
+      - "<optional>"
+{% endif %}
+
+  interface_record:
+    interface_id: "${{ values.interfaceId }}"
+    from_system: "${{ values.consumerSystemId }}"
+    to_system: "${{ values.producerSystemId }}"
+    owner_org_id: "${{ values.implementationOwner }}"
+    status: "${{ values.status }}"
+    protocol: "${{ values.protocol }}"
+    frequency: "${{ values.frequency }}"
+    direction: "${{ values.direction }}"
+    data_classification: "${{ values.dataClassification }}"
+    auth_method: "${{ values.authMethod }}"
+    contract_reference: "${{ values.contractReference }}"
+    contract_version: "${{ values.contractVersion }}"
+
+  reliability_controls:
+    timeout_policy: "${{ values.timeoutPolicy }}"
+    retry_policy: "${{ values.retryPolicy }}"
+    idempotency_strategy: "${{ values.idempotencyStrategy }}"
+    failure_modes_documented: true
+
+  observability:
+    logs_include_interface_id: true
+    logs_include_correlation_id: true
+    dashboard_link: "${{ values.dashboardLink }}"
+    alert_policy_link: "${{ values.alertPolicyLink }}"
+    runbook_link: "${{ values.runbookLink }}"
+
+  security:
+    encryption_in_transit: ${{ values.encryptionInTransit }}
+    authn_authz_model: "${{ values.authnAuthzModel }}"
+    secrets_management_approach: "${{ values.secretsManagementApproach }}"
+
+  standards_assertions:
+    - standard_id: "INT-01"
+      applies: true
+      required_fields_satisfied: true
+      verification_rule_refs:
+        - "Presence: interfaces.interface_id, interfaces.owner_org_id"
+      evidence_links:
+        - "<interface catalog link>"
+      status: "PASS|WARN|FAIL|WAIVED"
+    - standard_id: "INT-03"
+      applies: "${{ values.dataClassification != 'Public' }}"
+      required_fields_satisfied: true
+      verification_rule_refs:
+        - "Conditional: sensitive classification -> auth_method present"
+      evidence_links:
+        - "<security control evidence link>"
+      status: "PASS|WARN|FAIL|WAIVED"
+
+  approval_and_exceptions:
+    fast_path_eligible: ${{ values.fastPathEligible }}
+    waiver_required: ${{ values.waiverRequired }}
+    waiver_reference: "${{ values.waiverReference }}"

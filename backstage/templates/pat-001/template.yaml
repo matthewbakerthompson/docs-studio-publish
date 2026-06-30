@@ -1,0 +1,227 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: pat-001-standard-api-integration
+  title: PAT-001 Standard API Integration
+  description: Generate a starter pattern application record for the standard API integration pattern.
+  tags:
+    - architecture
+    - integration
+    - pattern
+    - pat-001
+    - scaffolder
+  annotations:
+    architecturemethod.io/pattern-id: PAT-001
+    architecturemethod.io/canonical-pattern: DocsStudio/EAFoundations/Patterns/PAT-001_standard_api_integration.v1.md
+    architecturemethod.io/working-pattern: docs/standards/patterns/PAT-001_standard_api_integration.v1.md
+spec:
+  owner: group:default/ea-platform
+  type: architecture-pattern
+  parameters:
+    - title: Implementation context
+      required:
+        - implementationName
+        - changeReference
+        - implementationOwner
+        - implementationOwnerContact
+      properties:
+        implementationName:
+          title: Implementation name
+          type: string
+          description: Team-specific name for this integration implementation.
+        changeReference:
+          title: Change reference
+          type: string
+          description: Ticket, epic, CR, or request identifier.
+        implementationOwner:
+          title: Owner group
+          type: string
+          ui:field: OwnerPicker
+          ui:options:
+            allowedKinds:
+              - Group
+        implementationOwnerContact:
+          title: Owner contact
+          type: string
+          description: Team alias or owning contact.
+    - title: Integration shape
+      required:
+        - consumerSystemId
+        - producerSystemId
+        - interfaceId
+        - status
+        - protocol
+        - frequency
+        - direction
+        - contractReference
+        - contractVersion
+      properties:
+        consumerSystemId:
+          title: Consumer system
+          type: string
+        producerSystemId:
+          title: Producer system
+          type: string
+        interfaceId:
+          title: Interface ID
+          type: string
+        status:
+          title: Interface status
+          type: string
+          enum:
+            - Proposed
+            - Active
+            - Deprecated
+            - Retired
+        protocol:
+          title: Protocol
+          type: string
+          enum:
+            - REST
+            - GraphQL
+            - gRPC
+            - SOAP
+            - Other
+        frequency:
+          title: Frequency
+          type: string
+          enum:
+            - Synchronous
+            - Near real-time
+            - Scheduled
+            - On demand
+        direction:
+          title: Direction
+          type: string
+          enum:
+            - Request-response
+            - Command
+            - Query
+            - Bidirectional
+        dataClassification:
+          title: Data classification
+          type: string
+          default: Internal
+          enum:
+            - Public
+            - Internal
+            - Confidential
+            - Restricted
+        authMethod:
+          title: Auth method
+          type: string
+          default: OAuth2
+          enum:
+            - OAuth2
+            - mTLS
+            - API Key
+            - Other Approved Method
+            - Not Applicable
+        contractReference:
+          title: Contract reference
+          type: string
+          description: Repo path or URL to the interface contract.
+        contractVersion:
+          title: Contract version
+          type: string
+    - title: Reliability and observability
+      required:
+        - timeoutPolicy
+        - retryPolicy
+      properties:
+        timeoutPolicy:
+          title: Timeout policy
+          type: string
+        retryPolicy:
+          title: Retry policy
+          type: string
+          enum:
+            - none
+            - bounded
+        idempotencyStrategy:
+          title: Idempotency strategy
+          type: string
+          description: Required when retries are used.
+        dashboardLink:
+          title: Dashboard link
+          type: string
+        alertPolicyLink:
+          title: Alert policy link
+          type: string
+        runbookLink:
+          title: Runbook link
+          type: string
+    - title: Security and exceptions
+      properties:
+        platformServiceDependencies:
+          title: Platform service dependencies
+          type: array
+          items:
+            type: string
+        encryptionInTransit:
+          title: Encryption in transit
+          type: boolean
+          default: true
+        authnAuthzModel:
+          title: Authn/Authz model
+          type: string
+          default: oauth2
+          enum:
+            - oauth2
+            - mTLS
+            - other approved method
+        secretsManagementApproach:
+          title: Secrets management approach
+          type: string
+          default: approved secret store
+        fastPathEligible:
+          title: Fast-path eligible
+          type: boolean
+          default: true
+        waiverRequired:
+          title: Waiver required
+          type: boolean
+          default: false
+        waiverReference:
+          title: Waiver reference
+          type: string
+  steps:
+    - id: fetch-base
+      name: Fetch PAT-001 starter files
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          patternId: PAT-001
+          implementationName: ${{ parameters.implementationName }}
+          changeReference: ${{ parameters.changeReference }}
+          implementationOwner: ${{ parameters.implementationOwner }}
+          implementationOwnerContact: ${{ parameters.implementationOwnerContact }}
+          consumerSystemId: ${{ parameters.consumerSystemId }}
+          producerSystemId: ${{ parameters.producerSystemId }}
+          interfaceId: ${{ parameters.interfaceId }}
+          status: ${{ parameters.status }}
+          protocol: ${{ parameters.protocol }}
+          frequency: ${{ parameters.frequency }}
+          direction: ${{ parameters.direction }}
+          dataClassification: ${{ parameters.dataClassification }}
+          authMethod: ${{ parameters.authMethod }}
+          contractReference: ${{ parameters.contractReference }}
+          contractVersion: ${{ parameters.contractVersion }}
+          timeoutPolicy: ${{ parameters.timeoutPolicy }}
+          retryPolicy: ${{ parameters.retryPolicy }}
+          idempotencyStrategy: ${{ parameters.idempotencyStrategy }}
+          dashboardLink: ${{ parameters.dashboardLink }}
+          alertPolicyLink: ${{ parameters.alertPolicyLink }}
+          runbookLink: ${{ parameters.runbookLink }}
+          platformServiceDependencies: ${{ parameters.platformServiceDependencies }}
+          encryptionInTransit: ${{ parameters.encryptionInTransit }}
+          authnAuthzModel: ${{ parameters.authnAuthzModel }}
+          secretsManagementApproach: ${{ parameters.secretsManagementApproach }}
+          fastPathEligible: ${{ parameters.fastPathEligible }}
+          waiverRequired: ${{ parameters.waiverRequired }}
+          waiverReference: ${{ parameters.waiverReference }}
+  output:
+    links:
+      - title: PAT-001 TechDocs definition
+        url: ../../techdocs/pat-001/catalog-info.yaml

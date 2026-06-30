@@ -1,20 +1,47 @@
 # Docs Studio Publish
 
-Exportable Docs Studio publishing utilities for building, validating, dry-running, and publishing SharePoint-ready documentation packages.
+Exportable Docs Studio publishing utilities and starter governance repository for building, validating, dry-running, and publishing standards, patterns, principles, and supporting documentation.
 
 ## What Is Included
 
 - `docs_studio_publish/`: reusable Python package.
+- `DocsStudio/EAFoundations/`: source governance content organized by principles, standards, and patterns.
+- `docs/EAFoundations/`: generated/reference EA foundation catalogs used by the build pipeline.
+- `docs/single_source/`: build configuration, reusable chunks, fragments, schemas, glossary, and export templates.
+- `scripts/build_single_source_doc_system.py`: builds the canonical model, HTML site, DOCX/PDF/HTML document outputs, and SharePoint package.
+- `scripts/template_engine.py`: resolves variables, chunks, fragments, and lightweight frontmatter.
 - `scripts/sharepoint_connector.py`: legacy-compatible wrapper for existing automation.
+- `backstage/`: curated Backstage catalog, entity, template, and TechDocs seed assets.
 - `examples/doc_system_config.sample.json`: SharePoint publish-settings sample.
 - `docs/sharepoint_publish_runbook.md`: setup and operating runbook.
 - `docs/publish_package_contract.md`: manifest, CLI, and evidence contract.
+- `docs/repository_structure.md`: content structure and generated-output guide.
 - `scripts/testing/publish/`: focused unit tests for the package and wrapper.
 
 ## Install
 
 ```powershell
 python -m pip install -e .
+```
+
+For best DOCX/PDF/HTML output, install Pandoc on the workstation. Without Pandoc, the build uses Python fallback exporters for DOCX and PDF where available.
+
+## Build The Docs System
+
+```powershell
+python .\scripts\build_single_source_doc_system.py
+```
+
+For Pandoc-backed DOCX/PDF/HTML exports:
+
+```powershell
+python .\scripts\build_single_source_doc_system.py --with-pandoc
+```
+
+Outputs are written under:
+
+```text
+artifacts/doc_system/
 ```
 
 ## Validate A Package
@@ -34,6 +61,19 @@ Dry-run validates the local package and writes evidence without SharePoint crede
 ## Live Publish
 
 See `docs/sharepoint_publish_runbook.md` for Azure app registration assumptions, safer secret handling, and troubleshooting.
+
+## Backstage
+
+The `backstage/` folder contains portable seed assets:
+
+- `catalog/`: Backstage location descriptors.
+- `entities/`: catalog entities for EA foundations and pilot examples.
+- `templates/`: scaffolder template seed assets.
+- `techdocs/`: TechDocs wrapper content.
+
+The generated Backstage sandbox runtime from the source repository is intentionally excluded. Import these assets into an existing Backstage instance or a dedicated Backstage app.
+
+See `backstage/README.md` for notes on Scaffolder template files that contain pre-render YAML/template expressions.
 
 ## Test
 

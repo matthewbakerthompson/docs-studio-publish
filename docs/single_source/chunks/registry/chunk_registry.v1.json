@@ -1,0 +1,2689 @@
+{
+  "version": "v1",
+  "generated_for": "Docs Studio semantic chunking",
+  "chunks": [
+    {
+      "id": "cross.governance.approval_record.v1",
+      "path": "cross/governance/approval_record.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "guideline",
+        "work_instruction",
+        "pattern",
+        "principle"
+      ],
+      "owner_group": "Architecture Review Board",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "medium"
+    },
+    {
+      "id": "cross.governance.change_history.v1",
+      "path": "cross/governance/change_history.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "cross.governance.classification_notice.internal.v1",
+      "path": "cross/governance/classification_notice_internal.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "cross.governance.document_footer.v1",
+      "path": "cross/governance/document_footer.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "cross.governance.exception_process.standard.v1",
+      "path": "cross/governance/exception_process_standard.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard"
+      ],
+      "owner_group": "Architecture Review Board",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "medium"
+    },
+    {
+      "id": "cross.governance.glossary_reference.v1",
+      "path": "cross/governance/glossary_reference.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "guideline",
+        "work_instruction",
+        "pattern",
+        "principle"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "cross.governance.references_framework_block.v1",
+      "path": "cross/governance/references_framework_block.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "guideline",
+        "pattern"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "cross.governance.verification_evidence_block.v1",
+      "path": "cross/governance/verification_evidence_block.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "work_instruction"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "medium"
+    },
+    {
+      "id": "cross.governance.version_control_record.v1",
+      "path": "cross/governance/version_control_record.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "guideline",
+        "work_instruction",
+        "pattern",
+        "principle"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "cross.traceability.control_evidence_map.v1",
+      "path": "cross/traceability/control_evidence_map.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard"
+      ],
+      "owner_group": "Architecture Governance",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "medium"
+    },
+    {
+      "id": "cross.traceability.principles_standards_patterns.v1",
+      "path": "cross/traceability/principles_standards_patterns.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "guideline",
+        "pattern",
+        "principle"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "medium"
+    },
+    {
+      "id": "ea.title.pattern.pat-001.v1",
+      "title": "PAT-001 - {{chunk:ea.title.pattern.pat-001.v1}}",
+      "path": "ea/titles/patterns/PAT-001.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.pattern.pat-002.v1",
+      "title": "PAT-002 - {{chunk:ea.title.pattern.pat-002.v1}}",
+      "path": "ea/titles/patterns/PAT-002.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.pattern.pat-003.v1",
+      "title": "PAT-003 - {{chunk:ea.title.pattern.pat-003.v1}}",
+      "path": "ea/titles/patterns/PAT-003.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.pattern.pat-006.v1",
+      "title": "PAT-006 - Vendor Onboarding & Risk Assessment Pattern",
+      "path": "ea/titles/patterns/PAT-006.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.bsa-01.v1",
+      "title": "BSA-01 - Architecture decisions should support business outcomes",
+      "path": "ea/titles/principles/BSA-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.bsa-02.v1",
+      "title": "BSA-02 - Prefer enterprise value over local optimization",
+      "path": "ea/titles/principles/BSA-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.bsa-03.v1",
+      "title": "BSA-03 - Make trade-offs explicit",
+      "path": "ea/titles/principles/BSA-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.bsa-04.v1",
+      "title": "BSA-04 - Align architecture to how the organization operates",
+      "path": "ea/titles/principles/BSA-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.dea-01.v1",
+      "title": "DEA-01 - Treat data as a shared enterprise asset",
+      "path": "ea/titles/principles/DEA-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.dea-02.v1",
+      "title": "DEA-02 - Ensure data is understandable, discoverable, and traceable",
+      "path": "ea/titles/principles/DEA-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.dea-03.v1",
+      "title": "DEA-03 - Align data design with sensitivity and risk",
+      "path": "ea/titles/principles/DEA-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.dea-04.v1",
+      "title": "DEA-04 - Design for responsible data use over time",
+      "path": "ea/titles/principles/DEA-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.src-01.v1",
+      "title": "SRC-01 - Prefer simplicity over unnecessary complexity",
+      "path": "ea/titles/principles/SRC-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.src-02.v1",
+      "title": "SRC-02 - Reuse before building new capabilities",
+      "path": "ea/titles/principles/SRC-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.src-03.v1",
+      "title": "SRC-03 - Favor consistent approaches across the enterprise",
+      "path": "ea/titles/principles/SRC-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.src-04.v1",
+      "title": "SRC-04 - Avoid creating isolated or one-off solutions",
+      "path": "ea/titles/principles/SRC-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.srd-01.v1",
+      "title": "SRD-01 - Address security and risk early",
+      "path": "ea/titles/principles/SRD-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.srd-02.v1",
+      "title": "SRD-02 - Design with least privilege and clear access boundaries",
+      "path": "ea/titles/principles/SRD-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.srd-03.v1",
+      "title": "SRD-03 - Make risk explicit and understandable",
+      "path": "ea/titles/principles/SRD-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.srd-04.v1",
+      "title": "SRD-04 - Prefer built-in and proven security capabilities",
+      "path": "ea/titles/principles/SRD-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.sro-01.v1",
+      "title": "SRO-01 - Design for sustainable scale",
+      "path": "ea/titles/principles/SRO-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.sro-02.v1",
+      "title": "SRO-02 - Expect failure and design for recovery",
+      "path": "ea/titles/principles/SRO-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.sro-03.v1",
+      "title": "SRO-03 - Make operability a first-class concern",
+      "path": "ea/titles/principles/SRO-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.principle.sro-04.v1",
+      "title": "SRO-04 - Prefer automation over manual intervention",
+      "path": "ea/titles/principles/SRO-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-01.v1",
+      "title": "APP-01 - Application ownership must be defined",
+      "path": "ea/titles/standards/APP-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-02.v1",
+      "title": "APP-02 - Applications must have a defined purpose and scope",
+      "path": "ea/titles/standards/APP-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-03.v1",
+      "title": "APP-03 - Application responsibilities must be clearly separated",
+      "path": "ea/titles/standards/APP-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-04.v1",
+      "title": "APP-04 - Configuration must be externalized from application code",
+      "path": "ea/titles/standards/APP-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-05.v1",
+      "title": "APP-05 - Applications must be designed to support change",
+      "path": "ea/titles/standards/APP-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-06.v1",
+      "title": "APP-06 - Application dependencies must be explicit",
+      "path": "ea/titles/standards/APP-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-07.v1",
+      "title": "APP-07 - Applications must handle errors and failures predictably",
+      "path": "ea/titles/standards/APP-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-08.v1",
+      "title": "APP-08 - Application logging must support operations and risk management",
+      "path": "ea/titles/standards/APP-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-09.v1",
+      "title": "APP-09 - Application lifecycle states must be managed",
+      "path": "ea/titles/standards/APP-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.app-10.v1",
+      "title": "APP-10 - Redundant application capabilities must be evaluated",
+      "path": "ea/titles/standards/APP-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-01.v1",
+      "title": "DATA-01 - Data ownership and stewardship must be defined",
+      "path": "ea/titles/standards/DATA-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-02.v1",
+      "title": "DATA-02 - Data must be classified and handled appropriately",
+      "path": "ea/titles/standards/DATA-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-03.v1",
+      "title": "DATA-03 - Authoritative sources of data must be identified",
+      "path": "ea/titles/standards/DATA-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-04.v1",
+      "title": "DATA-04 - Data movement must be intentional and documented",
+      "path": "ea/titles/standards/DATA-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-05.v1",
+      "title": "DATA-05 - Data duplication must be minimized and understood",
+      "path": "ea/titles/standards/DATA-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-06.v1",
+      "title": "DATA-06 - Data structures and definitions must be understandable",
+      "path": "ea/titles/standards/DATA-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-07.v1",
+      "title": "DATA-07 - Data access must be controlled and appropriate",
+      "path": "ea/titles/standards/DATA-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-08.v1",
+      "title": "DATA-08 - Data retention and disposal must be managed",
+      "path": "ea/titles/standards/DATA-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-09.v1",
+      "title": "DATA-09 - Analytical and operational data uses must be delineated",
+      "path": "ea/titles/standards/DATA-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-10.v1",
+      "title": "DATA-10 - Data lineage and traceability must be supported where required",
+      "path": "ea/titles/standards/DATA-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.data-11.v1",
+      "title": "DATA-11 - Data quality expectations should be defined for critical datasets",
+      "path": "ea/titles/standards/DATA-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-01.v1",
+      "title": "GOV-01 - Eligible changes must undergo standards evaluation",
+      "path": "ea/titles/standards/GOV-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-02.v1",
+      "title": "GOV-02 - Permitting must be used when deviations are required",
+      "path": "ea/titles/standards/GOV-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-03.v1",
+      "title": "GOV-03 - Waivers must be explicit approved and time-boxed",
+      "path": "ea/titles/standards/GOV-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-04.v1",
+      "title": "GOV-04 - Governance evidence must be retained for auditability",
+      "path": "ea/titles/standards/GOV-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-05.v1",
+      "title": "GOV-05 - Standards and reference catalogs must be versioned and reviewed",
+      "path": "ea/titles/standards/GOV-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-06.v1",
+      "title": "GOV-06 - Standards compliance should be measurable",
+      "path": "ea/titles/standards/GOV-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-07.v1",
+      "title": "GOV-07 - Fast-path eligible work should prefer approved patterns",
+      "path": "ea/titles/standards/GOV-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-08.v1",
+      "title": "GOV-08 - Significant decisions should be recorded and discoverable",
+      "path": "ea/titles/standards/GOV-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-09.v1",
+      "title": "GOV-09 - Standards evaluation should be packaged by change type",
+      "path": "ea/titles/standards/GOV-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-10.v1",
+      "title": "GOV-10 - Critical asset records must be reviewed on a defined cadence",
+      "path": "ea/titles/standards/GOV-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-11.v1",
+      "title": "GOV-11 - Exceptions must be recorded in a centralized register",
+      "path": "ea/titles/standards/GOV-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.gov-12.v1",
+      "title": "GOV-12 - Standards ownership and maintenance responsibilities must be explicit",
+      "path": "ea/titles/standards/GOV-12.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-01.v1",
+      "title": "INT-01 - Interfaces must be inventoried and owned",
+      "path": "ea/titles/standards/INT-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-02.v1",
+      "title": "INT-02 - Interfaces must declare protocol frequency and direction",
+      "path": "ea/titles/standards/INT-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-03.v1",
+      "title": "INT-03 - Sensitive interfaces must declare classification and authentication",
+      "path": "ea/titles/standards/INT-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-04.v1",
+      "title": "INT-04 - Interfaces must protect data in transit",
+      "path": "ea/titles/standards/INT-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-05.v1",
+      "title": "INT-05 - Interfaces must be designed for safe failure modes",
+      "path": "ea/titles/standards/INT-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-06.v1",
+      "title": "INT-06 - Integrations must be observable",
+      "path": "ea/titles/standards/INT-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-07.v1",
+      "title": "INT-07 - Interface changes must be versioned and communicated",
+      "path": "ea/titles/standards/INT-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-08.v1",
+      "title": "INT-08 - Interfaces must have an explicit contract appropriate to protocol",
+      "path": "ea/titles/standards/INT-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-09.v1",
+      "title": "INT-09 - Interfaces must minimize data exposure",
+      "path": "ea/titles/standards/INT-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-10.v1",
+      "title": "INT-10 - Critical interfaces should define throughput and protection expectations",
+      "path": "ea/titles/standards/INT-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-11.v1",
+      "title": "INT-11 - Interfaces should support safe retry and idempotency where appropriate",
+      "path": "ea/titles/standards/INT-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-12.v1",
+      "title": "INT-12 - Interfaces must be reviewed and retired intentionally",
+      "path": "ea/titles/standards/INT-12.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-13.v1",
+      "title": "INT-13 - External SaaS integrations must enforce trust boundary controls",
+      "path": "ea/titles/standards/INT-13.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.int-14.v1",
+      "title": "INT-14 - SaaS integrations must follow the enterprise control profile",
+      "path": "ea/titles/standards/INT-14.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-01.v1",
+      "title": "OPS-01 - Critical systems must have service tiering and operational ownership",
+      "path": "ea/titles/standards/OPS-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-02.v1",
+      "title": "OPS-02 - Critical systems must have monitoring alerting and log retention",
+      "path": "ea/titles/standards/OPS-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-03.v1",
+      "title": "OPS-03 - Critical systems must have incident response readiness",
+      "path": "ea/titles/standards/OPS-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-04.v1",
+      "title": "OPS-04 - Critical systems must meet recovery expectations",
+      "path": "ea/titles/standards/OPS-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-05.v1",
+      "title": "OPS-05 - Operational changes must be automated and traceable",
+      "path": "ea/titles/standards/OPS-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-06.v1",
+      "title": "OPS-06 - Compliance verification should be continuous for critical assets",
+      "path": "ea/titles/standards/OPS-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-07.v1",
+      "title": "OPS-07 - Critical systems should define SLOs and escalation expectations",
+      "path": "ea/titles/standards/OPS-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-08.v1",
+      "title": "OPS-08 - Capacity and performance expectations should be considered for critical systems",
+      "path": "ea/titles/standards/OPS-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-09.v1",
+      "title": "OPS-09 - Dependency and supplier monitoring should be defined for critical services",
+      "path": "ea/titles/standards/OPS-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-10.v1",
+      "title": "OPS-10 - Post-incident reviews should be performed for high-impact incidents",
+      "path": "ea/titles/standards/OPS-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-11.v1",
+      "title": "OPS-11 - Release and operational change procedures should support safe rollback",
+      "path": "ea/titles/standards/OPS-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.ops-12.v1",
+      "title": "OPS-12 - Operational documentation should be discoverable for critical services",
+      "path": "ea/titles/standards/OPS-12.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-01.v1",
+      "title": "PLAT-01 - Hosting model and provider must be declared for systems",
+      "path": "ea/titles/standards/PLAT-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-02.v1",
+      "title": "PLAT-02 - Platform dependencies must be explicit",
+      "path": "ea/titles/standards/PLAT-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-03.v1",
+      "title": "PLAT-03 - Configuration management must be used for platform components",
+      "path": "ea/titles/standards/PLAT-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-04.v1",
+      "title": "PLAT-04 - Sensitive data stores must use encryption at rest",
+      "path": "ea/titles/standards/PLAT-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-05.v1",
+      "title": "PLAT-05 - Backup and restore must be implemented for critical tiers",
+      "path": "ea/titles/standards/PLAT-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-06.v1",
+      "title": "PLAT-06 - Vulnerability monitoring and remediation expectations should exist",
+      "path": "ea/titles/standards/PLAT-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-07.v1",
+      "title": "PLAT-07 - Environment separation must be maintained for critical systems",
+      "path": "ea/titles/standards/PLAT-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-08.v1",
+      "title": "PLAT-08 - Network boundaries and segmentation should be designed for risk",
+      "path": "ea/titles/standards/PLAT-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-09.v1",
+      "title": "PLAT-09 - Systems should support cost allocation through tagging and ownership metadata",
+      "path": "ea/titles/standards/PLAT-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-10.v1",
+      "title": "PLAT-10 - Cryptographic key management must be defined for sensitive assets",
+      "path": "ea/titles/standards/PLAT-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-11.v1",
+      "title": "PLAT-11 - Standard platform baselines should be used for critical services",
+      "path": "ea/titles/standards/PLAT-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.plat-12.v1",
+      "title": "PLAT-12 - Patch and vulnerability remediation expectations should be defined",
+      "path": "ea/titles/standards/PLAT-12.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-01.v1",
+      "title": "SEC-01 - Identity and authentication must be defined for access paths",
+      "path": "ea/titles/standards/SEC-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-02.v1",
+      "title": "SEC-02 - Least privilege must be enforced for privileged access",
+      "path": "ea/titles/standards/SEC-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-03.v1",
+      "title": "SEC-03 - Secrets and credentials must be managed securely",
+      "path": "ea/titles/standards/SEC-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-04.v1",
+      "title": "SEC-04 - Vulnerability monitoring and scanning should be performed",
+      "path": "ea/titles/standards/SEC-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-05.v1",
+      "title": "SEC-05 - Threat modeling or risk assessment must be performed for high-impact changes",
+      "path": "ea/titles/standards/SEC-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-06.v1",
+      "title": "SEC-06 - Data leakage prevention controls must exist for regulated flows",
+      "path": "ea/titles/standards/SEC-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-07.v1",
+      "title": "SEC-07 - Security logging and audit trails must support investigation for critical assets",
+      "path": "ea/titles/standards/SEC-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-08.v1",
+      "title": "SEC-08 - Security testing should be performed for high-impact application changes",
+      "path": "ea/titles/standards/SEC-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-09.v1",
+      "title": "SEC-09 - Vulnerability remediation SLAs should be defined for critical tiers",
+      "path": "ea/titles/standards/SEC-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-10.v1",
+      "title": "SEC-10 - Secrets must be centrally managed and rotated for critical systems",
+      "path": "ea/titles/standards/SEC-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-11.v1",
+      "title": "SEC-11 - Regulated data should not be used in non-production without controls",
+      "path": "ea/titles/standards/SEC-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-12.v1",
+      "title": "SEC-12 - Cryptographic key management should include lifecycle controls",
+      "path": "ea/titles/standards/SEC-12.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-13.v1",
+      "title": "SEC-13 - Multi-factor authentication must be used for privileged access",
+      "path": "ea/titles/standards/SEC-13.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.sec-14.v1",
+      "title": "SEC-14 - Third-party SaaS access must use enterprise federation",
+      "path": "ea/titles/standards/SEC-14.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-01.v1",
+      "title": "VEND-01 - External services must be identified and owned",
+      "path": "ea/titles/standards/VEND-01.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-02.v1",
+      "title": "VEND-02 - Supplier agreements must include security requirements",
+      "path": "ea/titles/standards/VEND-02.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-03.v1",
+      "title": "VEND-03 - Supplier services must be monitored and change-managed",
+      "path": "ea/titles/standards/VEND-03.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-04.v1",
+      "title": "VEND-04 - ICT supply chain risk should be managed for critical vendors",
+      "path": "ea/titles/standards/VEND-04.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-05.v1",
+      "title": "VEND-05 - Exit plans must exist for critical external dependencies",
+      "path": "ea/titles/standards/VEND-05.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-06.v1",
+      "title": "VEND-06 - Third-party components should be tracked for critical systems",
+      "path": "ea/titles/standards/VEND-06.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-07.v1",
+      "title": "VEND-07 - Supplier relationships should be inventoried and risk-tiered",
+      "path": "ea/titles/standards/VEND-07.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-08.v1",
+      "title": "VEND-08 - Supplier service levels and support expectations should be defined for critical dependencies",
+      "path": "ea/titles/standards/VEND-08.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-09.v1",
+      "title": "VEND-09 - Vendor data return and deletion expectations must be defined for regulated data",
+      "path": "ea/titles/standards/VEND-09.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-10.v1",
+      "title": "VEND-10 - Vendor continuity expectations should exist for critical services",
+      "path": "ea/titles/standards/VEND-10.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-11.v1",
+      "title": "VEND-11 - Subprocessors and downstream dependencies should be disclosed for critical vendors",
+      "path": "ea/titles/standards/VEND-11.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "ea.title.standard.vend-12.v1",
+      "title": "VEND-12 - Vendor change notification expectations should exist for critical dependencies",
+      "path": "ea/titles/standards/VEND-12.v1.md",
+      "lane": "ea",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "ea_standard",
+        "principle",
+        "pattern",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "glossary.block.integration_terms.v1",
+      "path": "glossary/blocks/integration_terms.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "guideline",
+        "work_instruction",
+        "ea_standard",
+        "pattern"
+      ],
+      "owner_group": "Enterprise Architecture",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "glossary.inline.api_contract.v1",
+      "path": "glossary/inline/api_contract.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "guideline",
+        "work_instruction",
+        "ea_standard",
+        "pattern"
+      ],
+      "owner_group": "API Platform",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "glossary.inline.deprecation_window.v1",
+      "path": "glossary/inline/deprecation_window.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "policy",
+        "procedure",
+        "enterprise_standard",
+        "guideline",
+        "work_instruction"
+      ],
+      "owner_group": "API Platform",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    },
+    {
+      "id": "glossary.inline.idempotency.v1",
+      "path": "glossary/inline/idempotency.v1.md",
+      "lane": "cross",
+      "allowed_doctypes": [
+        "procedure",
+        "enterprise_standard",
+        "guideline",
+        "ea_standard",
+        "pattern"
+      ],
+      "owner_group": "API Platform",
+      "status": "approved",
+      "version": "v1.0",
+      "change_risk": "low"
+    }
+  ]
+}
