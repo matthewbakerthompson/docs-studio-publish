@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "approver_group": "Enterprise Architecture Leadership",
+  "governance_prefixes": [
+    "docs/EAFoundations/Principles/",
+    "docs/EAFoundations/Standards/",
+    "docs/EAFoundations/Patterns/",
+    "DocsStudio/EAFoundations/Principles/",
+    "DocsStudio/EAFoundations/Standards/",
+    "DocsStudio/EAFoundations/Patterns/"
+  ],
+  "azure_devops": {
+    "organization": "https://dev.azure.com/your-org",
+    "project": "YourProject",
+    "repository_id": "00000000-0000-0000-0000-000000000000"
+  },
+  "power_automate": {
+    "flow_url_env_var": "POWER_AUTOMATE_FLOW_URL",
+    "callback_token_env_var": "APPROVAL_CALLBACK_TOKEN"
+  },
+  "pipeline": {
+    "approval_evidence_file": "approval_evidence.json",
+    "approval_request_file": "approval_request.json"
+  }
+}

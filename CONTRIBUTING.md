@@ -38,6 +38,8 @@ python -m docs_studio_publish.cli validate --package-dir .\artifacts\doc_system\
 python -m docs_studio_publish.cli dry-run --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
 ```
 
+If your pull request changes governed content under `Principles`, `Standards`, or `Patterns`, expect the Azure DevOps governance approval pipeline to request a Teams management approval before merge. See `docs/teams_approval_workflow.md`.
+
 ## Making Pipeline Changes
 
 Pipeline code lives mainly in:
@@ -54,6 +56,7 @@ python -m unittest scripts.testing.publish.test_manifest_validation -v
 python -m unittest scripts.testing.publish.test_sharepoint_dry_run -v
 python -m unittest scripts.testing.publish.test_sharepoint_graph_client -v
 python -m unittest scripts.testing.publish.test_publish_cli -v
+python -m unittest scripts.testing.approval.test_approval -v
 python -m py_compile .\scripts\build_single_source_doc_system.py .\scripts\template_engine.py .\docs_studio_publish\*.py .\scripts\sharepoint_connector.py
 ```
 
@@ -89,9 +92,10 @@ Files under `backstage/templates/*/skeleton/` may include Backstage template exp
 
 ## Pull Request Checklist
 
-- [ ] Explain whether the change affects content, build, publish, Backstage, or docs.
+- [ ] Explain whether the change affects content, build, publish, Backstage, docs, or governance approval.
 - [ ] Run the relevant tests and include command output in the PR.
 - [ ] Run a build when changing source content or pipeline code.
 - [ ] Validate the generated SharePoint package after build-related changes.
+- [ ] Note whether the PR changes governed `Principles`, `Standards`, or `Patterns` content and therefore requires Teams management approval.
 - [ ] Keep secrets and generated artifacts out of the commit.
 - [ ] Update documentation when workflows, commands, or folder responsibilities change.

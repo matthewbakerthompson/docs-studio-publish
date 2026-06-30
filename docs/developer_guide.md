@@ -119,7 +119,22 @@ python -m docs_studio_publish.cli dry-run --config .\docs\single_source\doc_syst
 - Add reusable text in `docs/single_source/chunks/` and register it in `chunks/registry/chunk_registry.v1.json`.
 - Add build outputs in `scripts/build_single_source_doc_system.py`.
 - Add publish destinations by following the `docs_studio_publish.sharepoint` pattern: validate locally, keep credentials external, emit structured evidence.
-- Add approval workflows as a separate integration layer that binds approvals to commit SHA and artifact hash.
+- Governance approval is implemented in `docs_studio_publish.approval` and `azure-pipelines/governance-approval.yml`. It binds Teams approvals to commit SHA and package hash for changes under the obvious `Principles`, `Standards`, and `Patterns` folders only.
+
+## Governance Approval
+
+Management approval is required only when a pull request changes governed content under:
+
+- `docs/EAFoundations/Principles/**`
+- `docs/EAFoundations/Standards/**`
+- `docs/EAFoundations/Patterns/**`
+- `DocsStudio/EAFoundations/Principles/**`
+- `DocsStudio/EAFoundations/Standards/**`
+- `DocsStudio/EAFoundations/Patterns/**`
+
+Supporting files such as chunks, fragments, templates, Backstage assets, and pipeline code do not trigger management approval.
+
+See `docs/teams_approval_workflow.md` for Azure DevOps pipeline setup, Power Automate callback design, and approval evidence contract.
 
 ## Common Pitfalls
 

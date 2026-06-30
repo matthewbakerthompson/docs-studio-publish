@@ -1,0 +1,141 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - "*"
+
+variables:
+  pythonVersion: "3.11"
+  packageDir: "$(Build.SourcesDirectory)/artifacts/doc_system/sharepoint_package"
+  changedPathsFile: "$(Pipeline.Workspace)/changed_paths.txt"
+  detectionFile: "$(Pipeline.Workspace)/governance_detection.json"
+  approvalRequestFile: "$(Pipeline.Workspace)/approval_request.json"
+  approvalEvidenceFile: "$(Pipeline.Workspace)/approval_evidence.json"
+  dryRunEvidenceFile: "$(packageDir)/publish_evidence/dry_run.json"
+  docSystemConfig: "$(Build.SourcesDirectory)/docs/single_source/doc_system_config.v1.json"
+
+stages:
+  - stage: Validate
+    displayName: Validate Docs Studio Package
+    jobs:
+      - job: GovernanceApprovalGate
+        displayName: Build, Detect, And Gate Governed Changes
+        pool:
+          vmImage: windows-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(pythonVersion)"
+
+          - powershell: |
+              python -m pip install --upgrade pip
+              python -m pip install -e .
+            displayName: Install Python dependencies
+
+          - powershell: |
+              if ("$(Build.Reason)" -ne "PullRequest") {
+                Write-Host "Non-PR build. Skipping changed-path detection."
+                New-Item -ItemType Directory -Path (Split-Path -Parent "$(changedPathsFile)") -Force | Out-Null
+                Set-Content -Path "$(changedPathsFile)" -Value "" -Encoding UTF8
+                exit 0
+              }
+
+              .\scripts\approval\Get-ChangedPaths.ps1 `
+                -OutputFile "$(changedPathsFile)" `
+                -TargetBranch "$(System.PullRequest.TargetBranch)" `
+                -SourceCommit "$(Build.SourceVersion)"
+            displayName: Collect changed paths
+
+          - powershell: |
+              python -m docs_studio_publish.approval_cli detect `
+                --paths-file "$(changedPathsFile)" `
+                --output "$(detectionFile)" `
+                --json
+            displayName: Detect governed content changes
+
+          - powershell: |
+              $detection = Get-Content -Path "$(detectionFile)" -Raw | ConvertFrom-Json
+              if ($detection.approval_required) {
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired]true"
+              } else {
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired]false"
+              }
+            displayName: Set approval requirement flag
+
+          - powershell: |
+              python .\scripts\build_single_source_doc_system.py
+            displayName: Build docs system package
+
+          - powershell: |
+              python -m docs_studio_publish.cli validate `
+                --package-dir "$(packageDir)" `
+                --json
+            displayName: Validate publish package
+
+          - powershell: |
+              python -m docs_studio_publish.cli dry-run `
+                --config "$(docSystemConfig)" `
+                --package-dir "$(packageDir)" `
+                --evidence "$(dryRunEvidenceFile)" `
+                --json
+            displayName: Dry-run publish package
+            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+
+          - powershell: |
+              $collectionUri = "$(System.TeamFoundationCollectionUri)".TrimEnd('/')
+              $project = "$(System.TeamProject)"
+              $repo = "$(Build.Repository.Name)"
+              $prId = "$(System.PullRequest.PullRequestId)"
+              $pullRequestUrl = "$collectionUri$project/_git/$repo/pullrequest/$prId"
+
+              python -m docs_studio_publish.approval_cli build-request `
+                --paths-file "$(changedPathsFile)" `
+                --package-dir "$(packageDir)" `
+                --organization "$collectionUri" `
+                --project "$project" `
+                --repository-id "$(Build.Repository.ID)" `
+                --pull-request-id $prId `
+                --pull-request-url "$pullRequestUrl" `
+                --source-branch "$(System.PullRequest.SourceBranch)" `
+                --commit-sha "$(Build.SourceVersion)" `
+                --dry-run-evidence "$(dryRunEvidenceFile)" `
+                --requested-by "$(Build.RequestedFor)" `
+                --approver-group "$(APPROVER_GROUP)" `
+                --callback-token "$(APPROVAL_CALLBACK_TOKEN)" `
+                --output "$(approvalRequestFile)" `
+                --json
+            displayName: Build approval request payload
+            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+
+          - powershell: |
+              .\scripts\approval\Invoke-ApprovalRequest.ps1 `
+                -RequestFile "$(approvalRequestFile)" `
+                -FlowUrl "$(POWER_AUTOMATE_FLOW_URL)" `
+                -CallbackToken "$(APPROVAL_CALLBACK_TOKEN)"
+            displayName: Submit Teams approval request
+            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+
+          - powershell: |
+              .\scripts\approval\Wait-ApprovalEvidence.ps1 `
+                -EvidenceFile "$(approvalEvidenceFile)" `
+                -TimeoutMinutes 240 `
+                -PollSeconds 30
+            displayName: Wait for approval evidence
+            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+
+          - powershell: |
+              $manifest = Get-Content -Path "$(packageDir)/sharepoint_manifest.v1.json" -Raw | ConvertFrom-Json
+              python -m docs_studio_publish.approval_cli check-gate `
+                --evidence "$(approvalEvidenceFile)" `
+                --commit-sha "$(Build.SourceVersion)" `
+                --bundle-hash-sha256 $($manifest.bundle_hash_sha256) `
+                --json
+            displayName: Enforce approval gate
+            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
