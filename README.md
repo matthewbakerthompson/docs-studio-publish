@@ -15,8 +15,17 @@ Exportable Docs Studio publishing utilities and starter governance repository fo
 - `examples/doc_system_config.sample.json`: SharePoint publish-settings sample.
 - `docs/sharepoint_publish_runbook.md`: setup and operating runbook.
 - `docs/publish_package_contract.md`: manifest, CLI, and evidence contract.
+- `docs/teams_approval_workflow.md`: Azure DevOps + Teams approval gate for governed content changes.
 - `docs/repository_structure.md`: content structure and generated-output guide.
+- `docs/developer_guide.md`: maintainer architecture, workflows, extension points, and pitfalls.
+- `CONTRIBUTING.md`: contributor setup, test commands, and PR checklist.
+- `NOTICE.md`: attribution and permitted-source notice for the original repository.
 - `scripts/testing/publish/`: focused unit tests for the package and wrapper.
+- `azure-pipelines/governance-approval.yml`: Azure DevOps pipeline for governance approval gating.
+
+## Attribution
+
+This repository includes functionality and content copied and adapted with permission from Matthew Baker Thompson's `ArchitectureMethod` repository. See `NOTICE.md`.
 
 ## Install
 
@@ -62,6 +71,18 @@ Dry-run validates the local package and writes evidence without SharePoint crede
 
 See `docs/sharepoint_publish_runbook.md` for Azure app registration assumptions, safer secret handling, and troubleshooting.
 
+## Governance Approval
+
+Management approval is required only when a pull request changes governed content under the obvious `Principles`, `Standards`, or `Patterns` folders. Engineering-only changes continue through the normal pipeline without Teams approval.
+
+See `docs/teams_approval_workflow.md` for Azure DevOps pipeline setup, Power Automate flow design, and approval evidence contract.
+
+## Developer Documentation
+
+- Start with `docs/developer_guide.md` for architecture and maintenance guidance.
+- Use `CONTRIBUTING.md` for day-to-day branch, build, test, and PR workflow.
+- Use `docs/repository_structure.md` when adding or reorganizing standards, patterns, principles, chunks, or templates.
+
 ## Backstage
 
 The `backstage/` folder contains portable seed assets:
@@ -83,4 +104,5 @@ python -m unittest scripts.testing.publish.test_manifest_validation -v
 python -m unittest scripts.testing.publish.test_sharepoint_dry_run -v
 python -m unittest scripts.testing.publish.test_sharepoint_graph_client -v
 python -m unittest scripts.testing.publish.test_publish_cli -v
+python -m unittest scripts.testing.approval.test_approval -v
 ```
