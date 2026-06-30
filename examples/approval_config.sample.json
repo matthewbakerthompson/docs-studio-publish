@@ -19,7 +19,14 @@
     "callback_token_env_var": "APPROVAL_CALLBACK_TOKEN"
   },
   "pipeline": {
-    "approval_evidence_file": "approval_evidence.json",
-    "approval_request_file": "approval_request.json"
+    "approval_history_dir": "approval_evidence",
+    "approval_evidence_pattern": "pr-{pull_request_id}-{commit_sha}.json",
+    "approval_history_pattern": "pr-{pull_request_id}/approval_history.json"
+  },
+  "approval_policy": {
+    "binary_statuses": ["approved", "rejected"],
+    "reject_requires_comments": true,
+    "approve_comments_are_advisory": true,
+    "new_commit_requires_new_approval": true
   }
 }
