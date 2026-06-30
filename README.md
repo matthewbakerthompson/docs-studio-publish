@@ -16,6 +16,8 @@ Exportable Docs Studio publishing utilities and starter governance repository fo
 - `docs/sharepoint_publish_runbook.md`: setup and operating runbook.
 - `docs/publish_package_contract.md`: manifest, CLI, and evidence contract.
 - `docs/repository_structure.md`: content structure and generated-output guide.
+- `docs/developer_guide.md`: maintainer architecture, workflows, extension points, and pitfalls.
+- `CONTRIBUTING.md`: contributor setup, test commands, and PR checklist.
 - `scripts/testing/publish/`: focused unit tests for the package and wrapper.
 
 ## Install
@@ -61,6 +63,12 @@ Dry-run validates the local package and writes evidence without SharePoint crede
 ## Live Publish
 
 See `docs/sharepoint_publish_runbook.md` for Azure app registration assumptions, safer secret handling, and troubleshooting.
+
+## Developer Documentation
+
+- Start with `docs/developer_guide.md` for architecture and maintenance guidance.
+- Use `CONTRIBUTING.md` for day-to-day branch, build, test, and PR workflow.
+- Use `docs/repository_structure.md` when adding or reorganizing standards, patterns, principles, chunks, or templates.
 
 ## Backstage
 
