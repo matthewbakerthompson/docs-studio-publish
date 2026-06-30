@@ -1,0 +1,15 @@
+{
+  "publishing": {
+    "sharepoint": {
+      "mode": "graph_api",
+      "tenant_id": "00000000-0000-0000-0000-000000000000",
+      "client_id": "00000000-0000-0000-0000-000000000000",
+      "site_url": "https://example.sharepoint.com/sites/architecture",
+      "document_library": "Enterprise Architecture",
+      "remote_folder": "DocsStudio/Published",
+      "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
+      "max_retries": 3,
+      "retry_delay_seconds": 2
+    }
+  }
+}
