@@ -29,7 +29,17 @@ if ($CallbackToken) {
     $request.callback.token = $CallbackToken
 }
 
-$body = $request | ConvertTo-Json -Depth 20
+$bodyObject = [ordered]@{
+    approval_required = $true
+    evidence_path = [string]$payload.evidence_path
+    request = $request
+}
+
+$revision = $request.revision_chain.revision
+$titleSuffix = if ($revision -and [int]$revision -gt 1) { " rev $revision" } else { "" }
+Write-Host "Submitting Teams approval request$titleSuffix to $FlowUrl"
+
+$body = ($bodyObject | ConvertTo-Json -Depth 20)
 $response = Invoke-RestMethod -Method Post -Uri $FlowUrl -Body $body -ContentType "application/json"
 Write-Host "Submitted Teams approval request."
 $response | ConvertTo-Json -Depth 10

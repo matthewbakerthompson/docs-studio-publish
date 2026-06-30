@@ -7,12 +7,17 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from .approval import (
+    approval_evidence_path,
+    approval_history_path,
     build_approval_request,
     check_approval_gate,
     detect_governance_changes,
+    load_approval_evidence,
+    next_revision_context,
+    record_approval_decision,
     write_approval_evidence,
 )
-from .manifest import MANIFEST_NAME, load_package_manifest
+from .manifest import load_package_manifest
 
 
 def _read_paths_file(path: Path) -> List[str]:
@@ -39,6 +44,23 @@ def _cmd_detect(args: argparse.Namespace) -> int:
     return _emit(payload, as_json=args.json)
 
 
+def _revision_inputs(args: argparse.Namespace, pull_request_id: int) -> Dict[str, Any]:
+    if args.history_dir is None:
+        return {
+            "revision": args.revision,
+            "supersedes_approval_id": args.supersedes_approval_id or "",
+            "prior_rejection_comments": "",
+        }
+
+    history_path = approval_history_path(base_dir=args.history_dir.resolve(), pull_request_id=pull_request_id)
+    context = next_revision_context(history_path, pull_request_id=pull_request_id)
+    if args.revision != 1:
+        context["revision"] = args.revision
+    if args.supersedes_approval_id:
+        context["supersedes_approval_id"] = args.supersedes_approval_id
+    return context
+
+
 def _cmd_build_request(args: argparse.Namespace) -> int:
     changed_paths = _read_paths_file(args.paths_file)
     detection = detect_governance_changes(changed_paths)
@@ -52,6 +74,7 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
 
     package_dir = args.package_dir.resolve()
     manifest = load_package_manifest(package_dir)
+    revision_inputs = _revision_inputs(args, args.pull_request_id)
     request = build_approval_request(
         organization=args.organization,
         project=args.project,
@@ -67,10 +90,28 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
         requested_by=args.requested_by or "",
         approver_group=args.approver_group or "",
         callback_token=args.callback_token or "",
+        revision=revision_inputs["revision"],
+        supersedes_approval_id=revision_inputs["supersedes_approval_id"],
+        prior_rejection_comments=revision_inputs["prior_rejection_comments"],
     )
+
+    evidence_output_path = None
+    if args.history_dir is not None:
+        evidence_output_path = approval_evidence_path(
+            base_dir=args.history_dir.resolve(),
+            pull_request_id=args.pull_request_id,
+            commit_sha=args.commit_sha,
+        )
+        write_approval_evidence(request, evidence_output_path)
+
+    payload = {
+        "approval_required": True,
+        "request": request,
+        "evidence_path": str(evidence_output_path) if evidence_output_path is not None else "",
+    }
     if args.output:
-        write_approval_evidence(request, args.output)
-    payload = {"approval_required": True, "request": request}
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return _emit(payload, as_json=args.json)
 
 
@@ -87,6 +128,27 @@ def _cmd_check_gate(args: argparse.Namespace) -> int:
         print(f"ok={payload['ok']}")
         print(f"reason={payload['reason']}")
     return 0 if result.ok else 1
+
+
+def _cmd_evidence_path(args: argparse.Namespace) -> int:
+    path = approval_evidence_path(
+        base_dir=args.history_dir.resolve(),
+        pull_request_id=args.pull_request_id,
+        commit_sha=args.commit_sha,
+    )
+    payload = {
+        "evidence_path": str(path),
+        "filename": path.name,
+    }
+    return _emit(payload, as_json=args.json)
+
+
+def _cmd_record_decision(args: argparse.Namespace) -> int:
+    decision = load_approval_evidence(args.evidence.resolve())
+    evidence_path = args.evidence.resolve()
+    history_dir = args.history_dir.resolve() if args.history_dir is not None else None
+    payload = record_approval_decision(decision, evidence_path=evidence_path, history_dir=history_dir)
+    return _emit(payload, as_json=args.json)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -113,6 +175,9 @@ def build_parser() -> argparse.ArgumentParser:
     build_request.add_argument("--requested-by", default="")
     build_request.add_argument("--approver-group", default="")
     build_request.add_argument("--callback-token", default="")
+    build_request.add_argument("--history-dir", type=Path, help="Directory for per-PR approval evidence and history")
+    build_request.add_argument("--revision", type=int, default=1)
+    build_request.add_argument("--supersedes-approval-id", default="")
     build_request.add_argument("--output", type=Path)
     build_request.add_argument("--json", action="store_true", help="Emit structured JSON")
     build_request.set_defaults(func=_cmd_build_request)
@@ -124,6 +189,22 @@ def build_parser() -> argparse.ArgumentParser:
     check_gate.add_argument("--json", action="store_true", help="Emit structured JSON")
     check_gate.set_defaults(func=_cmd_check_gate)
 
+    evidence_path_cmd = subparsers.add_parser("evidence-path", help="Resolve the evidence file path for a PR commit")
+    evidence_path_cmd.add_argument("--history-dir", type=Path, required=True)
+    evidence_path_cmd.add_argument("--pull-request-id", type=int, required=True)
+    evidence_path_cmd.add_argument("--commit-sha", required=True)
+    evidence_path_cmd.add_argument("--json", action="store_true", help="Emit structured JSON")
+    evidence_path_cmd.set_defaults(func=_cmd_evidence_path)
+
+    record_decision = subparsers.add_parser(
+        "record-decision",
+        help="Persist a terminal approval decision and append it to PR approval history",
+    )
+    record_decision.add_argument("--evidence", type=Path, required=True)
+    record_decision.add_argument("--history-dir", type=Path)
+    record_decision.add_argument("--json", action="store_true", help="Emit structured JSON")
+    record_decision.set_defaults(func=_cmd_record_decision)
+
     return parser
 
 
@@ -134,7 +215,7 @@ def main(argv: List[str] | None = None) -> int:
         return args.func(args)
     except (FileNotFoundError, ValueError) as exc:
         payload = {"ok": False, "error": exc.__class__.__name__, "message": str(exc)}
-        if args.json:
+        if getattr(args, "json", False):
             print(json.dumps(payload, indent=2), file=sys.stderr)
         else:
             print(str(exc), file=sys.stderr)

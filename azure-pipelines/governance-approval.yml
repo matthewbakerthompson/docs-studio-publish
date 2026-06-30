@@ -14,7 +14,7 @@ variables:
   changedPathsFile: "$(Pipeline.Workspace)/changed_paths.txt"
   detectionFile: "$(Pipeline.Workspace)/governance_detection.json"
   approvalRequestFile: "$(Pipeline.Workspace)/approval_request.json"
-  approvalEvidenceFile: "$(Pipeline.Workspace)/approval_evidence.json"
+  approvalHistoryDir: "$(Pipeline.Workspace)/approval_evidence"
   dryRunEvidenceFile: "$(packageDir)/publish_evidence/dry_run.json"
   docSystemConfig: "$(Build.SourcesDirectory)/docs/single_source/doc_system_config.v1.json"
 
@@ -94,6 +94,10 @@ stages:
               $repo = "$(Build.Repository.Name)"
               $prId = "$(System.PullRequest.PullRequestId)"
               $pullRequestUrl = "$collectionUri$project/_git/$repo/pullrequest/$prId"
+              $approvalEvidenceFile = .\scripts\approval\Resolve-ApprovalEvidencePath.ps1 `
+                -HistoryDir "$(approvalHistoryDir)" `
+                -PullRequestId $prId `
+                -CommitSha "$(Build.SourceVersion)"
 
               python -m docs_studio_publish.approval_cli build-request `
                 --paths-file "$(changedPathsFile)" `
@@ -109,8 +113,11 @@ stages:
                 --requested-by "$(Build.RequestedFor)" `
                 --approver-group "$(APPROVER_GROUP)" `
                 --callback-token "$(APPROVAL_CALLBACK_TOKEN)" `
+                --history-dir "$(approvalHistoryDir)" `
                 --output "$(approvalRequestFile)" `
                 --json
+
+              Write-Host "##vso[task.setvariable variable=ApprovalEvidenceFile]$approvalEvidenceFile"
             displayName: Build approval request payload
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
@@ -124,16 +131,23 @@ stages:
 
           - powershell: |
               .\scripts\approval\Wait-ApprovalEvidence.ps1 `
-                -EvidenceFile "$(approvalEvidenceFile)" `
+                -EvidenceFile "$(ApprovalEvidenceFile)" `
                 -TimeoutMinutes 240 `
                 -PollSeconds 30
             displayName: Wait for approval evidence
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
           - powershell: |
+              .\scripts\approval\Record-ApprovalDecision.ps1 `
+                -DecisionFile "$(ApprovalEvidenceFile)" `
+                -HistoryDir "$(approvalHistoryDir)"
+            displayName: Record approval decision history
+            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+
+          - powershell: |
               $manifest = Get-Content -Path "$(packageDir)/sharepoint_manifest.v1.json" -Raw | ConvertFrom-Json
               python -m docs_studio_publish.approval_cli check-gate `
-                --evidence "$(approvalEvidenceFile)" `
+                --evidence "$(ApprovalEvidenceFile)" `
                 --commit-sha "$(Build.SourceVersion)" `
                 --bundle-hash-sha256 $($manifest.bundle_hash_sha256) `
                 --json

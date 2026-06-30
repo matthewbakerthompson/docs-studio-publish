@@ -6,12 +6,17 @@ from docs_studio_publish.approval import (
     APPROVAL_STATUS_APPROVED,
     APPROVAL_STATUS_REJECTED,
     ApprovalGateResult,
+    approval_evidence_path,
+    approval_history_path,
     build_approval_decision,
     build_approval_request,
     check_approval_gate,
     detect_governance_changes,
     is_governance_path,
+    load_approval_history,
+    next_revision_context,
     normalize_repo_path,
+    record_approval_decision,
     validate_approval_evidence,
     write_approval_evidence,
 )
@@ -221,6 +226,108 @@ class ApprovalGateTest(unittest.TestCase):
 
         self.assertTrue(result.ok)
         self.assertIsInstance(result, ApprovalGateResult)
+
+
+class RevisionChainTest(unittest.TestCase):
+    def test_approval_evidence_path_is_keyed_by_pr_and_commit(self):
+        path = approval_evidence_path(
+            base_dir=Path("approval_evidence"),
+            pull_request_id=42,
+            commit_sha="abc123",
+        )
+        self.assertEqual(path.name, "pr-42-abc123.json")
+
+    def test_next_revision_includes_prior_rejection_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history_dir = Path(tmp)
+            history_path = approval_history_path(base_dir=history_dir, pull_request_id=42)
+            rejected = build_approval_decision(
+                build_approval_request(
+                    organization="https://dev.azure.com/example",
+                    project="Architecture",
+                    repository_id="repo-id",
+                    pull_request_id=42,
+                    pull_request_url="https://dev.azure.com/example/Architecture/_git/docs/pullrequest/42",
+                    source_branch="refs/heads/feature/governance-update",
+                    commit_sha="abc123",
+                    bundle_hash_sha256="a" * 64,
+                    governed_paths=["docs/EAFoundations/Standards/standards_catalog.v1.csv"],
+                    revision=1,
+                ),
+                status=APPROVAL_STATUS_REJECTED,
+                approver="manager.user",
+                approval_id="teams-approval-001",
+                comments="Clarify control mapping.",
+            )
+            record_approval_decision(
+                rejected,
+                evidence_path=history_dir / "pr-42-abc123.json",
+                history_dir=history_dir,
+            )
+
+            context = next_revision_context(history_path, pull_request_id=42)
+
+        self.assertEqual(context["revision"], 2)
+        self.assertEqual(context["supersedes_approval_id"], "teams-approval-001")
+        self.assertEqual(context["prior_rejection_comments"], "Clarify control mapping.")
+
+    def test_record_approval_decision_appends_history_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history_dir = Path(tmp)
+            first = build_approval_decision(
+                build_approval_request(
+                    organization="https://dev.azure.com/example",
+                    project="Architecture",
+                    repository_id="repo-id",
+                    pull_request_id=7,
+                    pull_request_url="https://dev.azure.com/example/Architecture/_git/docs/pullrequest/7",
+                    source_branch="refs/heads/feature/governance-update",
+                    commit_sha="first",
+                    bundle_hash_sha256="b" * 64,
+                    governed_paths=["docs/EAFoundations/Patterns/pattern_template.v1.md"],
+                    revision=1,
+                ),
+                status=APPROVAL_STATUS_REJECTED,
+                approver="manager.user",
+                approval_id="teams-approval-101",
+                comments="Needs rewrite.",
+            )
+            record_approval_decision(
+                first,
+                evidence_path=history_dir / "pr-7-first.json",
+                history_dir=history_dir,
+            )
+
+            second = build_approval_decision(
+                build_approval_request(
+                    organization="https://dev.azure.com/example",
+                    project="Architecture",
+                    repository_id="repo-id",
+                    pull_request_id=7,
+                    pull_request_url="https://dev.azure.com/example/Architecture/_git/docs/pullrequest/7",
+                    source_branch="refs/heads/feature/governance-update",
+                    commit_sha="second",
+                    bundle_hash_sha256="c" * 64,
+                    governed_paths=["docs/EAFoundations/Patterns/pattern_template.v1.md"],
+                    revision=2,
+                    supersedes_approval_id="teams-approval-101",
+                ),
+                status=APPROVAL_STATUS_APPROVED,
+                approver="manager.user",
+                approval_id="teams-approval-102",
+            )
+            record_approval_decision(
+                second,
+                evidence_path=history_dir / "pr-7-second.json",
+                history_dir=history_dir,
+            )
+
+            history_path = approval_history_path(base_dir=history_dir, pull_request_id=7)
+            history = load_approval_history(history_path)
+
+        self.assertEqual(len(history["records"]), 2)
+        self.assertEqual(history["records"][0]["status"], "rejected")
+        self.assertEqual(history["records"][1]["status"], "approved")
 
 
 class ApprovalCliTest(unittest.TestCase):

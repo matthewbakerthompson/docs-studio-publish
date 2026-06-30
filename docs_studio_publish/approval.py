@@ -14,6 +14,8 @@ APPROVAL_EVIDENCE_VERSION = "1"
 APPROVAL_STATUS_PENDING = "pending"
 APPROVAL_STATUS_APPROVED = "approved"
 APPROVAL_STATUS_REJECTED = "rejected"
+TERMINAL_APPROVAL_STATUSES = frozenset({APPROVAL_STATUS_APPROVED, APPROVAL_STATUS_REJECTED})
+APPROVAL_HISTORY_FILENAME = "approval_history.json"
 
 DEFAULT_GOVERNANCE_PREFIXES: Tuple[str, ...] = (
     "docs/EAFoundations/Principles/",
@@ -103,6 +105,83 @@ def _require_sha256(value: str, field_name: str) -> str:
     return cleaned
 
 
+def approval_evidence_filename(*, pull_request_id: int, commit_sha: str) -> str:
+    commit = _require_non_empty(commit_sha, "commit_sha")
+    return f"pr-{pull_request_id}-{commit}.json"
+
+
+def approval_evidence_path(
+    *,
+    base_dir: Path,
+    pull_request_id: int,
+    commit_sha: str,
+) -> Path:
+    return base_dir / approval_evidence_filename(pull_request_id=pull_request_id, commit_sha=commit_sha)
+
+
+def approval_history_path(*, base_dir: Path, pull_request_id: int) -> Path:
+    return base_dir / f"pr-{pull_request_id}" / APPROVAL_HISTORY_FILENAME
+
+
+def load_approval_history(path: Path) -> Dict[str, Any]:
+    if not path.exists():
+        return {"version": APPROVAL_EVIDENCE_VERSION, "records": []}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("Approval history must be a JSON object.")
+    records = payload.get("records")
+    if records is None:
+        payload["records"] = []
+    elif not isinstance(records, list):
+        raise ValueError("Approval history records must be a JSON array.")
+    return payload
+
+
+def next_revision_context(
+    history_path: Path,
+    *,
+    pull_request_id: int,
+) -> Dict[str, Any]:
+    history = load_approval_history(history_path)
+    records = [record for record in history.get("records", []) if isinstance(record, dict)]
+    prior_records = [
+        record
+        for record in records
+        if int(record.get("pull_request_id", pull_request_id)) == pull_request_id
+    ]
+    if not prior_records:
+        return {"revision": 1, "supersedes_approval_id": "", "prior_rejection_comments": ""}
+
+    latest = prior_records[-1]
+    revision = int(latest.get("revision", len(prior_records))) + 1
+    supersedes = str(latest.get("approval_id", "")).strip()
+    prior_comments = ""
+    if str(latest.get("status", "")).strip().lower() == APPROVAL_STATUS_REJECTED:
+        prior_comments = str(latest.get("comments", "")).strip()
+    return {
+        "revision": revision,
+        "supersedes_approval_id": supersedes,
+        "prior_rejection_comments": prior_comments,
+    }
+
+
+def append_approval_history_record(
+    history_path: Path,
+    *,
+    pull_request_id: int,
+    record: Dict[str, Any],
+) -> Path:
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    history = load_approval_history(history_path)
+    history["version"] = APPROVAL_EVIDENCE_VERSION
+    history["pull_request_id"] = pull_request_id
+    records = list(history.get("records", []))
+    records.append(record)
+    history["records"] = records
+    history_path.write_text(json.dumps(history, indent=2), encoding="utf-8")
+    return history_path
+
+
 def build_approval_request(
     *,
     organization: str,
@@ -119,6 +198,9 @@ def build_approval_request(
     requested_by: str | None = None,
     approver_group: str | None = None,
     callback_token: str | None = None,
+    revision: int = 1,
+    supersedes_approval_id: str = "",
+    prior_rejection_comments: str = "",
 ) -> Dict[str, Any]:
     commit = _require_non_empty(commit_sha, "commit_sha")
     bundle_hash = _require_sha256(bundle_hash_sha256, "bundle_hash_sha256")
@@ -155,6 +237,11 @@ def build_approval_request(
         "callback": {
             "token": callback_token or "",
         },
+        "revision_chain": {
+            "revision": max(int(revision), 1),
+            "supersedes_approval_id": supersedes_approval_id or "",
+            "prior_rejection_comments": prior_rejection_comments or "",
+        },
     }
 
 
@@ -180,7 +267,63 @@ def build_approval_decision(
     decision["comments"] = comments
     decision.setdefault("evidence", {})
     decision["evidence"]["power_automate_run_id"] = power_automate_run_id
+    decision.setdefault("revision_chain", {})
+    if isinstance(decision["revision_chain"], dict):
+        decision["revision_chain"]["comments_advisory_on_approve"] = normalized_status == APPROVAL_STATUS_APPROVED
     return decision
+
+
+def build_history_record(decision: Dict[str, Any], *, evidence_path: str = "") -> Dict[str, Any]:
+    ado = decision.get("azure_devops")
+    package = decision.get("package")
+    revision_chain = decision.get("revision_chain")
+    if not isinstance(ado, dict) or not isinstance(package, dict):
+        raise ValueError("Decision must include azure_devops and package sections.")
+    if not isinstance(revision_chain, dict):
+        revision_chain = {}
+
+    return {
+        "revision": int(revision_chain.get("revision", 1)),
+        "approval_id": str(decision.get("approval_id", "")).strip(),
+        "status": str(decision.get("status", "")).strip().lower(),
+        "approver": str(decision.get("approver", "")).strip(),
+        "comments": str(decision.get("comments", "")).strip(),
+        "decided_at": str(decision.get("decided_at", "")).strip(),
+        "pull_request_id": int(ado.get("pull_request_id", 0)),
+        "commit_sha": str(ado.get("commit_sha", "")).strip(),
+        "bundle_hash_sha256": str(package.get("bundle_hash_sha256", "")).strip().lower(),
+        "supersedes_approval_id": str(revision_chain.get("supersedes_approval_id", "")).strip(),
+        "evidence_path": evidence_path,
+    }
+
+
+def record_approval_decision(
+    decision: Dict[str, Any],
+    *,
+    evidence_path: Path,
+    history_dir: Path | None = None,
+) -> Dict[str, Any]:
+    status = str(decision.get("status", "")).strip().lower()
+    if status not in TERMINAL_APPROVAL_STATUSES:
+        raise ValueError("Decision status must be approved or rejected.")
+
+    write_approval_evidence(decision, evidence_path)
+    result: Dict[str, Any] = {
+        "ok": True,
+        "evidence_path": str(evidence_path),
+        "status": status,
+    }
+
+    ado = decision.get("azure_devops")
+    if history_dir is not None and isinstance(ado, dict):
+        pull_request_id = int(ado.get("pull_request_id", 0))
+        history_path = approval_history_path(base_dir=history_dir, pull_request_id=pull_request_id)
+        record = build_history_record(decision, evidence_path=str(evidence_path))
+        append_approval_history_record(history_path, pull_request_id=pull_request_id, record=record)
+        result["history_path"] = str(history_path)
+        result["revision"] = record["revision"]
+
+    return result
 
 
 def load_approval_evidence(path: Path) -> Dict[str, Any]:
