@@ -1,0 +1,20 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: pat-001-pattern-docs
+  title: PAT-001 Pattern Docs
+  description: TechDocs wrapper for the PAT-001 Standard API Integration Pattern.
+  tags:
+    - backstage
+    - techdocs
+    - pattern
+    - integration
+    - pat-001
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    architecturemethod.io/pattern-id: PAT-001
+    architecturemethod.io/canonical-pattern: DocsStudio/EAFoundations/Patterns/PAT-001_standard_api_integration.v1.md
+spec:
+  type: documentation
+  lifecycle: experimental
+  owner: group:default/ea-platform

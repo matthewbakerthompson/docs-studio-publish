@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"$if(lang)$ xml:lang="$lang$"$endif$$if(dir)$ dir="$dir$"$endif$>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="generator" content="ArchPort Docs Studio + pandoc $pandoc-version$" />
+$for(author-meta)$
+  <meta name="author" content="$author-meta$" />
+$endfor$
+$if(date-meta)$
+  <meta name="dcterms.date" content="$date-meta$" />
+$endif$
+$if(keywords)$
+  <meta name="keywords" content="$for(keywords)$$keywords$$sep$, $endfor$" />
+$endif$
+$if(description-meta)$
+  <meta name="description" content="$description-meta$" />
+$endif$
+  <title>$if(title-prefix)$$title-prefix$ – $endif$$pagetitle$</title>
+$for(css)$
+  <link rel="stylesheet" href="$css$" />
+$endfor$
+$for(header-includes)$
+  $header-includes$
+$endfor$
+  <style>
+    /* Inline fallback styles (used when external CSS is not embedded) */
+    :root {
+      --brand: #1e3a8a; --brand-light: #3b82f6; --brand-bg: #eff6ff;
+      --text: #0b1220; --muted: #5a677a; --border: #dde3ec;
+      --panel: #ffffff; --bg: #f6f7f9;
+      --font-body: 'Inter','Segoe UI',system-ui,sans-serif;
+      --font-heading: 'Inter','Segoe UI Semibold',system-ui,sans-serif;
+      --font-mono: 'Cascadia Code','Fira Code',ui-monospace,monospace;
+      --radius: 10px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 16px; }
+    body {
+      margin: 0; padding: 0;
+      font-family: var(--font-body);
+      font-size: 11pt; line-height: 1.6;
+      color: var(--text); background: var(--panel);
+    }
+  </style>
+</head>
+<body>
+
+$if(title)$
+<!-- Cover Page -->
+<div class="cover-page">
+  <div class="cover-brand">ArchPort Studio</div>
+  <h1 class="cover-title">$title$</h1>
+$if(subtitle)$
+  <p class="cover-subtitle">$subtitle$</p>
+$endif$
+  <hr class="cover-rule" />
+  <dl class="cover-meta">
+$if(document_type)$
+    <dt>Document Type</dt><dd>$document_type$</dd>
+$endif$
+$if(document_id)$
+    <dt>Document ID</dt><dd>$document_id$</dd>
+$endif$
+$if(version)$
+    <dt>Version</dt><dd>$version$</dd>
+$endif$
+$if(status)$
+    <dt>Status</dt><dd>$status$</dd>
+$endif$
+$if(owner)$
+    <dt>Owner</dt><dd>$owner$</dd>
+$endif$
+$if(date)$
+    <dt>Date</dt><dd>$date$</dd>
+$endif$
+$if(effective_date)$
+    <dt>Effective Date</dt><dd>$effective_date$</dd>
+$endif$
+$if(next_review_date)$
+    <dt>Next Review</dt><dd>$next_review_date$</dd>
+$endif$
+  </dl>
+</div>
+$endif$
+
+<div class="export-container">
+
+$if(status)$
+<div class="status-banner $status$">$status$</div>
+$endif$
+
+$if(toc)$
+<nav class="toc" role="doc-toc">
+  <h2>Table of Contents</h2>
+  $table-of-contents$
+</nav>
+$endif$
+
+$body$
+
+<footer class="doc-footer">
+  <p>
+    <span class="brand">ArchPort</span> | Enterprise Architecture<br />
+    Generated $if(date)$$date$$endif$ | Single Source Documentation System
+  </p>
+</footer>
+
+</div>
+
+$for(include-after)$
+$include-after$
+$endfor$
+
+</body>
+</html>

@@ -1,0 +1,4 @@
+site_name: PAT-001 Standard API Integration Pattern
+site_description: TechDocs view of the PAT-001 pilot pattern for Backstage.
+nav:
+  - Overview: docs/index.md

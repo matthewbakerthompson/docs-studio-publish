@@ -1,0 +1,86 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: integration-interface
+  title: Integration & Interface
+  description: Pilot browsing domain for ArchitectureMethod interface and API patterns.
+  annotations:
+    architecturemethod.io/source: docs/EAFoundations/Standards/standards_catalog.enterprise.v1.csv
+    architecturemethod.io/docs-studio-standards-path: DocsStudio/EAFoundations/Standards/integration/
+    architecturemethod.io/domain-standards: INT-01,INT-02,INT-03,INT-04,INT-05,INT-06,INT-07,INT-08,INT-09,INT-10,INT-11,INT-12,INT-13,INT-14
+  links:
+    - url: http://localhost:8000/ui/docs_studio.html
+      title: Standards Library
+      icon: docs
+spec:
+  owner: group:default/ea-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: ea-platform
+  title: EA Platform
+  description: Pilot owner group for architecture pattern governance and platform enablement.
+  annotations:
+    architecturemethod.io/source: DocsStudio/EAFoundations/Patterns/PAT-001_standard_api_integration.v1.md
+spec:
+  type: team
+  profile:
+    displayName: EA Platform
+    email: ea-platform@example.com
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: integration-consumer-example
+  title: Integration Consumer Example
+  description: Example consumer system used to validate PAT-001 entity relationships in Backstage.
+  annotations:
+    architecturemethod.io/source-table: systems
+    architecturemethod.io/pattern-id: PAT-001
+spec:
+  owner: group:default/ea-platform
+  domain: integration-interface
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: integration-producer-example
+  title: Integration Producer Example
+  description: Example producer system used to validate PAT-001 entity relationships in Backstage.
+  annotations:
+    architecturemethod.io/source-table: systems
+    architecturemethod.io/pattern-id: PAT-001
+spec:
+  owner: group:default/ea-platform
+  domain: integration-interface
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: standard-api-integration-example
+  title: Standard API Integration Example
+  description: Example API entity showing the intended Backstage shape for a PAT-001 integration.
+  annotations:
+    architecturemethod.io/source-table: interfaces
+    architecturemethod.io/pattern-id: PAT-001
+    architecturemethod.io/canonical-pattern: DocsStudio/EAFoundations/Patterns/PAT-001_standard_api_integration.v1.md
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: group:default/ea-platform
+  system: integration-producer-example
+  definition: |
+    openapi: 3.0.3
+    info:
+      title: Standard API Integration Example
+      version: 1.0.0
+      description: Placeholder contract for the PAT-001 pilot entity set.
+    paths:
+      /integration-example:
+        post:
+          summary: Submit an integration request
+          responses:
+            '202':
+              description: Accepted
