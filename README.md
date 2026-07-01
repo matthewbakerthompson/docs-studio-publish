@@ -79,7 +79,8 @@ See `docs/teams_approval_workflow.md` for Azure DevOps pipeline setup, Power Aut
 
 ## Developer Documentation
 
-- Start with `docs/developer_guide.md` for architecture and maintenance guidance.
+- Start with `docs/operations_guide.md` for day-to-day content, export, approval, and publishing workflow.
+- Use `docs/developer_guide.md` for architecture and maintenance guidance.
 - Use `CONTRIBUTING.md` for day-to-day branch, build, test, and PR workflow.
 - Use `docs/repository_structure.md` when adding or reorganizing standards, patterns, principles, chunks, or templates.
 
