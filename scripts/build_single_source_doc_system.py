@@ -546,6 +546,7 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "version": cfg.get("version", "v1"),
+        "schema_version": MODEL_SCHEMA_VERSION,
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "counts": {
             "principles": len(principles),

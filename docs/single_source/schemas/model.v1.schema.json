@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://architecturemethod.local/schemas/docs-studio/model.v1.schema.json",
+  "title": "Docs Studio canonical governance model",
+  "description": "Interchange contract for artifacts/doc_system/catalog/model.v1.json. Every publish target (SharePoint, Backstage, AuditBoard) binds to these field names. Additive changes bump the minor schema_version; removing or redefining a field bumps the major. At schema_version 2.0.0 the status field became a closed lifecycle vocabulary and status_declared was added to preserve the authored value. At schema_version 3.0.0 the standard field formerly spelled fast-path-gate was renamed is_key_control: the name changed, not the meaning or the set of standards carrying it, and the new name is the one the downstream risk system already uses.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "counts",
+    "principles",
+    "standards",
+    "patterns",
+    "traceability"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Content version carried from the build configuration."
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semantic version of this model contract."
+    },
+    "generated_at": {
+      "type": "string",
+      "description": "UTC build timestamp, formatted YYYY-MM-DDTHH:MM:SSZ."
+    },
+    "counts": {
+      "type": "object",
+      "description": "Declared entity counts. Must agree with the array lengths; the quality gate treats disagreement as an error.",
+      "properties": {
+        "principles": { "type": "integer", "minimum": 0 },
+        "standards": { "type": "integer", "minimum": 0 },
+        "patterns": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "principles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/principle" }
+    },
+    "standards": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/standard" }
+    },
+    "patterns": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pattern" }
+    },
+    "traceability": {
+      "type": "object",
+      "description": "Adjacency maps derived from the entity collections.",
+      "properties": {
+        "principle_to_standards": { "$ref": "#/$defs/idMap" },
+        "principle_to_patterns": { "$ref": "#/$defs/idMap" },
+        "standard_to_patterns": { "$ref": "#/$defs/idMap" }
+      }
+    }
+  },
+  "$defs": {
+    "idList": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "lifecycleStatus": {
+      "type": "string",
+      "enum": ["Adopted", "Proposed", "Draft", "Deferred", "Retired"],
+      "description": "Governed lifecycle status, normalized by the build from the authored value. Adopted is the only status that makes an entity an asserted control: it alone is exported to AuditBoard. Proposed means complete and awaiting an adoption decision, which is where inherited 'Active' and 'Approved' values land. Draft means unfinished and is the default when nothing is declared. Deferred is a recorded decision not to adopt for now. Retired was adopted and is no longer in force, so downstream control records must be withdrawn rather than left open. The vocabulary is configurable under governance.lifecycle in the build config.",
+      "default": "Draft"
+    },
+    "statusDeclared": {
+      "type": "string",
+      "description": "The status string the author actually wrote, before normalization. Empty when nothing was declared. Kept so the translation from an authored value to the governed vocabulary is auditable from the artifact alone."
+    },
+    "idMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    },
+    "principle": {
+      "type": "object",
+      "required": ["id", "title", "domain", "statement"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "domain": { "type": "string" },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored principle statement. Must not be empty: an empty statement publishes a hollow requirement downstream."
+        },
+        "status": { "$ref": "#/$defs/lifecycleStatus" },
+        "status_declared": { "$ref": "#/$defs/statusDeclared" },
+        "source_path": { "type": "string" },
+        "supports_standard_ids": { "$ref": "#/$defs/idList" },
+        "supports_pattern_ids": { "$ref": "#/$defs/idList" }
+      }
+    },
+    "standard": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "domain",
+        "severity",
+        "status",
+        "owner_group",
+        "statement",
+        "verification_summary"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "domain": { "type": "string" },
+        "togaf_domain": { "type": "string" },
+        "phase": { "type": "string" },
+        "is_key_control": {
+          "type": "boolean",
+          "description": "Whether failing this standard blocks a change outright. Exported to AuditBoard as is_key_control, which is the name this field carried downstream before it carried it here. Renamed at schema_version 3.0.0 from the retired fast-path-gate terminology, with no change to which standards are flagged."
+        },
+        "severity": { "type": "string" },
+        "status": { "$ref": "#/$defs/lifecycleStatus" },
+        "status_declared": { "$ref": "#/$defs/statusDeclared" },
+        "version": { "type": "string" },
+        "owner_group": {
+          "type": "string",
+          "description": "Accountable group. Maps to control owner in risk systems. When the standard is Adopted this must be a real CardWorks group: the quality gate rejects values listed under governance.placeholders.owner_groups."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Full requirement text, joined from the authored statement list."
+        },
+        "statement_short": {
+          "type": "string",
+          "description": "Truncated statement for cards and table cells."
+        },
+        "statement_items": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Individual authored requirements. One item maps to one control row downstream."
+        },
+        "derived_principle_ids": { "$ref": "#/$defs/idList" },
+        "supported_by_pattern_ids": { "$ref": "#/$defs/idList" },
+        "reference_ids": {
+          "$ref": "#/$defs/idList",
+          "description": "External framework crosswalk (TOGAF, ISO, COBIT, NIST, ITIL)."
+        },
+        "required_fields": {
+          "$ref": "#/$defs/idList",
+          "description": "Catalog attributes a machine check can assert against."
+        },
+        "evidence_types": {
+          "$ref": "#/$defs/idList",
+          "description": "Accepted evidence forms. A sole value of 'None' means no evidence is collectable."
+        },
+        "verification_summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "How compliance is verified. Maps to the test procedure of a control."
+        },
+        "source_path": { "type": "string" },
+        "has_individual_file": { "type": "boolean" }
+      }
+    },
+    "pattern": {
+      "type": "object",
+      "required": ["id", "name", "status", "summary"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "primary_domain": { "type": "string" },
+        "togaf_domain": { "type": "string" },
+        "status": { "$ref": "#/$defs/lifecycleStatus" },
+        "status_declared": { "$ref": "#/$defs/statusDeclared" },
+        "version": { "type": "string" },
+        "last_reviewed": { "type": "string" },
+        "summary": { "type": "string", "minLength": 1 },
+        "satisfies_standard_ids": { "$ref": "#/$defs/idList" },
+        "derived_principle_ids": { "$ref": "#/$defs/idList" },
+        "source_path": { "type": "string" }
+      }
+    }
+  }
+}
