@@ -1582,11 +1582,33 @@ def describe_export_toolchain(
 
 
 def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]]) -> str:
-    """Generate a branded README.html landing page for the SharePoint package."""
+    """Generate a branded README.html landing page for the SharePoint package.
+
+    Every fact rendered here has to be reproducible, because this page is one of
+    the text files covered by `render_sha256` and that digest decides whether a
+    pull request needs governance approval. File sizes are therefore absent:
+    Chromium writes PDFs that differ by a few bytes between two builds of
+    identical content, and pandoc's DOCX differs by one, so a size printed here
+    flipped whenever the rounded value crossed a boundary and demanded approval
+    for a build that published the same words. Per-file sizes are still recorded
+    in sharepoint_manifest.v1.json, which the fingerprint excludes for exactly
+    that reason.
+
+    The page also fetches nothing. It used to `@import` Inter from
+    fonts.googleapis.com, which made every view of a governance document library
+    in the CardWorks tenant an outbound call to a third party from an internal
+    compliance surface -- and one that many corporate content-security policies
+    block, so the page would have arrived unstyled in exactly the tenant it was
+    written for. The font stack is now the system stack `export_template.html`
+    already falls back to. Nothing else in the package reaches an external origin;
+    `ReadmeReachesNoThirdPartyTest` holds that for whatever the build adds next.
+
+    Note that everything written below travels into the published bytes, comments
+    included, so the reasoning lives here rather than in the style block.
+    """
     counts = model.get("counts", {})
     rows = "\n".join(
-        f'<tr><td>{f["name"]}</td><td>{f["type"]}</td>'
-        f'<td>{f.get("size", "—")}</td></tr>'
+        f'<tr><td>{f["name"]}</td><td>{f["type"]}</td></tr>'
         for f in package_files
     )
     return f"""<!doctype html>
@@ -1595,10 +1617,10 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
 <meta charset="utf-8"/>
 <title>ArchPort Documentation Package</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+  /* Self-contained: no webfont, no script, no external reference. */
   :root {{ --brand:#1e3a8a; --text:#0b1220; --muted:#5a677a; --border:#dde3ec; --bg:#f6f7f9; --panel:#fff; }}
   * {{ box-sizing:border-box; }}
-  body {{ margin:0; font-family:'Inter',system-ui,sans-serif; color:var(--text); background:var(--bg); }}
+  body {{ margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; color:var(--text); background:var(--bg); }}
   .banner {{ background:linear-gradient(135deg,var(--brand),#3b82f6); color:#fff; padding:3rem 2rem; text-align:center; }}
   .banner h1 {{ margin:0 0 .5rem; font-size:28px; font-weight:800; }}
   .banner p {{ margin:0; opacity:.85; font-size:14px; }}
@@ -1629,7 +1651,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
   </div>
   <h2>Package Contents</h2>
   <table>
-    <thead><tr><th>File</th><th>Type</th><th>Size</th></tr></thead>
+    <thead><tr><th>File</th><th>Type</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
   <p class="footer">Generated {model.get("generated_at","")} by <strong>ArchPort Docs Studio</strong></p>
@@ -1665,6 +1687,9 @@ def build_sharepoint_package(
             ".md": "Markdown Source", ".docx": "Word Document",
             ".pdf": "PDF Document", ".css": "Stylesheet",
         }
+        # Manifest-only. Both of these describe bytes that are not reproducible
+        # across builds, so they must not reach README.html or any other file
+        # inside render_sha256's coverage.
         file_size = src.stat().st_size
         size_str = f"{file_size / 1024:.1f} KB" if file_size < 1048576 else f"{file_size / 1048576:.1f} MB"
         file_hash = hashlib.sha256(src.read_bytes()).hexdigest()[:12]
