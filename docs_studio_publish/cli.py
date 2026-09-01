@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
 from .builder import build_publish_package
-from .config import PublishConfig, load_publish_config
+from .config import PublishConfig, load_publish_config, load_target_config, read_config_file
+from .credentials import (
+    EXPIRY_ACTIONABLE,
+    EXPIRY_EXPIRED,
+    EXPIRY_EXPIRING,
+    EXPIRY_UNKNOWN,
+)
 from .errors import PublishError
 from .evidence import build_evidence, write_evidence
 from .manifest import validate_package
@@ -133,6 +139,219 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_verify_tenant_parser(subparsers)
 
     return parser
+
+
+def _add_check_credential_parser(subparsers: Any) -> None:
+    """Register `check-credential`.
+
+    Exists so credential expiry can be checked by something other than a
+    publish. A warning attached to a publish only appears when someone
+    publishes, which is exactly the wrong cadence for a credential that expires
+    on a date: the gap between publishes is where the outage is born. This
+    command needs no model, no package, and no network, so it can run on a
+    schedule and fail the run loudly while there is still time to rotate.
+    """
+    check = subparsers.add_parser(
+        "check-credential",
+        help=(
+            "Report how much life the configured publishing credential has left. "
+            "Run it on a schedule; a warning on a publish only fires when someone "
+            "publishes."
+        ),
+    )
+    check.add_argument("--config", required=True, type=Path)
+    check.add_argument(
+        "--target",
+        default="sharepoint_site",
+        help="Configuration section to read, as publishing.<target> (default: sharepoint_site).",
+    )
+    check.add_argument(
+        "--warning-days",
+        type=int,
+        default=0,
+        help=(
+            "Override the configured certificate.expiry_warning_days for this run. "
+            "Useful for asking 'would this be a problem in 90 days'."
+        ),
+    )
+    check.add_argument("--json", action="store_true")
+    check.set_defaults(handler=_handle_check_credential)
+
+
+def _handle_check_credential(args: argparse.Namespace) -> Dict[str, Any]:
+    from dataclasses import replace as _replace
+
+    config = SharePointSiteConfig.from_mapping(load_target_config(args.config, args.target))
+    if args.warning_days:
+        config = _replace(
+            config,
+            certificate=_replace(config.certificate, expiry_warning_days=args.warning_days),
+        )
+
+    credential = config.build_credential()
+    status = credential.expiry_status()
+    state = status.get("state", EXPIRY_UNKNOWN)
+
+    exit_code = 0
+    if state == EXPIRY_EXPIRED:
+        exit_code = 1
+    elif state == EXPIRY_EXPIRING:
+        exit_code = EXIT_CREDENTIAL_WARNING
+    elif state == EXPIRY_UNKNOWN:
+        exit_code = EXIT_CREDENTIAL_UNKNOWN
+
+    if state in EXPIRY_ACTIONABLE:
+        message = status.get("message", "")
+        print(f"WARNING: {message}", file=sys.stderr)
+        _pipeline_warning(message)
+
+    return {
+        "ok": exit_code == 0,
+        "target_name": args.target,
+        "environment": config.environment,
+        "site_url": config.site_url,
+        "credential": credential.describe(),
+        "expiry": status,
+        "exit_code": exit_code,
+    }
+
+
+def _add_verify_tenant_parser(subparsers: Any) -> None:
+    """Register `verify-tenant`.
+
+    A subcommand rather than a standalone script because everything it needs
+    already lives here: config section loading, the `requests` transport
+    injection, the structured-error envelope, and `--json`. A separate script
+    would have to duplicate all four. `scripts/verify_sharepoint_tenant.py`
+    exists as a thin forwarder for operators and pipelines that invoke scripts.
+    """
+    verify = subparsers.add_parser(
+        "verify-tenant",
+        help=(
+            "Probe a real SharePoint site to settle the publishing assumptions "
+            "that only a tenant can settle. Read-only unless --write is given."
+        ),
+    )
+    verify.add_argument("--config", required=True, type=Path)
+    verify.add_argument(
+        "--target",
+        default="sharepoint_site",
+        help=(
+            "Configuration section to read, as publishing.<target> "
+            "(default: sharepoint_site)."
+        ),
+    )
+    verify.add_argument(
+        "--site-url",
+        default="",
+        help=(
+            "Verify against this site instead of the configured one. The way to "
+            "point a configured app registration at a scratch site."
+        ),
+    )
+    verify.add_argument(
+        "--write",
+        action="store_true",
+        help=(
+            "Opt in to the write phases. Without this the run creates nothing, "
+            "and the assumptions only a write can settle are reported as not "
+            "reached."
+        ),
+    )
+    verify.add_argument(
+        "--allow-populated-site",
+        action="store_true",
+        help=(
+            "Override the guard that refuses to write to a site holding existing "
+            "pages in the publisher's namespace. Use only on a site you own."
+        ),
+    )
+    verify.add_argument(
+        "--max-existing-pages",
+        type=int,
+        default=DEFAULT_MAX_EXISTING_PAGES,
+        help=(
+            "Refuse to write when the site already holds more pages than this "
+            f"(default: {DEFAULT_MAX_EXISTING_PAGES})."
+        ),
+    )
+    verify.add_argument(
+        "--skip-home-page",
+        action="store_true",
+        help="Do not change the site home page, even briefly.",
+    )
+    verify.add_argument(
+        "--skip-menu-state",
+        action="store_true",
+        help="Do not exercise SaveMenuState, which rewrites the whole nav tree.",
+    )
+    verify.add_argument(
+        "--keep-scratch-page",
+        action="store_true",
+        help=(
+            "Leave the scratch page, navigation nodes, and home page in place for "
+            "inspection. The run then reports incomplete cleanup and exits 2."
+        ),
+    )
+    verify.add_argument("--report", type=Path, help="Write the full report as JSON.")
+    verify.add_argument("--json", action="store_true")
+    verify.set_defaults(handler=_handle_verify_tenant)
+
+
+def _add_target_arguments(subparser: argparse.ArgumentParser) -> None:
+    subparser.add_argument("--config", required=True, type=Path)
+    subparser.add_argument(
+        "--target",
+        default=DEFAULT_TARGET,
+        choices=available_target_names(),
+        help=f"Publish destination (default: {DEFAULT_TARGET}).",
+    )
+    subparser.add_argument(
+        "--package-dir", type=Path, help="Built package directory. Required by file-upload targets."
+    )
+    subparser.add_argument(
+        "--model", type=Path, help="Canonical model JSON. Required by generated targets."
+    )
+    subparser.add_argument(
+        "--output-dir", type=Path, help="Destination directory for generated targets."
+    )
+    subparser.add_argument("--remote-folder", default="", help="Override the config remote folder.")
+
+    # Destination overrides. Flags rather than environment variables on purpose:
+    # a flag can only appear in a reviewed pipeline file, while a variable group
+    # can be edited without anyone seeing a diff. See docs_studio_publish/targeting.py.
+    subparser.add_argument(
+        "--site-url",
+        default="",
+        help=(
+            "Publish to this SharePoint site instead of the configured one. "
+            "Forces the run to be recorded as non-production. Required alongside "
+            "--tenant-id or --client-id."
+        ),
+    )
+    subparser.add_argument(
+        "--tenant-id",
+        default="",
+        help="Authenticate against this tenant instead of the configured one. Needs --site-url.",
+    )
+    subparser.add_argument(
+        "--client-id",
+        default="",
+        help=(
+            "Authenticate as this application instead of the configured one. "
+            "Needs --site-url."
+        ),
+    )
+    subparser.add_argument(
+        "--fail-on-credential-warning",
+        action="store_true",
+        help=(
+            f"Exit {EXIT_CREDENTIAL_WARNING} when the credential is inside its "
+            "expiry warning window, instead of only printing a warning."
+        ),
+    )
+    subparser.add_argument("--evidence", type=Path)
+    subparser.add_argument("--json", action="store_true")
 
 
 def _handle_build(args: argparse.Namespace) -> Dict[str, Any]:
@@ -353,8 +572,97 @@ def _handle_verify_tenant(args: argparse.Namespace) -> Dict[str, Any]:
     result = verify_tenant(
         target_config=load_target_config(args.config, args.target),
         http_client=_requests_client(),
-        evidence_path=evidence_path,
+        options=VerifyOptions(
+            write_enabled=args.write,
+            allow_populated_site=args.allow_populated_site,
+            max_existing_pages=args.max_existing_pages,
+            include_home_page=not args.skip_home_page,
+            include_menu_state=not args.skip_menu_state,
+            keep_scratch_page=args.keep_scratch_page,
+        ),
+        site_url_override=args.site_url,
+        target_name=args.target,
     )
+    if args.report is not None:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def _print_verification(result: Dict[str, Any]) -> None:
+    mode = "WRITE" if result.get("options", {}).get("write_enabled") else "read-only"
+    print(
+        f"Tenant verification ({mode}) against {result.get('site_url', '')} "
+        f"as run {result.get('run_id', '')}"
+    )
+
+    print("\nPhases")
+    for phase in result.get("phases", []):
+        marker = {
+            STATUS_PASSED: "ok  ",
+            STATUS_FAILED: "FAIL",
+        }.get(phase["status"], "--  ")
+        print(f"  [{marker}] {phase['phase']}: {phase['detail']}")
+
+    print("\nAssumptions")
+    for assumption in result.get("assumptions", []):
+        answer = f" ({assumption['answer']})" if assumption.get("answer") else ""
+        print(f"  {assumption['id']} {assumption['status'].upper()}{answer}")
+        print(f"      {assumption['title']}")
+        for line in assumption.get("evidence", []):
+            print(f"      evidence: {line}")
+        if assumption.get("diagnosis"):
+            print(f"      diagnosis: {assumption['diagnosis']}")
+        for remedy in assumption.get("remedy", []):
+            print(f"      remedy: {remedy}")
+
+    recommended = result.get("recommended_config") or {}
+    if recommended:
+        print("\nRecommended configuration changes")
+        for assumption_id, fragment in recommended.items():
+            for path, value in _flatten_config(fragment):
+                print(f"  {assumption_id}: set {path} to {json.dumps(value)}")
+
+    scratch = result.get("scratch") or {}
+    if scratch.get("manual_cleanup_required"):
+        print("\n*** CLEANUP INCOMPLETE - MANUAL ACTION REQUIRED ***", file=sys.stderr)
+        for item in scratch.get("manual_cleanup", []):
+            print(f"  remove: {json.dumps(item)}", file=sys.stderr)
+
+    summary = result.get("summary", {})
+    print(
+        f"\n{summary.get('phases_passed', 0)} phase(s) passed, "
+        f"{summary.get('phases_failed', 0)} failed, "
+        f"{summary.get('phases_skipped', 0)} skipped, "
+        f"{summary.get('phases_not_reached', 0)} not reached."
+    )
+    # Unsettled counts are printed alongside the settled ones so that a
+    # read-only run reading "0 refuted" cannot be mistaken for a clean bill of
+    # health on all six assumptions.
+    print(
+        f"{summary.get('assumptions_confirmed', 0)} assumption(s) confirmed, "
+        f"{summary.get('assumptions_refuted', 0)} refuted, "
+        f"{summary.get('assumptions_inconclusive', 0)} inconclusive, "
+        f"{summary.get('assumptions_skipped', 0)} skipped, "
+        f"{summary.get('assumptions_not_reached', 0)} not reached."
+    )
+
+
+def _flatten_config(
+    fragment: Any, prefix: str = ""
+) -> List[Tuple[str, Any]]:
+    """Render a recommended-config fragment as dotted paths an operator can act on.
+
+    A nested fragment such as `{"certificate": {"assertion_algorithm": "PS256"}}`
+    is more useful printed as the path to edit than as raw JSON.
+    """
+    if not isinstance(fragment, dict):
+        return [(prefix or "value", fragment)]
+    flattened: List[Tuple[str, Any]] = []
+    for key, value in fragment.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        flattened.extend(_flatten_config(value, path))
+    return flattened
 
 
 def _load_config_with_overrides(args: argparse.Namespace) -> PublishConfig:

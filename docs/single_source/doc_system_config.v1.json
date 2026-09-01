@@ -77,7 +77,9 @@
   },
   "publishing": {
     "sharepoint": {
-      "mode": "package",
+      "environment": "production",
+      "allow_target_override": true,
+      "override_allowed_site_prefixes": [],
       "tenant_id": "",
       "client_id": "",
       "site_url": "",

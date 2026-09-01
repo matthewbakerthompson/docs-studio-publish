@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from .errors import PublishConfigError
+from .targeting import ENVIRONMENT_PRODUCTION
 
 
 _MISSING = object()
@@ -62,6 +63,14 @@ class PublishConfig:
     remote_folder: str = ""
     max_retries: int = 3
     retry_delay_seconds: float = 2.0
+    # Whether this section is the governed production destination. Explicit in
+    # configuration rather than inferred from whether a site happens to be
+    # filled in. `overridden_fields` is written by `targeting.resolve_target_section`
+    # and never authored; it is what makes a redirected run self-describing in
+    # evidence.
+    environment: str = ENVIRONMENT_PRODUCTION
+    overridden_fields: tuple = ()
+    unrecognized_keys: tuple = ()
 
     @classmethod
     def from_mapping(cls, data: Dict[str, Any]) -> "PublishConfig":
@@ -131,6 +140,9 @@ class PublishConfig:
             remote_folder=string_values["remote_folder"],
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
+            environment=str(sp_cfg.get("environment") or ENVIRONMENT_PRODUCTION),
+            overridden_fields=tuple(sp_cfg.get("overridden_fields") or ()),
+            unrecognized_keys=tuple(unrecognized_keys(sp_cfg, SHAREPOINT_KNOWN_KEYS)),
         )
 
     def validate_for_dry_run(self) -> None:
