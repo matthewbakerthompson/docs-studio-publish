@@ -15,15 +15,15 @@
          the policy above can forbid inline script outright. -->
     <meta name="docs-studio-token" content="__DOCS_STUDIO_TOKEN__" />
     <title>Docs Studio — governance corpus</title>
+    <!-- No pane of prose. The editing surface is a form over the model's
+         fields, because in this repository the frontmatter is the model. -->
     <link rel="stylesheet" href="/app.css?t=__DOCS_STUDIO_TOKEN__" />
   </head>
   <body>
     <header class="topbar">
       <div class="topbar__identity">
         <h1 class="topbar__title">Docs Studio</h1>
-        <p class="topbar__readonly" title="Phase 1 serves no POST, PUT, PATCH or DELETE.">
-          read-only
-        </p>
+        <p class="mode" id="modeBadge">reading…</p>
       </div>
       <dl class="facts">
         <div class="fact">
@@ -92,6 +92,11 @@
         <article id="document" class="document" hidden></article>
       </section>
     </main>
+
+    <!-- Completion lists for the form's text and token fields. Filled once from
+         the corpus and the governance policy, so a value typed here is a value
+         the model already knows about. -->
+    <div id="datalists" hidden></div>
 
     <script src="/app.js?t=__DOCS_STUDIO_TOKEN__" defer></script>
   </body>

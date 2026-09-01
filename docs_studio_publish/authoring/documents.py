@@ -39,9 +39,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+import yaml
+
 from ..parsing import _parse_frontmatter
+from .fields import (
+    ID_KEY_BY_COLLECTION,
+    UNREAD_KEYS,
+    WHY_NOT_EDITABLE,
+    current_values,
+    fields_for,
+)
 from .markdown import CHUNK_CLOSE, CHUNK_OPEN, UNRESOLVED, render_markdown
-from .roots import relative_to_repo, resolve_repo_path
+from .roots import relative_to_repo, resolve_repo_path, resolve_write_path
 
 # A directive alone on its line, which is the form that can carry a provenance
 # marker without changing the block structure around it.
@@ -72,6 +81,12 @@ class DocumentView:
     unresolved: List[str] = field(default_factory=list)
     expanded: bool = True
     expansion_note: str = ""
+    collection: str = ""
+    entity_id: str = ""
+    editable: bool = False
+    why_not_editable: str = ""
+    values: Dict[str, Any] = field(default_factory=dict)
+    frontmatter_error: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -82,23 +97,43 @@ class DocumentView:
             "line_count": self.line_count,
             "text": self.text,
             "html": self.html,
-            "frontmatter": [{"key": key, "value": value} for key, value in self.frontmatter],
+            "frontmatter": [
+                # `note` is where a key nothing reads says so. `APP-01` declares
+                # `supported_by_patterns` and the build's parse ignores it, so an
+                # author editing it would be typing into a field with no effect.
+                {"key": key, "value": value, "note": UNREAD_KEYS.get(key, "")}
+                for key, value in self.frontmatter
+            ],
             "chunk_ids": self.chunk_ids,
             "include_paths": self.include_paths,
             "unresolved": self.unresolved,
             "expanded": self.expanded,
             "expansion_note": self.expansion_note,
+            "collection": self.collection,
+            "entity_id": self.entity_id,
+            "editable": self.editable,
+            "why_not_editable": self.why_not_editable,
+            "values": self.values,
+            "frontmatter_error": self.frontmatter_error,
         }
 
 
 def read_document(
-    repo_root: Path, rel_path: str, *, config: Dict[str, Any] | None = None
+    repo_root: Path,
+    rel_path: str,
+    *,
+    config: Dict[str, Any] | None = None,
+    collection: str = "",
 ) -> DocumentView | None:
     """Read one document by repository-relative path, or None if it is out of scope.
 
     Returning None rather than raising for an out-of-scope path keeps the
     containment decision in one place: the caller answers 404 and has no way to
     read a file the roots do not cover.
+
+    `collection` is what the model says this file is, passed in rather than
+    guessed, so the form the reader gets is the form for the entity the build
+    will parse out of it.
     """
     resolved = resolve_repo_path(repo_root, rel_path)
     if resolved is None or not resolved.is_file():
@@ -106,7 +141,20 @@ def read_document(
 
     raw = resolved.read_bytes()
     text = raw.decode("utf-8", errors="replace")
-    meta, body_source = _parse_frontmatter(text)
+    frontmatter_error = ""
+    try:
+        meta, body_source = _parse_frontmatter(text)
+    except yaml.YAMLError as exc:
+        # A file whose frontmatter is broken is exactly the file someone needs
+        # to open, so it is shown with the reason rather than refused. Saving it
+        # is a different matter: the write path refuses, because it cannot locate
+        # a key in a block it cannot parse.
+        meta, body_source = {}, text
+        frontmatter_error = (
+            "This file's frontmatter is not valid YAML, so no field could be read "
+            f"out of it and nothing here can be saved until it is fixed: "
+            f"{str(exc).strip().splitlines()[0]}"
+        )
 
     chunk_ids: List[str] = []
     include_paths: List[str] = []
@@ -120,8 +168,11 @@ def read_document(
         repo_root, resolved, text, body_source, config or {}
     )
 
+    relative = relative_to_repo(resolved, repo_root)
+    specs = fields_for(collection)
+    editable = bool(specs) and not frontmatter_error and resolve_write_path(repo_root, relative)
     return DocumentView(
-        path=relative_to_repo(resolved, repo_root),
+        path=relative,
         name=resolved.name,
         sha256=hashlib.sha256(raw).hexdigest(),
         byte_count=len(raw),
@@ -134,7 +185,32 @@ def read_document(
         unresolved=unresolved,
         expanded=expanded,
         expansion_note=note,
+        collection=collection,
+        entity_id=str(meta.get(ID_KEY_BY_COLLECTION.get(collection, "")) or ""),
+        editable=bool(editable),
+        why_not_editable=_why_not(collection, specs, repo_root, relative, frontmatter_error),
+        # Read from the file rather than from the model: the model's `status` is
+        # the governed value, and a form pre-filled with `Proposed` for a file
+        # that says `Active` would rewrite the authored word on the next save.
+        values=current_values(collection, meta),
+        frontmatter_error=frontmatter_error,
     )
+
+
+def _why_not(
+    collection: str, specs: Any, repo_root: Path, relative: str, frontmatter_error: str
+) -> str:
+    if frontmatter_error:
+        return frontmatter_error
+    if not specs:
+        return WHY_NOT_EDITABLE.get(collection, WHY_NOT_EDITABLE[""])
+    if resolve_write_path(repo_root, relative) is None:
+        return (
+            "This file is readable here and not writable. Only the EA foundation "
+            "roots are writable, because they hold the entities whose frontmatter "
+            "is the model."
+        )
+    return ""
 
 
 def _expand_for_display(

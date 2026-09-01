@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
+import yaml
+
 from ..errors import ModelValidationError
 from ..lifecycle import (
     STATUS_ADOPTED,
@@ -59,6 +61,7 @@ from ..parsing import (
 )
 from ..process import run_hidden
 from ..quality import adoption_summary, entity_adoption_gaps
+from .fields import spec_to_dict, vocabularies
 from .roots import DEFAULT_ROOT_KEY, READABLE_SUFFIXES, ROOTS, root_groups
 
 DEFAULT_CONFIG_PATH = "docs/single_source/doc_system_config.v1.json"
@@ -109,6 +112,11 @@ class CorpusProjection:
     repository: Dict[str, Any] = field(default_factory=dict)
     default_root: str = DEFAULT_ROOT_KEY
     notes: List[str] = field(default_factory=list)
+    form: Dict[str, Any] = field(default_factory=dict)
+    vocabularies: Dict[str, List[str]] = field(default_factory=dict)
+    placeholder_owners: List[str] = field(default_factory=list)
+    writable: bool = False
+    write_note: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -127,6 +135,11 @@ class CorpusProjection:
             "repository": self.repository,
             "default_root": self.default_root,
             "notes": self.notes,
+            "form": self.form,
+            "vocabularies": self.vocabularies,
+            "placeholder_owners": self.placeholder_owners,
+            "writable": self.writable,
+            "write_note": self.write_note,
         }
 
 
@@ -153,6 +166,22 @@ def model_artifact_path(repo_root: Path, config: Dict[str, Any]) -> Path:
     return repo_root / root / name
 
 
+def load_corpus_model(
+    repo_root: Path,
+    *,
+    config: Dict[str, Any] | None = None,
+    model_path: Path | None = None,
+) -> Tuple[Dict[str, Any], str, str, List[str]]:
+    """The corpus the surface judges against: the build's model, or the sources.
+
+    Public because the write path needs exactly the same corpus the browse view
+    is showing. Two answers about what the corpus holds would be two answers
+    about whether an id is duplicated.
+    """
+    resolved_config = config if config is not None else load_config(repo_root)
+    return _load_model_or_sources(repo_root, resolved_config, model_path)
+
+
 def load_projection(
     repo_root: Path,
     *,
@@ -160,6 +189,8 @@ def load_projection(
     config_path: Path | None = None,
     model_path: Path | None = None,
     include_repository: bool = True,
+    writable: bool = False,
+    write_note: str = "",
 ) -> CorpusProjection:
     """Build the whole projection, from the model if there is one."""
     resolved_config = config if config is not None else load_config(repo_root, config_path)
@@ -203,6 +234,18 @@ def load_projection(
         severity_tones=dict(_SEVERITY_TONES),
         repository=repository_state(repo_root) if include_repository else {},
         notes=notes,
+        form=spec_to_dict(),
+        vocabularies=vocabularies(model, policy.statuses),
+        # Sent as the list rather than as the count `GovernancePolicy.to_dict`
+        # reports, so the form can say "that owner is a placeholder" while it is
+        # being typed instead of after a save. The check that decides is still
+        # the policy's, server-side; this is the same list, shown earlier.
+        placeholder_owners=list(policy.placeholder_owners),
+        # Whether this run writes at all, and the sentence that says why not.
+        # Top level rather than folded into `notes`, because the page states it
+        # as a mode in the header and not as one more remark in a paragraph.
+        writable=writable,
+        write_note=write_note,
     )
 
 
@@ -367,7 +410,10 @@ def _document_entry(path: Path, relative: str) -> Dict[str, Any]:
     identifier = ""
     try:
         meta, _ = _parse_frontmatter(path.read_text(encoding="utf-8"))
-    except OSError:
+    except (OSError, yaml.YAMLError):
+        # A file whose frontmatter does not parse is still a file someone needs
+        # to open and fix, so it is listed under its filename rather than
+        # dropped from the tree or turned into a 500.
         meta = {}
     if isinstance(meta, dict):
         title = str(meta.get("title") or "")

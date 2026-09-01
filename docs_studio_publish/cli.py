@@ -156,7 +156,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _add_author_parser(subparsers: Any) -> None:
-    """Register `author`, the local read-only authoring surface.
+    """Register `author`, the local authoring surface.
 
     A subcommand rather than a script so that `_build_parser` stays the one place
     this tool's verbs are declared. **There is no `--host`.** ArchPort had one,
@@ -164,12 +164,16 @@ def _add_author_parser(subparsers: Any) -> None:
     to be reachable from a network. The bind address is `127.0.0.1`, written once
     in `docs_studio_publish/authoring/server.py`, so moving it is a code change
     that gets reviewed rather than an argument someone passes.
+
+    There is no flag that enables writing on a protected branch either, for the
+    same reason: `--allow-branch` buys browsing, and a save from `main` is
+    refused. See `authoring/server.py:write_permission`.
     """
     author = subparsers.add_parser(
         "author",
         help=(
-            "Browse the corpus, its lifecycle statuses and its adoption gaps in a "
-            "local read-only surface on loopback."
+            "Browse the corpus, its lifecycle statuses and its adoption gaps, and "
+            "edit the frontmatter that decides them, in a local surface on loopback."
         ),
     )
     author.add_argument(
@@ -204,9 +208,10 @@ def _add_author_parser(subparsers: Any) -> None:
         "--allow-branch",
         action="store_true",
         help=(
-            "Start even on a protected branch (main, master, release/*). Governance "
-            "content reaches those through a pull request with a fingerprint-bound "
-            "approval."
+            "Browse from a protected branch (main, master, release/*). The surface "
+            "then refuses every save: governance content reaches those branches "
+            "through a pull request with a fingerprint-bound approval, and no flag "
+            "here is a way around that."
         ),
     )
     author.add_argument(

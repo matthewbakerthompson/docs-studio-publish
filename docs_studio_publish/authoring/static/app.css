@@ -192,16 +192,30 @@ button {
   color: var(--brand-strong);
 }
 
-.topbar__readonly {
+/* Whether this run can write. The two states are not decorated differently for
+ * the sake of it: read-only is the quieter one because it is the safer one, and
+ * the writing state gets the brand wash because from then on a click changes a
+ * file on disk. */
+.mode {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--ink-2);
-  background: var(--paper);
-  border: 1px solid var(--line-strong);
   border-radius: 999px;
   padding: 0.0625rem var(--space-2);
   cursor: help;
+  white-space: nowrap;
+}
+
+.mode--read {
+  color: var(--ink-2);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+}
+
+.mode--write {
+  color: var(--brand-strong);
+  background: var(--brand-wash-2);
+  border: 1px solid var(--brand);
 }
 
 .facts {
@@ -294,6 +308,30 @@ button {
 .button--quiet:hover {
   background: var(--brand-wash);
   border-color: var(--brand-wash-2);
+}
+
+/* One filled button on the surface. The only irreversible-ish act here is
+ * writing a file, so it is the only thing that gets solid brand. */
+.button--primary {
+  background: var(--brand);
+  border-color: var(--brand-strong);
+  color: var(--paper);
+}
+
+.button--primary:hover {
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
+  color: var(--paper);
+}
+
+.button--primary:active {
+  background: var(--brand-strong);
+}
+
+.button--primary[disabled] {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--ink-3);
 }
 
 /* ── Layout ────────────────────────────────────────────────────────── */
@@ -996,6 +1034,13 @@ th.align-center {
   overflow-wrap: anywhere;
 }
 
+.meta__note {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+  text-wrap: pretty;
+}
+
 .gaps {
   display: flex;
   flex-direction: column;
@@ -1031,6 +1076,26 @@ th.align-center {
   text-wrap: pretty;
 }
 
+/* A gap that names an editable field is a link to that field. Underlined on
+ * hover only: a list of six of these all underlined reads as a wall of links
+ * and stops looking like a list of problems. */
+.gaps__jump {
+  font-size: var(--fs-base);
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  text-wrap: pretty;
+}
+
+.gaps__jump:hover {
+  color: var(--brand-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .notice {
   margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
@@ -1038,6 +1103,345 @@ th.align-center {
   border-radius: var(--radius);
   background: var(--tone-medium-wash);
   color: var(--ink);
+}
+
+/* ── The form ──────────────────────────────────────────────────────────
+ *
+ * The primary surface, so it sits directly under the panels and above the
+ * rendered body: what the build reads first is what the author sees first.
+ *
+ * A two-column label-beside-control layout rather than labels above. Thirteen
+ * fields stacked with labels on top is a scroll; beside them it is a table you
+ * can scan, and the label column doubles as the alignment the eye follows down.
+ */
+
+.editor {
+  max-width: 60rem;
+  padding: var(--space-5) 0 var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.editor__head {
+  margin-bottom: var(--space-4);
+}
+
+.editor__title {
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.editor__note {
+  margin-top: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+  text-wrap: pretty;
+}
+
+.formGroup {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.formGroup legend {
+  padding: 0 0 var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+.formRow {
+  display: grid;
+  grid-template-columns: 10.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-left: 2px solid transparent;
+  border-top: 1px solid var(--line);
+  transition: background-color 200ms var(--ease), border-color 200ms var(--ease);
+}
+
+.formRow__label {
+  padding-top: 0.3125rem;
+  padding-left: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.formRow__control {
+  min-width: 0;
+}
+
+.formRow__control > .field__control,
+.formRow__control > .tokens {
+  width: 100%;
+}
+
+.formRow--wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.formRow--wide .formRow__label {
+  padding-top: 0;
+  padding-left: 0;
+}
+
+/* An unsaved field is marked on the edge, not filled. The value the author is
+ * reading must not change contrast as they type it. */
+.formRow--dirty {
+  border-left-color: var(--brand);
+  background: color-mix(in oklab, var(--brand-wash) 55%, transparent);
+}
+
+/* Arrived at from a blocker. Fades on its own; nothing to dismiss. */
+.formRow--sought {
+  border-left-color: var(--tone-medium-ink);
+  background: var(--tone-medium-wash);
+}
+
+.formRow__help {
+  margin-top: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+  text-wrap: pretty;
+}
+
+.formRow__check {
+  accent-color: var(--brand);
+  width: 1rem;
+  height: 1rem;
+  margin: 0.375rem 0 0;
+}
+
+.field__control--tall {
+  height: auto;
+  min-height: 4.5rem;
+  padding: var(--space-2);
+  line-height: 1.5;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.formRow__control .field__control:focus,
+.tokens:focus-within {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-wash);
+}
+
+/* Two notes, two tiers, and they mean what they mean everywhere else here:
+ * medium is a finding that still saves, red is a refusal. */
+.formRow__warn,
+.formRow__refuse {
+  margin-top: var(--space-1);
+  font-size: var(--fs-sm);
+  text-wrap: pretty;
+}
+
+.formRow__warn {
+  color: var(--tone-medium-ink);
+}
+
+.formRow__refuse {
+  color: var(--tone-high-ink);
+}
+
+/* ── Token lists ───────────────────────────────────────────────────────
+ *
+ * `evidence_types` and `derived_principles` are sets, and typing a set as one
+ * comma-joined line is how a stray bracket reaches the file. One chip per
+ * value, one input for the next.
+ */
+
+.tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 1.75rem;
+  padding: 0.1875rem var(--space-1);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.token {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.25rem 0 0.375rem;
+  background: var(--brand-wash-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  color: var(--brand-strong);
+  white-space: nowrap;
+}
+
+.token__drop {
+  background: none;
+  border: 0;
+  padding: 0 0.125rem;
+  font-size: var(--fs-ui);
+  line-height: 1;
+  color: var(--brand);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.token__drop:hover {
+  color: var(--tone-high-ink);
+  background: var(--tone-high-wash);
+}
+
+.tokens__input {
+  flex: 1 1 7rem;
+  min-width: 5rem;
+  height: 1.375rem;
+  padding: 0 0.125rem;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-base);
+  color: var(--ink);
+}
+
+.tokens__input:focus {
+  outline: none;
+}
+
+.tokens__input::placeholder {
+  color: var(--ink-3);
+}
+
+/* ── The three verdicts ────────────────────────────────────────────────
+ *
+ * Saved is green, refused is red, gated is medium. Gated is deliberately not
+ * red: nothing is wrong with the file, the entity is simply not ready, and the
+ * same medium tone already means that everywhere else on this surface.
+ */
+
+.verdict {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  border-left: 3px solid;
+}
+
+.verdict--saved {
+  background: var(--tone-adopted-wash);
+  border-left-color: var(--tone-adopted-ink);
+}
+
+.verdict--refused {
+  background: var(--tone-high-wash);
+  border-left-color: var(--tone-high-ink);
+}
+
+.verdict--gated {
+  background: var(--tone-medium-wash);
+  border-left-color: var(--tone-medium-ink);
+}
+
+.verdict__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.verdict__tag {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.verdict--saved .verdict__tag { color: var(--tone-adopted-ink); }
+.verdict--refused .verdict__tag { color: var(--tone-high-ink); }
+.verdict--gated .verdict__tag { color: var(--tone-medium-ink); }
+
+.verdict__detail {
+  flex: 1 1 auto;
+  font-size: var(--fs-base);
+  font-weight: 550;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.verdict__close {
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  padding: 0 var(--space-1);
+  font-size: var(--fs-md);
+  line-height: 1;
+  color: var(--ink-3);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.verdict__close:hover {
+  color: var(--ink);
+}
+
+.verdict__lede {
+  margin-top: var(--space-2);
+  font-size: var(--fs-base);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.verdict__lede + .gaps {
+  margin-top: var(--space-1);
+  background: color-mix(in oklab, var(--paper) 55%, transparent);
+}
+
+.verdict__note {
+  margin-top: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+/* ── Action bar ────────────────────────────────────────────────────────
+ *
+ * Sticky at the foot of the stage so the save is reachable from any scroll
+ * position, and so the count of unsaved fields is never off screen.
+ */
+
+.actionBar {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  background: color-mix(in oklab, var(--panel) 94%, transparent);
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(6px);
+}
+
+.actionBar__state {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip--dirty {
+  background: var(--brand-wash-2);
+  color: var(--brand-strong);
 }
 
 .viewSwitch {
@@ -1286,9 +1690,23 @@ th.align-center {
   }
   .docHead,
   .docBody,
-  .overview {
+  .overview,
+  .actionBar {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
+  }
+  .formRow {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .formRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .formRow__label {
+    padding-top: 0;
+    padding-left: 0;
   }
 }
 

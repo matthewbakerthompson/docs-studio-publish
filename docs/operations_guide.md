@@ -315,7 +315,7 @@ DocsStudio/EAFoundations/Standards/data/DATA-01_data_ownership_*.v1.md
 
 Use existing frontmatter and file naming patterns. Keep one standard per file where possible.
 
-### 4.2a Browse the corpus before you edit (read-only)
+### 4.2a Browse the corpus, and edit the fields the build reads
 
 ```powershell
 docs-studio-publish author
@@ -325,12 +325,31 @@ Starts a local surface on `127.0.0.1` and prints a URL carrying a token for that
 
 It answers the questions that are hard to answer from a file tree: what exists, what a document renders to once its chunks are expanded, which lifecycle status each entity actually carries, and what specifically is preventing a standard from being adopted. Statuses inherited from the source material -- `Active`, `Approved`, `Draft` -- are not part of this repository's lifecycle vocabulary and are read as `Proposed`; the surface shows both values side by side so that translation is visible rather than surprising.
 
-Nothing in it writes. There is no save, no form, and no write endpoint to reach: editing a document is still editing the file and committing it. Notes:
+It also lets you fix what it reports. The editing surface is a **form over the model's fields** -- owner, evidence types, severity, verification summary, status and the rest -- because in this repository the frontmatter *is* the model: `parse_standard_file` reads thirteen fields out of frontmatter and only the statement out of the body. There is no prose editor; body text is still edited in your editor.
 
-- The surface refuses to start on `main`, `master` or `release/*`, since content reaches those through a pull request. Use `--allow-branch` to read anyway.
-- It binds loopback only and there is no flag to change that. Requests must carry the run's token and come from a loopback `Host`, so a page in another tab cannot read your repository.
+**A save changes one file in your working tree and nothing else.** No git command that writes is ever run, nothing is staged, nothing is published. Review the diff, run `python .\scripts\verify.py`, then commit and open a pull request exactly as before.
+
+Every save gets one of three answers:
+
+| Answer | When | What is written |
+|---|---|---|
+| **Saved** | The change parses back into an entity. Findings that remain come back as your work list. | The keys you changed, and only those |
+| **Refused** | The change would corrupt the file or break the build: malformed YAML, an id that stopped matching the filename, a reference to a principle that does not exist, a digest that no longer matches the file on disk | Nothing |
+| **Not adopted** | You set the status to `Adopted` while `quality`'s adoption check still returns blockers. The refusal names them and offers to save your other edits under the previous status | Nothing |
+
+An unfinished draft always saves -- most of this corpus is unfinished, and a gate that refused drafts would make authoring impossible. What cannot be saved is anything that would fail the build, because the candidate is parsed back through the build's own parser before it is moved into place. The editor writes warnings and never errors.
+
+Notes:
+
+- **Only the keys you changed are rewritten.** A one-field change is a one-line diff: key order, quoting and the body are carried through untouched, because the diff is the audit trail.
+- The surface refuses to start on `main`, `master` or `release/*`, since content reaches those through a pull request. `--allow-branch` buys browsing and **not** writing: on a protected branch it starts read-only, says so in the header, and refuses every save. There is no flag that turns writing back on.
+- It binds loopback only and there is no flag to change that. Requests must carry the run's token and come from a loopback `Host`; a save must additionally carry an `Origin` naming this surface.
+- A save carries the `sha256` of the bytes it was written against and is refused if the file changed underneath, so an edit made in your IDE while the page was open is not silently overwritten.
+- Chunks under `docs/single_source/chunks` are readable and not writable: a chunk carries no model fields, and changing one changes every document that includes it. Patterns have no form, because a pattern's metadata is a definition list in its body rather than frontmatter.
 - Run a build first if you want it to read `artifacts/doc_system/catalog/model.v1.json`. Without one it parses the working tree, which is slower and is reported in the header.
 - `--check` runs the guards, reads the corpus, prints what it would serve, and exits without binding a socket.
+
+To take `APP-01` from blocked to adopted: open it, read the two items under *Gaps for a control record*, click one to jump to the field that closes it, set `owner` to a real group and add an evidence type, save (it saves, with whatever findings remain), then set the status to `Adopted` and save again.
 
 ### 4.3 Build locally
 
@@ -905,7 +924,7 @@ npm ci
 # Check the export toolchain the way the pipeline does, with the same code
 python -m docs_studio_publish.toolchain --verify --json
 
-# Browse the corpus, its statuses and its adoption gaps (read-only, loopback)
+# Browse the corpus and edit frontmatter to close adoption gaps (loopback, working tree only)
 python -m docs_studio_publish.cli author
 
 # Build

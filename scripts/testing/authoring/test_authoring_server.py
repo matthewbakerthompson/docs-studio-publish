@@ -1,10 +1,14 @@
-"""Tests for the read boundary: the token, the Host and Origin checks, the
-allowlist, and the guarantee that nothing here can write.
+"""Tests for the boundary: the token, the Host and Origin checks, the allowlist,
+and the fact that exactly one route and exactly one module can write.
 
 Every test drives `handle_request` directly with a fake request. No socket is
 bound and no thread is started, because a verification phase that starts an HTTP
 server is a phase that can hang, and `python scripts/verify.py` is meant to be
 the whole cycle in one process.
+
+The verdicts themselves are tested in `test_authoring_writes.py`, against the
+real corpus. What is tested here is what a request has to carry before the write
+path is reached at all.
 """
 
 import re
@@ -25,20 +29,24 @@ from docs_studio_publish.authoring.server import (
     check_branch,
     check_repository_root,
     handle_request,
+    write_permission,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PORT = 54321
 TOKEN = "a-token-for-this-run"
-WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+# Verbs this surface has never implemented. POST is not among them: it is the
+# one write route, and it is the reason the rest of this list matters.
+UNIMPLEMENTED_METHODS = ("PUT", "PATCH", "DELETE")
 
 
-def make_session() -> AuthoringSession:
+def make_session(**overrides) -> AuthoringSession:
     return AuthoringSession(
         repo_root=REPO_ROOT,
         token=TOKEN,
         config=load_config(REPO_ROOT),
         port=PORT,
+        **overrides,
     )
 
 
@@ -47,6 +55,21 @@ def get(session, target, headers=None):
     sent = {"Host": f"127.0.0.1:{PORT}", authoring_server.TOKEN_HEADER: TOKEN}
     sent.update(headers or {})
     return handle_request(session, method="GET", target=target, headers=sent)
+
+
+def post(session, target, body=b"{}", headers=None):
+    """A POST that carries everything the page's own save carries."""
+    sent = {
+        "Host": f"127.0.0.1:{PORT}",
+        "Origin": f"http://127.0.0.1:{PORT}",
+        "Content-Type": "application/json",
+        authoring_server.TOKEN_HEADER: TOKEN,
+    }
+    sent.update(headers or {})
+    # A header given as None is one the request does not carry, which is how the
+    # absence of an Origin or a token is expressed here.
+    sent = {key: value for key, value in sent.items() if value is not None}
+    return handle_request(session, method="POST", target=target, headers=sent, body=body)
 
 
 class RoutingTest(unittest.TestCase):
@@ -226,26 +249,25 @@ class HostAndOriginTest(unittest.TestCase):
         self.assertEqual(names["X-Content-Type-Options"], "nosniff")
 
 
-class ReadOnlyTest(unittest.TestCase):
-    """Phase 1's headline property, asserted three ways."""
+class OneWayToWriteTest(unittest.TestCase):
+    """There is one write route and one writing module, asserted four ways."""
 
     def setUp(self):
         self.session = make_session()
 
-    def test_no_write_method_is_implemented_at_all(self):
-        for method in WRITE_METHODS:
+    def test_no_verb_beyond_get_and_post_is_implemented(self):
+        for method in UNIMPLEMENTED_METHODS:
             with self.subTest(method=method):
                 self.assertFalse(
                     hasattr(authoring_server._Handler, f"do_{method}"),
-                    f"do_{method} exists, so this phase has a write path",
+                    f"do_{method} exists, so there is a second way in",
                 )
 
-    def test_every_method_but_get_is_refused(self):
-        """405 here; at the socket the base class answers 501 before this runs,
-        because `do_POST` does not exist to be dispatched to. Two refusals, and
-        the outer one is the absence of code rather than a check that could be
-        edited out."""
-        for method in (*WRITE_METHODS, "OPTIONS", "TRACE"):
+    def test_every_other_method_is_refused(self):
+        """405 here; at the socket the base class answers 501 first, because
+        there is no `do_PUT` to dispatch to. Two refusals, and the outer one is
+        the absence of code rather than a check that could be edited out."""
+        for method in (*UNIMPLEMENTED_METHODS, "OPTIONS", "TRACE"):
             with self.subTest(method=method):
                 response = handle_request(
                     self.session,
@@ -255,15 +277,93 @@ class ReadOnlyTest(unittest.TestCase):
                 )
                 self.assertEqual(response.status, 405)
 
-    def test_the_package_contains_no_filesystem_write(self):
-        """A read-only surface should have nothing that could write, anywhere."""
-        writes = ("write_text(", "write_bytes(", "os.replace", ".mkdir(", "shutil.")
+    def test_post_is_accepted_on_one_path_and_nowhere_else(self):
+        for target in ("/api/model", "/", "/app.js", "/api/files"):
+            with self.subTest(target=target):
+                self.assertEqual(post(self.session, target).status, 404)
+
+    def test_only_the_writes_module_touches_the_filesystem(self):
+        """Every byte this package writes goes through `writes.save_document`.
+
+        Read off the sources rather than argued in a docstring, so a helper that
+        grew a `write_text` somewhere convenient fails the suite.
+        """
+        markers = ("write_text(", "write_bytes(", "os.replace", ".mkdir(", "shutil.")
         package = REPO_ROOT / "docs_studio_publish" / "authoring"
         for path in sorted(package.rglob("*.py")):
+            if path.name == "writes.py":
+                continue
             source = path.read_text(encoding="utf-8")
-            for marker in writes:
+            for marker in markers:
                 with self.subTest(module=path.name, marker=marker):
                     self.assertNotIn(marker, source)
+
+
+class WriteRequestTest(unittest.TestCase):
+    """What a save has to carry before `writes` is reached at all."""
+
+    def setUp(self):
+        self.session = make_session()
+
+    def test_a_write_without_an_origin_is_refused(self):
+        """Required on a write, not merely checked when present.
+
+        A read with no Origin is a plain navigation. A write with no Origin is a
+        request no page on this surface makes.
+        """
+        response = post(self.session, "/api/file", headers={"Origin": None})
+        self.assertEqual(response.status, 403)
+        self.assertEqual(response.json()["error"], "origin_required")
+
+    def test_a_cross_origin_write_is_refused(self):
+        response = post(
+            self.session, "/api/file", headers={"Origin": "https://docs.example.invalid"}
+        )
+        self.assertEqual(response.json()["error"], "origin_not_allowed")
+
+    def test_a_write_without_the_token_is_refused(self):
+        response = post(
+            self.session, "/api/file", headers={authoring_server.TOKEN_HEADER: None}
+        )
+        self.assertEqual(response.json()["error"], "token_required")
+
+    def test_a_write_that_is_not_json_is_refused(self):
+        response = post(
+            self.session, "/api/file", b"path=x", headers={"Content-Type": "text/plain"}
+        )
+        self.assertEqual(response.status, 415)
+
+    def test_a_write_carrying_no_frontmatter_object_is_refused(self):
+        response = post(self.session, "/api/file", b'{"path": "x.md"}')
+        self.assertEqual(response.status, 400)
+        self.assertEqual(response.json()["error"], "malformed_request")
+
+    def test_an_oversized_write_is_refused_without_being_parsed(self):
+        body = b"x" * (authoring_server.MAX_REQUEST_BYTES + 1)
+        response = post(self.session, "/api/file", body)
+        self.assertEqual(response.status, 413)
+
+    def test_a_read_only_run_refuses_the_save_and_says_which_branch(self):
+        session = make_session(writable=False, write_refusal="started on main")
+        body = b'{"path": "x.md", "frontmatter": {"owner": "X"}}'
+        response = post(session, "/api/file", body)
+        self.assertEqual(response.status, 403)
+        self.assertEqual(response.json()["error"], "writes_disabled")
+        self.assertIn("started on main", response.json()["detail"])
+
+    def test_a_read_only_run_marks_every_document_uneditable(self):
+        model = get(session := make_session(writable=False, write_refusal="no"), "/api/model")
+        self.assertFalse(model.json()["writable"])
+        entry = next(
+            item
+            for item in model.json()["entries"]
+            if item["kind"] == "entity" and item["collection"] == "standards"
+        )
+        payload = get(
+            session, f"/api/file?path={entry['path']}&collection=standards"
+        ).json()
+        self.assertFalse(payload["editable"])
+        self.assertEqual(payload["why_not_editable"], "no")
 
 
 class StartupGuardTest(unittest.TestCase):
@@ -283,6 +383,27 @@ class StartupGuardTest(unittest.TestCase):
         self.assertEqual(raised.exception.details["override"], "--allow-branch")
         check_branch(state, allow_branch=True)
         check_branch({"protected": False, "branch": "feature/x"}, allow_branch=False)
+
+    def test_the_override_buys_reading_and_not_writing(self):
+        """What the branch guard became when a write path appeared.
+
+        `--allow-branch` used to lift a refusal to start. Lifting it now would
+        make the flag the way a governance change reaches `main` without a pull
+        request, so it no longer reaches writing: on a protected branch the
+        surface browses and refuses every save, and there is no flag that turns
+        that back on.
+        """
+        writable, refusal = write_permission({"protected": True, "branch": "main"})
+        self.assertFalse(writable)
+        self.assertIn("main", refusal)
+
+        # A dirty tree is the normal state of authoring -- the tool's own first
+        # save creates one -- so it is not a reason to refuse.
+        writable, refusal = write_permission(
+            {"protected": False, "branch": "feature/x", "modified_file_count": 9}
+        )
+        self.assertTrue(writable)
+        self.assertEqual(refusal, "")
 
 
 class CommandLineTest(unittest.TestCase):

@@ -31,6 +31,14 @@ than by pattern-matching before it. Two additions, both from the plan's section
 cases the audit could only reason about -- `..`, `C:\\`, `//server/share`, a path
 resolving onto a root rather than under it -- are covered by tests in
 `scripts/testing/authoring/`.
+
+**Write scope is narrower than read scope, and it is narrower by one root.**
+Everything under the sixteen EA foundation roots is writable, because those hold
+the entities whose frontmatter is the model. The chunk tree is readable and not
+writable: a chunk carries no model fields to edit, and changing one changes the
+rendered text of every document that includes it while touching no governed
+path. That is a different act from correcting one standard's owner and it is not
+the act phase 2 is for.
 """
 
 from __future__ import annotations
@@ -62,6 +70,20 @@ class Root:
 
     def directory(self, repo_root: Path) -> Path:
         return repo_root / self.path
+
+    @property
+    def writable(self) -> bool:
+        """Whether phase 2's write path may land a file here.
+
+        The same distinction the `collection` field already draws, because it is
+        the same distinction: the write path edits an entity's frontmatter, and a
+        root that carries no collection carries no entity whose frontmatter there
+        would be to edit. The chunk tree is the case that matters -- a chunk has
+        no model fields, and editing one changes the rendered text of every
+        document that includes it, which is a different act with a different
+        blast radius from correcting one standard's owner.
+        """
+        return bool(self.collection)
 
 
 _PRINCIPLES = "DocsStudio/EAFoundations/Principles"
@@ -200,8 +222,13 @@ def read_roots(repo_root: Path) -> List[Path]:
     return [root.directory(repo_root) for root in ROOTS]
 
 
-def resolve_repo_path(repo_root: Path, rel_path: str) -> Path | None:
-    """Resolve a repository-relative path, or None if it is not readable here.
+def write_roots(repo_root: Path) -> List[Path]:
+    """Every directory a save may land in: read scope minus the unwritable roots."""
+    return [root.directory(repo_root) for root in ROOTS if root.writable]
+
+
+def resolve_repo_path(repo_root: Path, rel_path: str, *, for_write: bool = False) -> Path | None:
+    """Resolve a repository-relative path, or None if it is out of scope.
 
     Ported from ArchPort's `_resolve_docs_path` with the order of operations
     preserved: normalise separators, refuse absolute paths and anything carrying
@@ -209,6 +236,11 @@ def resolve_repo_path(repo_root: Path, rel_path: str) -> Path | None:
     allowed roots. A path that resolves onto a root directory rather than under
     it is contained by the same rule ArchPort used, and is refused a step later
     by the suffix allowlist, since a directory has no `.md` suffix.
+
+    `for_write` narrows the roots to the writable ones and is the whole of the
+    read/write scope split. Note that the suffix allowlist applies on both
+    paths: ArchPort applied its equivalent to listings only, so its editor could
+    write a `.json` into a directory the build parses as markdown.
     """
     raw = str(rel_path or "").strip().replace("\\", "/")
     if not raw or raw.startswith("/") or ":" in raw:
@@ -217,7 +249,7 @@ def resolve_repo_path(repo_root: Path, rel_path: str) -> Path | None:
         return None
 
     candidate = (repo_root / raw).resolve()
-    for root in read_roots(repo_root):
+    for root in write_roots(repo_root) if for_write else read_roots(repo_root):
         try:
             root_resolved = root.resolve()
         except OSError:
@@ -225,6 +257,10 @@ def resolve_repo_path(repo_root: Path, rel_path: str) -> Path | None:
         if candidate == root_resolved or candidate.is_relative_to(root_resolved):
             return candidate
     return None
+
+
+def resolve_write_path(repo_root: Path, rel_path: str) -> Path | None:
+    return resolve_repo_path(repo_root, rel_path, for_write=True)
 
 
 def relative_to_repo(path: Path, repo_root: Path) -> str:
