@@ -4,7 +4,7 @@ title: "Cryptographic key management must be defined for sensitive assets"
 domain: "Platform Infrastructure & Hosting"
 togaf_domain: "Technology Architecture"
 phase: "Phase 1"
-fast_path_gate: false
+is_key_control: false
 severity: HIGH
 status: Active
 version: v1.0

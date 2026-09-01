@@ -4,7 +4,7 @@ title: "Interfaces must be inventoried and owned"
 domain: "Integration & Interface"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -72,7 +72,7 @@ Presence checks; optional endpoint system existence check
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **ISO42010-2022** (ISO) -- ISO/IEC/IEEE 42010:2022 -- Defines architecture description concepts (stakeholders/concerns/viewpoints) and traceability; supports ownership
 - **COBIT2019-BAI09** (COBIT) -- BAI09 Managed Assets -- Manages IT assets throughout their lifecycle from acquisition to disposal; supports ownership, inventory, dependency tracking, and retirement.
 - **ITIL4-ITAM** (ITIL) -- IT Asset Management practice -- Plans and manages the lifecycle of IT assets to maximize value and control cost and risk; supports ownership, inventory, lifecycle states, and retirement.

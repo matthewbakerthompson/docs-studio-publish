@@ -4,7 +4,7 @@ title: "Hosting model and provider must be declared for systems"
 domain: "Platform Infrastructure & Hosting"
 togaf_domain: "Technology Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -69,7 +69,7 @@ Presence checks for all active systems
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **COBIT2019-BAI09** (COBIT) -- BAI09 Managed Assets -- Manages IT assets throughout their lifecycle from acquisition to disposal; supports ownership, inventory, dependency tracking, and retirement.
 - **ITIL4-ITAM** (ITIL) -- IT Asset Management practice -- Plans and manages the lifecycle of IT assets to maximize value and control cost and risk; supports ownership, inventory, lifecycle states, and retirement.
 - **NISTCSF2-ID.AM** (NIST) -- ID.AM — Asset Management -- Identifies and manages assets (data, hardware, software, systems, facilities, services, people) to enable risk management; supports ownership, inventory, and lifecycle.

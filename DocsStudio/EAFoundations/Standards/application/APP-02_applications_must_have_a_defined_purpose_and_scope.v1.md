@@ -4,7 +4,7 @@ title: "Applications must have a defined purpose and scope"
 domain: "Application Architecture"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -48,7 +48,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ## 3. Applicability
 
-This standard applies to all applications in the enterprise portfolio. It applies when: new applications are proposed or registered; or existing applications undergo significant scope change. Compliance is required at intake for fast-path changes.
+This standard applies to all applications in the enterprise portfolio. It applies when: new applications are proposed or registered; or existing applications undergo significant scope change. Compliance is required at intake for eligible changes.
 
 ### 3.1 Exceptions and Considerations
 
@@ -69,7 +69,7 @@ Require purpose/scope description that is sufficient to explain intended use and
 External frameworks and standards this requirement is derived from.
 
 - **TOGAF10-PRINCIPLES** (TOGAF) -- Architecture Principles -- Defines architecture principles and the standard structure (name/statement/rationale/implications) used to make governance reviewable and durable.
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **COBIT2019-APO03** (COBIT) -- APO03 Managed Enterprise Architecture -- Establishes and manages an enterprise architecture framework including principles, standards, models, and governance; basis for architecture compliance and pattern use.
 - **COBIT2019-BAI03** (COBIT) -- BAI03 Managed Solutions Identification and Build -- Manages solution design, development, and testing aligned with requirements and architecture; supports separation of concerns, error handling, and security testing.
 - **ITIL4-ARCH** (ITIL) -- Architecture Management practice -- Provides an understanding of all elements of the enterprise and how they interrelate; supports EA governance, standards management, and decision recording.

@@ -1,1 +1,1 @@
-GOV-07 - Fast-path eligible work should prefer approved patterns
+GOV-07 - Eligible work should prefer approved patterns

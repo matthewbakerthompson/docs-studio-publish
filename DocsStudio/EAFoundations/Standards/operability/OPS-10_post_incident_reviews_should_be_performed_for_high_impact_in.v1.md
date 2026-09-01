@@ -4,7 +4,7 @@ title: "Post-incident reviews should be performed for high-impact incidents"
 domain: "Operability Reliability & Lifecycle"
 togaf_domain: "Technology Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: LOW
 status: Active
 version: v1.0

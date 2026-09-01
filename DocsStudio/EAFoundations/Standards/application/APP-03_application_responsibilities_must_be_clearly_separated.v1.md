@@ -4,7 +4,7 @@ title: "Application responsibilities must be clearly separated"
 domain: "Application Architecture"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0
@@ -48,7 +48,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ## 3. Applicability
 
-This standard applies to all applications, especially when material changes introduce new responsibilities or blur existing boundaries. It applies at architecture review for new applications and significant refactors. Compliance is assessed during permitting for non-fast-path changes.
+This standard applies to all applications, especially when material changes introduce new responsibilities or blur existing boundaries. It applies at architecture review for new applications and significant refactors. Compliance is assessed during permitting for changes routed to permitting.
 
 ### 3.1 Exceptions and Considerations
 

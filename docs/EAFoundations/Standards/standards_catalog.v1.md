@@ -11,8 +11,8 @@ Each standard is written to be:
 - **Enforceable** (required metadata + verification + evidence)
 
 Definitions:
-- **Phase 1** standards are the initial baseline for the **standards‑assured fast path**.
-- **Fast path gate** means this is a **non‑negotiable** fast path check. If the standard applies and the result is **FAIL**, the change cannot proceed via fast path; it must route to the **permitting path** (or obtain an explicit waiver).
+- **Phase 1** standards are the initial baseline for enterprise standards evaluation.
+- **Key control** means this is a **non-negotiable** check. If the standard applies and the result is **FAIL**, the change cannot proceed on standards evaluation alone; it must route to the **permitting path** (or obtain an explicit waiver).
 
 Principles and principle IDs are defined in `docs/standards/standards_principles.md`.
 
@@ -20,7 +20,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 
 ## Summary (v1 starter set)
 
-| ID | Title | Domain | TOGAF | Phase | Fast path gate |
+| ID | Title | Domain | TOGAF | Phase | Key control |
 | --- | --- | --- | --- | --- | --- |
 | DATA-01 | Data ownership and stewardship must be defined | Data Architecture & Information | Data | Phase 1 | Yes |
 | DATA-02 | Data must be classified and handled appropriately | Data Architecture & Information | Data | Phase 1 | Yes |
@@ -53,7 +53,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -82,7 +82,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -112,7 +112,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -140,7 +140,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -168,7 +168,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -197,7 +197,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -226,7 +226,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -255,7 +255,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -284,7 +284,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -308,7 +308,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -337,7 +337,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Data Architecture & Information  
 - **TOGAF domain**: Data Architecture  
 - **Phase**: Phase 2  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -363,7 +363,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -390,7 +390,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -418,7 +418,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -443,7 +443,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -468,7 +468,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -492,7 +492,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -522,7 +522,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**
@@ -547,7 +547,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -574,7 +574,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: Yes  
+- **Key control**: Yes  
 - **Default severity**: HIGH  
 
 **Standard statement(s)**
@@ -604,7 +604,7 @@ Principles and principle IDs are defined in `docs/standards/standards_principles
 - **Domain**: Application Architecture  
 - **TOGAF domain**: Application Architecture  
 - **Phase**: Phase 1  
-- **Fast path gate**: No  
+- **Key control**: No  
 - **Default severity**: MEDIUM  
 
 **Standard statement(s)**

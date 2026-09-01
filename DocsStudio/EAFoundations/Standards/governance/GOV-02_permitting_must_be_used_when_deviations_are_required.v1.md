@@ -4,7 +4,7 @@ title: "Permitting must be used when deviations are required"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -47,7 +47,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ## 3. Applicability
 
-This standard applies when changes fail fast-path gates or require deviation from standards. It applies at the point of standards evaluation when a change is routed to permitting. Compliance is required before any permitted deviation proceeds.
+This standard applies when changes fail key controls or require deviation from standards. It applies at the point of standards evaluation when a change is routed to permitting. Compliance is required before any permitted deviation proceeds.
 
 ### 3.1 Exceptions and Considerations
 
@@ -63,7 +63,7 @@ Permit record exists when required; waiver recorded if used
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **COBIT2019-APO03** (COBIT) -- APO03 Managed Enterprise Architecture -- Establishes and manages an enterprise architecture framework including principles, standards, models, and governance; basis for architecture compliance and pattern use.
 - **ITIL4-ARCH** (ITIL) -- Architecture Management practice -- Provides an understanding of all elements of the enterprise and how they interrelate; supports EA governance, standards management, and decision recording.
 - **ITIL4-CHG** (ITIL) -- Change Enablement practice -- Maximizes successful service and product changes by managing risk, authorizing changes, and managing the change schedule; supports change governance and standards evaluation.

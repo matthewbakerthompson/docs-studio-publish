@@ -4,7 +4,7 @@ title: "Data must be classified and handled appropriately"
 domain: "Data Architecture & Information"
 togaf_domain: "Data Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0

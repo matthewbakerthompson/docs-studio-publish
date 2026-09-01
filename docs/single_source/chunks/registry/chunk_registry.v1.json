@@ -1219,7 +1219,7 @@
     },
     {
       "id": "ea.title.standard.gov-07.v1",
-      "title": "GOV-07 - Fast-path eligible work should prefer approved patterns",
+      "title": "GOV-07 - Eligible work should prefer approved patterns",
       "path": "ea/titles/standards/GOV-07.v1.md",
       "lane": "ea",
       "allowed_doctypes": [

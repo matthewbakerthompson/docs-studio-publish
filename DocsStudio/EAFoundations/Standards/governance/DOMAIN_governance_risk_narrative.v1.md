@@ -32,7 +32,7 @@ Without this domain, the rest of the standards library would remain advisory. Go
 - `GOV-04` — Governance evidence must be retained for auditability
 - `GOV-05` — Standards and reference catalogs must be versioned and reviewed
 - `GOV-06` — Standards compliance should be measurable
-- `GOV-07` — Fast-path eligible work should prefer approved patterns
+- `GOV-07` — Eligible work should prefer approved patterns
 - `GOV-08` — Significant decisions should be recorded and discoverable
 - `GOV-09` — Standards evaluation should be packaged by change type
 - `GOV-10` — Critical asset records must be reviewed on a defined cadence
@@ -42,7 +42,7 @@ Without this domain, the rest of the standards library would remain advisory. Go
 ## Cross-Domain Handoffs
 
 - **All domains**: Governance applies to every standardized change.
-- **Patterns**: Governance determines when approved patterns accelerate fast-path review.
+- **Patterns**: Governance determines when approved patterns accelerate standards evaluation.
 - **Evidence systems**: Governance requires proof, not just assertions.
 
 ## Review Lens

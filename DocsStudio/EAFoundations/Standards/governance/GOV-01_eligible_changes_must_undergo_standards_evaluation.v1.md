@@ -4,7 +4,7 @@ title: "Eligible changes must undergo standards evaluation"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -20,7 +20,7 @@ supported_by_patterns: "TBD"
 # {{chunk:ea.title.standard.gov-01.v1}}
 ## 1. Standard Statements
 
-- Standards evaluation must be performed at intake for all eligible changes; fast path vs permitting outcome must be recorded.
+- Standards evaluation must be performed at intake for all eligible changes; the evaluation outcome and whether permitting is required must be recorded.
 - Evaluation outcomes must be traceable to the originating change request and retained for audit.
 
 ## 2. Purpose
@@ -42,7 +42,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ### 2.2 Practical Examples
 
-**Compliant Example:** A team submits a change to add a new API integration. The intake process runs standards evaluation; the system records a fast-path outcome because all required metadata is present. The evaluation record is linked to the change ticket. An auditor can trace the decision back to the request.
+**Compliant Example:** A team submits a change to add a new API integration. The intake process runs standards evaluation; the system records a pass on every applicable key control because all required metadata is present. The evaluation record is linked to the change ticket. An auditor can trace the decision back to the request.
 
 **Non-Compliant Example:** A team deploys a new microservice without going through intake. No evaluation record exists. During a compliance audit, the gap is discovered—the system was never assessed against platform, security, or integration standards. Remediation requires retroactive evaluation and potential rework.
 
@@ -64,7 +64,7 @@ Evaluation record exists for eligible changes
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **COBIT2019-APO03** (COBIT) -- APO03 Managed Enterprise Architecture -- Establishes and manages an enterprise architecture framework including principles, standards, models, and governance; basis for architecture compliance and pattern use.
 - **COBIT2019-BAI06** (COBIT) -- BAI06 Managed IT Changes -- Manages all IT changes in a controlled manner to minimize disruption; supports change enablement, versioning, and release governance.
 - **ITIL4-ARCH** (ITIL) -- Architecture Management practice -- Provides an understanding of all elements of the enterprise and how they interrelate; supports EA governance, standards management, and decision recording.

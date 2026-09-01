@@ -69,7 +69,7 @@ APP-09,ISO19770-1-2017,derived_from,ITAM lifecycle supports explicit lifecycle s
 APP-09,NIST800-53r5-SA-10,supports,Developer configuration management spans lifecycle phases through disposal.
 
 APP-01,INTERNAL-ARB-PERMITTING,supports,Ownership is enforced via governance path when standards fail.
-APP-02,INTERNAL-INTAKE-STANDARDS,supports,Purpose/scope becomes required metadata at intake for fast-path eligibility.
+APP-02,INTERNAL-INTAKE-STANDARDS,supports,Purpose/scope becomes required metadata at intake for standards evaluation.
 DATA-02,INTERNAL-INTAKE-STANDARDS,supports,Classification and handling checks are evaluated during intake and periodically.
 DATA-08,INTERNAL-WAIVERS,supports,Retention/disposal exceptions require explicit waiver with expiry.
 APP-09,ISO27002-2022-8.10,supports,Deletion control supports retirement/decommission hygiene.
@@ -93,7 +93,7 @@ INT-06,ISO27002-2022-8.15,supports,Logging control supports observability.
 INT-06,ISO27002-2022-8.16,supports,Monitoring control supports detection.
 
 OPS-01,TOGAF9.1-CH48,derived_from,Compliance review requires ownership and service tiering for critical systems.
-OPS-01,INTERNAL-INTAKE-STANDARDS,supports,Fast-path gating relies on tier/ownership metadata.
+OPS-01,INTERNAL-INTAKE-STANDARDS,supports,Key-control gating relies on tier/ownership metadata.
 OPS-02,NIST800-92,derived_from,Log management supports monitoring/alerting expectations.
 OPS-02,NIST800-53r5-AU-2,supports,Event logging supports monitoring.
 OPS-02,NIST800-53r5-AU-6,supports,Audit review supports detection/alerting.

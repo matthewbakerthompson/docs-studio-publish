@@ -4,7 +4,7 @@ title: "Regulated data should not be used in non-production without controls"
 domain: "Security & Risk Architecture"
 togaf_domain: "Data Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0

@@ -4,7 +4,7 @@ title: "Standards ownership and maintenance responsibilities must be explicit"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: LOW
 status: Active
 version: v1.0
@@ -63,7 +63,7 @@ Ownership and review cadence exist for the standards catalog
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **COBIT2019-APO03** (COBIT) -- APO03 Managed Enterprise Architecture -- Establishes and manages an enterprise architecture framework including principles, standards, models, and governance; basis for architecture compliance and pattern use.
 - **ITIL4-ARCH** (ITIL) -- Architecture Management practice -- Provides an understanding of all elements of the enterprise and how they interrelate; supports EA governance, standards management, and decision recording.
 - **NISTCSF2-GV.RR** (NIST) -- GV.RR — Roles, Responsibilities, and Authorities -- Establishes and communicates cybersecurity roles, responsibilities, and authorities; supports ownership, stewardship, and accountability standards.

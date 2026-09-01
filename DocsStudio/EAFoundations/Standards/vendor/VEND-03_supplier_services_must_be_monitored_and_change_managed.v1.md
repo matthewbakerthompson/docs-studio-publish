@@ -4,7 +4,7 @@ title: "Supplier services must be monitored and change-managed"
 domain: "Vendor & External Dependency"
 togaf_domain: "Business Architecture"
 phase: "Phase 1"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0

@@ -4,7 +4,7 @@ title: "Application ownership must be defined"
 domain: "Application Architecture"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -51,7 +51,7 @@ This standard applies to all applications in the enterprise portfolio. It applie
 
 ### 3.1 Exceptions and Considerations
 
-Exception requests for this standard must be submitted through the ARB waiver process. Because this is a fast-path gate, any exception requires explicit approval and a documented remediation timeline. Waivers are time-boxed and must include:
+Exception requests for this standard must be submitted through the ARB waiver process. Because this is a key control, any exception requires explicit approval and a documented remediation timeline. Waivers are time-boxed and must include:
 
 1. Justification for why ownership cannot currently be defined
 2. A named interim contact who will serve as the escalation point
@@ -73,7 +73,7 @@ Presence check on `systems.owner_org_id`. This check runs automatically during s
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **ISO42010-2022** (ISO) -- ISO/IEC/IEEE 42010:2022 -- Defines architecture description concepts (stakeholders/concerns/viewpoints) and traceability; supports ownership
 - **COBIT2019-BAI09** (COBIT) -- BAI09 Managed Assets -- Manages IT assets throughout their lifecycle from acquisition to disposal; supports ownership, inventory, dependency tracking, and retirement.
 - **ITIL4-ITAM** (ITIL) -- IT Asset Management practice -- Plans and manages the lifecycle of IT assets to maximize value and control cost and risk; supports ownership, inventory, lifecycle states, and retirement.

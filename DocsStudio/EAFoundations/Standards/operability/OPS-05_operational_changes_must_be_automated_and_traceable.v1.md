@@ -4,7 +4,7 @@ title: "Operational changes must be automated and traceable"
 domain: "Operability Reliability & Lifecycle"
 togaf_domain: "Technology Architecture"
 phase: "Phase 1"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0

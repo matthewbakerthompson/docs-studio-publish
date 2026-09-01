@@ -4,7 +4,7 @@ title: "Application dependencies must be explicit"
 domain: "Application Architecture"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0
@@ -48,7 +48,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ## 3. Applicability
 
-This standard applies to all applications with integrations or platform dependencies. It applies when: new applications are registered; existing applications add integrations; or dependency records are updated. Compliance is required at intake for fast-path changes that touch integrations.
+This standard applies to all applications with integrations or platform dependencies. It applies when: new applications are registered; existing applications add integrations; or dependency records are updated. Compliance is required at intake for eligible changes that touch integrations.
 
 ### 3.1 Exceptions and Considerations
 

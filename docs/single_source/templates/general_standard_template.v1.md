@@ -4,7 +4,7 @@ title: "{{title}}"
 domain: "{{domain}}"
 togaf_domain: "{{togaf_domain}}"
 phase: "{{phase}}"
-fast_path_gate: {{fast_path_gate}}
+is_key_control: {{is_key_control}}
 severity: "{{severity}}"
 status: "{{status}}"
 version: "{{version}}"
@@ -67,7 +67,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ### 3.1 Exceptions and Considerations
 
-> *Describe the exception/waiver process for this standard. Include what must be submitted, who approves, and what remediation expectations apply. For fast-path gates, note that exceptions require ARB approval.*
+> *Describe the exception/waiver process for this standard. Include what must be submitted, who approves, and what remediation expectations apply. For key controls, note that exceptions require ARB approval.*
 
 ## 4. Verification & Evidence
 

@@ -4,7 +4,7 @@ title: "Standards compliance should be measurable"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: LOW
 status: Active
 version: v1.0
@@ -41,7 +41,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ### 2.2 Practical Examples
 
-**Compliant Example:** The Architecture Review Board tracks compliance KPIs monthly: 78% of changes use fast-path, 12% require permitting, and 10% receive waivers. The exception register shows a declining trend in repeat waiver requests for the same standard. EA uses this data to package a new "microservice deployment" evaluation pack, reducing permitting friction for a common change type. Dashboard evidence is retained for audit.
+**Compliant Example:** The Architecture Review Board tracks compliance KPIs monthly: 78% of changes clear standards evaluation, 12% require permitting, and 10% receive waivers. The exception register shows a declining trend in repeat waiver requests for the same standard. EA uses this data to package a new "microservice deployment" evaluation pack, reducing permitting friction for a common change type. Dashboard evidence is retained for audit.
 
 **Non-Compliant Example:** The ARB processes permit and waiver requests but does not aggregate or report compliance metrics. Leadership cannot determine whether governance is improving or which standards cause the most friction. A pattern that would eliminate 40% of permitting requests is never identified because there is no data on change-type distribution. Auditors find no evidence of compliance trend analysis.
 
@@ -63,7 +63,7 @@ Compliance KPIs exist and are reviewed
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **NIST800-53r5-CA-7** (NIST) -- CA-7 Continuous Monitoring -- Requires continuous monitoring strategy and ongoing assessment of controls; supports ongoing compliance verification.
 - **COBIT2019-MEA01** (COBIT) -- MEA01 Managed Performance and Conformance Monitoring -- Monitors processes and services for conformance to performance standards; supports continuous compliance verification, evidence retention, and measurable standards.
 - **ITIL4-ARCH** (ITIL) -- Architecture Management practice -- Provides an understanding of all elements of the enterprise and how they interrelate; supports EA governance, standards management, and decision recording.

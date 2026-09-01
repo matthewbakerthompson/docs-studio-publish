@@ -174,8 +174,8 @@ spec:
           title: Secrets management approach
           type: string
           default: approved secret store
-        fastPathEligible:
-          title: Fast-path eligible
+        isKeyControlEligible:
+          title: Eligible without permitting
           type: boolean
           default: true
         waiverRequired:
@@ -218,7 +218,7 @@ spec:
           encryptionInTransit: ${{ parameters.encryptionInTransit }}
           authnAuthzModel: ${{ parameters.authnAuthzModel }}
           secretsManagementApproach: ${{ parameters.secretsManagementApproach }}
-          fastPathEligible: ${{ parameters.fastPathEligible }}
+          isKeyControlEligible: ${{ parameters.isKeyControlEligible }}
           waiverRequired: ${{ parameters.waiverRequired }}
           waiverReference: ${{ parameters.waiverReference }}
   output:

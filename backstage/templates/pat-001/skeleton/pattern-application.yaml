@@ -68,6 +68,6 @@ pattern_application:
       status: "PASS|WARN|FAIL|WAIVED"
 
   approval_and_exceptions:
-    fast_path_eligible: ${{ values.fastPathEligible }}
+    is_key_control_eligible: ${{ values.isKeyControlEligible }}
     waiver_required: ${{ values.waiverRequired }}
     waiver_reference: "${{ values.waiverReference }}"

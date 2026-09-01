@@ -584,7 +584,7 @@ metadata:
   description: >
     Reference pattern for embedding governance controls into delivery
     workflows. Covers standards evaluation, waiver management, evidence
-    retention, fast-path eligibility, decision records, compliance
+    retention, key controls, decision records, compliance
     measurability, and exception tracking.
   annotations:
     architecturemethod.io/pattern-id: PAT-012

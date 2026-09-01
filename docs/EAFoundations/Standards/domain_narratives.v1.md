@@ -148,7 +148,7 @@ Ensure standards are actionable, measurable, and enforceable in real change flow
 Governance standards define intake and routing (`GOV-01`, `GOV-02`, `GOV-03`), then strengthen evidence and operational governance quality (`GOV-04`, `GOV-08`, `GOV-10`, `GOV-11`, `GOV-12`), and support optimization of the standards program itself (`GOV-05`, `GOV-06`, `GOV-07`, `GOV-09`).
 
 **Cross-domain handoffs**  
-- To all domains via fast-path gating, waivers, and evidence requirements.  
+- To all domains via key-control gating, waivers, and evidence requirements.  
 - To patterns/platform registries that accelerate standards-assured delivery.
 
 ---

@@ -4,7 +4,7 @@ title: "SaaS integrations must follow the enterprise control profile"
 domain: "Integration & Interface"
 togaf_domain: "Technology Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Draft
 version: v1.0
@@ -106,7 +106,7 @@ SaaS integrations declare trust boundary controls, identity controls, and operat
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **NIST800-53r5-SA-9** (NIST) -- SA-9 External System Services -- Requires external service providers meet security requirements; define roles/responsibilities and continuous monitoring.
 - **NIST800-53r5-SC-7** (NIST) -- SC-7 Boundary Protection -- Requires monitoring and controlling communications at external boundaries and key internal boundaries; supports network segmentation and trust boundary controls.
 - **NIST800-53r5-SC-8** (NIST) -- SC-8 Transmission Confidentiality and Integrity -- Requires protecting confidentiality/integrity of information in transit; supports interface encryption-in-transit standards.

@@ -4,7 +4,7 @@ title: "ICT supply chain risk should be managed for critical vendors"
 domain: "Vendor & External Dependency"
 togaf_domain: "Business Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0

@@ -5,7 +5,7 @@ This catalog defines a **reasonable, thorough, semi-lightweight** enterprise bas
 Practically, “reasonable” means:
 - **Coverage across domains** (teams can find the relevant standards quickly)
 - **A manageable count per domain** (roughly 6–12, not hundreds)
-- **A smaller gating subset** (roughly 12–20 “fast path gate” standards that truly route work to permitting when failed)
+- **A smaller gating subset** (roughly 12–20 “key control” standards that truly route work to permitting when failed)
 
 It builds on the v1 starter sets for **Data** and **Application** and expands into **Integration**, **Operability**, **Platform**, **Security**, **Vendor**, and **Governance**.
 
@@ -17,21 +17,21 @@ It builds on the v1 starter sets for **Data** and **Application** and expands in
 - For domain-level context and cross-domain story, see `domain_narratives.v1.md`.
 
 **Definitions**
-- **Phase 1**: baseline standards used for the standards-assured fast path.
-- **Fast path gate**: if applicable and **FAIL**, the change cannot proceed via fast path; it must route to permitting (or waiver).
+- **Phase 1**: baseline standards used for enterprise standards evaluation.
+- **Key control**: if applicable and **FAIL**, the change cannot proceed on standards evaluation alone; it must route to permitting (or waiver).
 
 ---
 
 ## 1) Data Architecture & Information Standards (DATA-01 .. DATA-11)
 
-The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The enterprise catalog adopts their definitions and mappings; **fast-path gating classification may be tuned** as the program operationalizes.
+The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The enterprise catalog adopts their definitions and mappings; **key-control classification may be tuned** as the program operationalizes.
 
 ### DATA-11 — Data quality expectations should be defined for critical datasets
 
 - **Domain**: Data Architecture & Information
 - **TOGAF domain**: Data Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -52,7 +52,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 
 ## 2) Application Architecture Standards (APP-01 .. APP-10)
 
-The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The enterprise catalog adopts their definitions and mappings; **fast-path gating classification may be tuned** as the program operationalizes.
+The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The enterprise catalog adopts their definitions and mappings; **key-control classification may be tuned** as the program operationalizes.
 
 ---
 
@@ -63,7 +63,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -94,7 +94,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -122,7 +122,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -152,7 +152,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -176,7 +176,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -200,7 +200,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -228,7 +228,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -253,7 +253,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -277,7 +277,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -301,7 +301,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -324,7 +324,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -346,7 +346,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Integration & Interface
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -376,7 +376,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -405,7 +405,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -432,7 +432,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -456,7 +456,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -481,7 +481,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -505,7 +505,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -528,7 +528,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -550,7 +550,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -572,7 +572,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -596,7 +596,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -619,7 +619,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -643,7 +643,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Operability, Reliability & Lifecycle
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -668,7 +668,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -695,7 +695,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -722,7 +722,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -746,7 +746,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -770,7 +770,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -794,7 +794,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -817,7 +817,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -840,7 +840,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -862,7 +862,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -884,7 +884,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -907,7 +907,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -930,7 +930,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Platform, Infrastructure & Hosting
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -956,7 +956,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -982,7 +982,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1005,7 +1005,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1029,7 +1029,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1051,7 +1051,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1074,7 +1074,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1097,7 +1097,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1123,7 +1123,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Application Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1146,7 +1146,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1169,7 +1169,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1193,7 +1193,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Data Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1217,7 +1217,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1240,7 +1240,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Security & Risk Architecture
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1265,7 +1265,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1293,7 +1293,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1316,7 +1316,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1340,7 +1340,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1364,7 +1364,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1387,7 +1387,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Technology Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1410,7 +1410,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1434,7 +1434,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1458,7 +1458,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1482,7 +1482,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1506,7 +1506,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1529,7 +1529,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Vendor & External Dependency
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -1555,11 +1555,11 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
-- Eligible changes must undergo standards evaluation (automated where possible) to determine fast path vs permitting.
+- Eligible changes must undergo standards evaluation (automated where possible) to determine whether permitting is required.
 
 **Derived from principles**
 - **BSA-03** — Make trade-offs explicit
@@ -1579,7 +1579,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1602,7 +1602,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 1
-- **Fast path gate**: Yes
+- **Key control**: Yes
 - **Default severity**: HIGH
 
 **Standard statement(s)**
@@ -1625,7 +1625,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1650,7 +1650,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -1672,7 +1672,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -1690,12 +1690,12 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 
 ---
 
-### GOV-07 — Fast-path eligible work should prefer approved patterns
+### GOV-07 — Eligible work should prefer approved patterns
 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -1718,7 +1718,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -1742,7 +1742,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**
@@ -1765,7 +1765,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1788,7 +1788,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: MEDIUM
 
 **Standard statement(s)**
@@ -1811,7 +1811,7 @@ The canonical definitions live in `docs/standards/standards_catalog.v1.md`. The 
 - **Domain**: Governance / Risk
 - **TOGAF domain**: Business Architecture
 - **Phase**: Phase 2
-- **Fast path gate**: No
+- **Key control**: No
 - **Default severity**: LOW
 
 **Standard statement(s)**

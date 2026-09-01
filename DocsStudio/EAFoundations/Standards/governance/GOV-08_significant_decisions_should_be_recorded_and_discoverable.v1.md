@@ -4,7 +4,7 @@ title: "Significant decisions should be recorded and discoverable"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: LOW
 status: Active
 version: v1.0

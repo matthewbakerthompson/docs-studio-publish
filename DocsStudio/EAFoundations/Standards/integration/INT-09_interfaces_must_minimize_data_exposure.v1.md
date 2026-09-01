@@ -4,7 +4,7 @@ title: "Interfaces must minimize data exposure"
 domain: "Integration & Interface"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0

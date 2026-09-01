@@ -294,7 +294,7 @@ pattern_application:
       status: "PASS|WARN|FAIL|WAIVED"
 
   approval_and_exceptions:
-    fast_path_eligible: false
+    is_key_control_eligible: false
     waiver_required: false
     waiver_reference: "<required if waiver_required=true>"
 ```

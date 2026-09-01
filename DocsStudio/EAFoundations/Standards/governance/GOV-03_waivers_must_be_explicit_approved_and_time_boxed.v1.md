@@ -4,7 +4,7 @@ title: "Waivers must be explicit approved and time-boxed"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 1"
-fast_path_gate: true
+is_key_control: true
 severity: HIGH
 status: Active
 version: v1.0

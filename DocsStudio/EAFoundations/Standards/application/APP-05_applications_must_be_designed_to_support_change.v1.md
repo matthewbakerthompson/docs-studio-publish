@@ -4,7 +4,7 @@ title: "Applications must be designed to support change"
 domain: "Application Architecture"
 togaf_domain: "Application Architecture"
 phase: "Phase 1"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0
@@ -48,7 +48,7 @@ Teams can accelerate compliance by adopting approved patterns:
 
 ## 3. Applicability
 
-This standard applies to all applications, especially when major changes introduce new capabilities or refactor existing ones. It applies at architecture review for new applications and significant refactors. Compliance is assessed during permitting for non-fast-path changes.
+This standard applies to all applications, especially when major changes introduce new capabilities or refactor existing ones. It applies at architecture review for new applications and significant refactors. Compliance is assessed during permitting for changes routed to permitting.
 
 ### 3.1 Exceptions and Considerations
 
@@ -64,7 +64,7 @@ Require change impact narrative for major changes
 
 External frameworks and standards this requirement is derived from.
 
-- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for fast-path gating vs permitting.
+- **TOGAF10-EA-GOV** (TOGAF) -- EA Capability & Governance — Architecture Compliance -- Describes architecture compliance reviews and levels of conformance within EA capability and governance; basis for key-control gating vs permitting.
 - **NIST800-53r5-CM-3** (NIST) -- CM-3 Configuration Change Control -- Manages configuration changes through approval, documentation, and impact consideration; supports controlled release and rollback practices.
 - **NIST800-53r5-SA-10** (NIST) -- SA-10 Developer Configuration Management -- Requires configuration management across lifecycle phases (design through disposal) and tracking authorized changes.
 - **COBIT2019-APO03** (COBIT) -- APO03 Managed Enterprise Architecture -- Establishes and manages an enterprise architecture framework including principles, standards, models, and governance; basis for architecture compliance and pattern use.

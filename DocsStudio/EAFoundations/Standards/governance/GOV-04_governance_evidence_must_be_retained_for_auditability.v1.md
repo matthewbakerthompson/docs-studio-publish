@@ -4,7 +4,7 @@ title: "Governance evidence must be retained for auditability"
 domain: "Governance / Risk"
 togaf_domain: "Business Architecture"
 phase: "Phase 2"
-fast_path_gate: false
+is_key_control: false
 severity: MEDIUM
 status: Active
 version: v1.0

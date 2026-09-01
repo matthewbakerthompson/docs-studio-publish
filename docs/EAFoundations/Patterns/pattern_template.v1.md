@@ -182,7 +182,7 @@ pattern_application:
     threat_notes: "<key risks and mitigations>"
 
   approval_and_exceptions:
-    fast_path_eligible: true
+    is_key_control_eligible: true
     waiver_required: false
     waiver_reference: "<required when waiver_required=true>"
 ```
