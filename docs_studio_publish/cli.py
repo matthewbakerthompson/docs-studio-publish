@@ -78,6 +78,19 @@ def _build_parser() -> argparse.ArgumentParser:
     build = subparsers.add_parser("build", help="Build the Docs Studio publish package.")
     build.add_argument("--config", required=True, type=Path)
     build.add_argument("--timeout", default=300, type=int)
+    build.add_argument(
+        "--no-pandoc",
+        action="store_true",
+        help="Use the Python fallback exporters instead of Pandoc (produces thinner documents).",
+    )
+    build.add_argument(
+        "--strict-exports",
+        action="store_true",
+        help=(
+            "Fail with exit code 3 when a branded export falls back to a Python "
+            "exporter, as the governance pipeline does."
+        ),
+    )
     build.add_argument("--json", action="store_true")
     build.set_defaults(handler=_handle_build)
 
@@ -359,6 +372,8 @@ def _handle_build(args: argparse.Namespace) -> Dict[str, Any]:
         repo_root=Path.cwd(),
         config_path=Path(args.config),
         timeout=args.timeout,
+        with_pandoc=not args.no_pandoc,
+        strict_exports=args.strict_exports,
     ).to_dict()
 
 

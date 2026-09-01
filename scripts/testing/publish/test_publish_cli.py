@@ -14,6 +14,7 @@ from unittest.mock import patch
 from docs_studio_publish.config import PublishConfig
 from docs_studio_publish.errors import SharePointUploadError
 from docs_studio_publish.manifest import bundle_hash_sha256, file_sha256
+from docs_studio_publish.process import NO_WINDOW_KWARGS, run_hidden
 
 
 class FakeResponse:
@@ -222,11 +223,13 @@ class BuilderWrapperTest(unittest.TestCase):
                 str(repo_root / "scripts" / "build_single_source_doc_system.py"),
                 "--config",
                 str(config_path),
+                "--with-pandoc",
             ],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
             timeout=17,
+            **NO_WINDOW_KWARGS,
         )
         self.assertTrue(result.ok)
         self.assertEqual(result.exit_code, 0)
@@ -241,6 +244,32 @@ class BuilderWrapperTest(unittest.TestCase):
                 "stderr": "warning\n",
             },
         )
+
+    def test_build_publish_package_forwards_strict_exports(self):
+        """The pipeline demands branded exports; a caller here must be able to."""
+        builder = importlib.import_module("docs_studio_publish.builder")
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+        with patch.object(builder.subprocess, "run", return_value=completed) as run:
+            builder.build_publish_package(
+                repo_root=Path("C:/repo"),
+                config_path=Path("publish_config.json"),
+                strict_exports=True,
+            )
+
+        self.assertIn("--strict-exports", run.call_args.args[0])
+
+    def test_build_publish_package_leaves_strict_exports_off_by_default(self):
+        builder = importlib.import_module("docs_studio_publish.builder")
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+        with patch.object(builder.subprocess, "run", return_value=completed) as run:
+            builder.build_publish_package(
+                repo_root=Path("C:/repo"),
+                config_path=Path("publish_config.json"),
+            )
+
+        self.assertNotIn("--strict-exports", run.call_args.args[0])
 
     def test_build_publish_package_returns_result_for_timeout(self):
         builder = importlib.import_module("docs_studio_publish.builder")
@@ -345,6 +374,8 @@ class PublishCliTest(unittest.TestCase):
             repo_root=Path(tmp),
             config_path=config_path,
             timeout=17,
+            with_pandoc=True,
+            strict_exports=False,
         )
         payload = json.loads(stdout)
         self.assertEqual(
@@ -704,7 +735,7 @@ class LegacySharePointConnectorCliTest(unittest.TestCase):
             config_path = Path(tmp) / "publish_config.json"
             write_config(config_path)
 
-            completed = subprocess.run(
+            completed = run_hidden(
                 [
                     sys.executable,
                     str(Path("scripts") / "sharepoint_connector.py"),

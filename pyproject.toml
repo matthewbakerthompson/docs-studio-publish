@@ -1,5 +1,17 @@
 [build-system]
-requires = ["setuptools>=68"]
+# Bounded rather than open-ended: `setuptools>=68` alone lets a future major
+# release change how this project builds with no review. The exact version used
+# is pinned with a hash in requirements/build.txt, which every pipeline stage
+# installs before `pip install --no-build-isolation -e .` -- so the backend is
+# never fetched unpinned in the middle of an otherwise hash-checked install.
+#
+# The ceiling moved from 81 to 84 so that the version build.txt now pins is
+# inside the range it declares; the two files disagreeing would mean an isolated
+# build resolving a backend the lock forbids. The floor did not move with it:
+# this range says what the project is compatible with, and nothing about
+# building it needs 83. See requirements/build.in for the advisory that put the
+# pin there.
+requires = ["setuptools>=68,<84"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,18 +19,110 @@ name = "docs-studio-publish"
 version = "0.1.0"
 description = "Exportable Docs Studio publish utilities for SharePoint-ready documentation packages"
 readme = "README.md"
-requires-python = ">=3.10"
+# 3.11 rather than 3.10, because the lock files under requirements/ are compiled
+# for one interpreter and CI runs one interpreter. Claiming support for a version
+# that is never locked, never installed and never tested is a reproducibility
+# claim this project cannot back, and the failure it produces -- a hash-checked
+# install missing a marker-conditional package -- reads as a broken lockfile
+# rather than as an unsupported Python.
+requires-python = ">=3.11"
+
+# Ranges here, exact pins in requirements/*.txt. The split is deliberate and is
+# the normal one for a project that is both a library and an application:
+#
+#   * this list says what the code is compatible with, so the package can be
+#     installed alongside other things without a version fight;
+#   * the lock files say what a reproducible build actually installs, down to
+#     the artefact hash, and are what CI uses.
+#
+# Upper bounds are present because an unbounded range is not a compatibility
+# statement, it is an absence of one. Bumping any of them is a build change, not
+# a governance change -- see docs/decisions/0002-python-dependency-pinning.md.
+#
+# Core is deliberately two packages. Everything a publish run needs and nothing
+# it does not: the stage that holds the SharePoint credential installs this list
+# and no more, so its dependency surface is the smallest set that can still do
+# the job. See the build-docs extra for what moved out and why.
 dependencies = [
-  "PyYAML",
-  "python-docx",
-  "reportlab",
-  "requests>=2.31.0",
+  # Imported eagerly by docs_studio_publish.targets, so every publish run needs
+  # it whichever target is selected. Also used by the template engine.
+  "PyYAML>=6.0,<7",
+  # Microsoft Graph and SharePoint REST transport. The floor is a security floor:
+  # 2.32.0 fixed CVE-2024-35195 (a verify=False on one request disabling
+  # verification for the rest of the session), 2.32.4 fixed CVE-2024-47081
+  # (.netrc credentials leaking to a crafted URL), and 2.33.0 fixed
+  # CVE-2026-25645. All three matter to a client that authenticates to a tenant.
+  "requests>=2.33.0,<3",
 ]
 
+# Certificate-based app-only auth signs a JWT client assertion, which needs RSA
+# and X.509 handling. Optional rather than required because a client secret is
+# enough for every Microsoft Graph operation; a certificate is needed only for
+# the SharePoint REST calls that set site navigation and the site home page.
+# MSAL was considered and rejected: it performs its own HTTP, which would bypass
+# the injected transport that lets the publish tests run with no network.
+#
+# Note that the test suite imports `cryptography` unconditionally (the
+# certificate tests under scripts/testing/publish/), so it is
+# optional to *run* and required to *verify*. requirements/dev.txt is compiled
+# with this extra for exactly that reason, which is why the documented way to
+# set up a development environment installs the lock file rather than an extra.
 [project.optional-dependencies]
-pandoc-pdf = [
-  "weasyprint",
+certificate-auth = [
+  # The upper bound was <47 and was itself holding three unpatched advisories
+  # open: the fixes for CVE-2026-69247 through CVE-2026-69249 are in 49 and 50,
+  # which the bound excluded. An upper bound that silently forbids the patched
+  # version is worse than no upper bound, so it now spans the majors that have
+  # them. The floor is the lowest release with no advisory outstanding against it.
+  "cryptography>=46.0.7,<51",
 ]
+
+# The fallback exporters in scripts/build_single_source_doc_system.py, which run
+# only when pandoc is absent. Both imports are already guarded, so a build
+# without this extra degrades and says so rather than crashing.
+#
+# These were core dependencies and were moved out on a least-privilege argument
+# rather than a tidiness one. They are needed by exactly one stage -- the one
+# that builds documents -- and they carry the two largest native-code surfaces in
+# the whole dependency set: reportlab pulls Pillow, python-docx pulls lxml. The
+# Publish stage authenticates to a production tenant with a client secret and
+# uploads a bundle it did not build. Installing an image library and an XML
+# parser there was surface with no corresponding capability.
+build-docs = [
+  "python-docx>=1.1,<2",
+  "reportlab>=4.0,<5",
+]
+
+# Verification, not runtime. `python scripts/verify.py` runs pytest in-process
+# and imports scripts/tools/check_pdf_quality.py, which reads published PDFs with
+# pypdf -- so pypdf is not optional tooling any more, it is on the path that
+# decides whether a branded export actually rendered.
+#
+# No locking tool appears here, because there is not one to declare. The lock
+# files are produced by pip's own resolver through
+# scripts/tools/lock_dependencies.py, so regenerating them needs nothing that
+# running the tests does not already need.
+dev = [
+  "pytest>=8.0,<10",
+  "pypdf>=4.2,<7",
+  # Used by scripts/tools/lock_dependencies.py to evaluate environment markers
+  # when it works out what is reachable from what. It arrives with pytest either
+  # way; declared because a dependency you rely on arriving by accident is not
+  # declared, it is lucky.
+  "packaging>=23.0",
+]
+
+# The `pandoc-pdf` extra was removed. It installed WeasyPrint, which ADR 0001
+# rejected as the PDF route: pip installs the wheel on Windows and the import
+# then fails on GTK's libgobject-2.0-0, which pip cannot supply on any platform.
+# The extra could therefore never make the feature work by itself, and leaving it
+# declared caused real harm -- installing it puts a `weasyprint` executable on
+# PATH, and the automatic engine search used to select whatever it found there,
+# turning a clean "no PDF engine" message into a native-library import error.
+# That trap is now closed at the other end too: WeasyPrint has been taken out of
+# HTML_PDF_ENGINES and is reachable only by asking for it with
+# DOCS_STUDIO_PDF_ENGINE, so nothing chooses it by accident. See
+# docs/decisions/0001-pdf-export-engine.md.
 
 [project.scripts]
 docs-studio-publish = "docs_studio_publish.cli:main"

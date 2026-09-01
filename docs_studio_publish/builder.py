@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
 
+from docs_studio_publish.process import run_hidden
+
 
 @dataclass(frozen=True)
 class BuildResult:
@@ -23,7 +25,27 @@ class BuildResult:
         }
 
 
-def build_publish_package(*, repo_root: Path, config_path: Path, timeout: int = 300) -> BuildResult:
+def build_publish_package(
+    *,
+    repo_root: Path,
+    config_path: Path,
+    timeout: int = 300,
+    with_pandoc: bool = True,
+    strict_exports: bool = False,
+) -> BuildResult:
+    """Run the repository build script.
+
+    `with_pandoc` defaults to true so an automated build produces the same
+    branded DOCX/PDF/HTML as a local one. Without it the script falls back to
+    reportlab and python-docx, which succeeds but emits materially thinner
+    documents, and a governance publish should not silently downgrade.
+
+    `strict_exports` turns a downgrade that did happen into exit code 3, and
+    defaults to false to match the build script: a local build without a PDF
+    engine installed must still produce a package. Without this passthrough the
+    pipeline could demand branded exports and a caller going through this
+    function could not, so the two disagreed about what a publishable build is.
+    """
     if timeout <= 0:
         return BuildResult(
             ok=False,
@@ -33,9 +55,14 @@ def build_publish_package(*, repo_root: Path, config_path: Path, timeout: int = 
         )
 
     script = repo_root / "scripts" / "build_single_source_doc_system.py"
+    command = [sys.executable, str(script), "--config", str(config_path)]
+    if with_pandoc:
+        command.append("--with-pandoc")
+    if strict_exports:
+        command.append("--strict-exports")
     try:
-        proc = subprocess.run(
-            [sys.executable, str(script), "--config", str(config_path)],
+        proc = run_hidden(
+            command,
             cwd=str(repo_root),
             capture_output=True,
             text=True,

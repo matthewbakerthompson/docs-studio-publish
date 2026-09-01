@@ -12,11 +12,22 @@ Purpose:
 Usage (PowerShell):
   python scripts\\build_single_source_doc_system.py
   python scripts\\build_single_source_doc_system.py --with-pandoc
+  python scripts\\build_single_source_doc_system.py --with-pandoc --strict-exports
 
 Notes:
   - Pandoc with custom reference.docx / export.css / export_template.html is preferred.
   - Built-in Python fallbacks (python-docx, reportlab) are retained when pandoc is unavailable.
   - SharePoint output is generated as a branded upload-ready package + manifest.
+  - PDF goes through a CSS paged-media engine (pagedjs-cli by default) so it is
+    rendered from the same template and stylesheet as the HTML export. Install
+    it with `npm install -g pagedjs-cli`; without it the PDF downgrades to a
+    plain reportlab rendering, which the build reports loudly and which
+    `--strict-exports` turns into a failure.
+  - Which engine versions are governed is declared in
+    docs/single_source/export_templates/export_toolchain.v1.json. The build
+    looks for the declared PDF engine first, records declared and installed
+    versions in build_summary.v1.json, and under --strict-exports refuses to
+    publish a PDF rendered by an engine other than the pinned one.
 """
 
 from __future__ import annotations
@@ -435,7 +446,7 @@ def write_json(path: Path, payload: Any) -> None:
 
 def get_source_commit() -> str:
     try:
-        proc = subprocess.run(
+        proc = run_hidden(
             ["git", "rev-parse", "HEAD"],
             cwd=str(ROOT),
             capture_output=True,
@@ -855,51 +866,240 @@ def _has_pandoc() -> bool:
     return shutil.which("pandoc") is not None
 
 
+# Engines that may be chosen automatically, ordered by fidelity to export.css,
+# which is written against CSS Paged Media: `@page` margin boxes,
+# `counter(pages)`, custom properties, grid and flexbox.
+#   - pagedjs-cli polyfills the paged-media spec on top of Chromium, installs
+#     from npm without admin rights, and needs no native libraries.
+#   - prince renders the spec most completely but is not free for commercial use.
+# wkhtmltopdf is deliberately absent: its Qt WebKit predates CSS custom
+# properties, so every var() in export.css would resolve to nothing and the
+# output would be unbranded. LaTeX engines are absent because they cannot
+# consume the stylesheet at all, which would fork PDF branding away from HTML.
+HTML_PDF_ENGINES: tuple[str, ...] = ("pagedjs-cli", "prince")
+
+# Real engines that resolving on PATH does not prove are usable, so they are
+# never selected automatically.
+#
+# WeasyPrint is the case, and it used to be in the list above. `pip install
+# weasyprint` succeeds on Windows and puts a `weasyprint` executable on PATH,
+# and the import then fails on GTK's `libgobject-2.0-0`, which pip cannot supply.
+# A PATH search therefore selected an engine that could not run, and the build
+# died with a native-library traceback instead of reporting that no PDF engine
+# was installed. In a system whose design principle is that degradations must be
+# legible, that is the wrong failure -- it names a symptom in someone else's
+# library rather than the missing dependency.
+#
+# The engine is not rejected, only the guess is. WeasyPrint remains a good choice
+# where GTK is genuinely present, and stays reachable by asking for it:
+# DOCS_STUDIO_PDF_ENGINE=weasyprint, which resolve_pdf_engine honours ahead of
+# the automatic list. An explicit request that fails names what the operator
+# asked for, which is a legible failure. See ADR 0002.
+OPT_IN_PDF_ENGINES: tuple[str, ...] = ("weasyprint",)
+
+PDF_ENGINE_ENV_VAR = "DOCS_STUDIO_PDF_ENGINE"
+
+PDF_ENGINE_INSTALL_HINT = "npm install -g pagedjs-cli"
+
+
+def declared_pdf_engine_name() -> str | None:
+    """The PDF engine the repository pins, or None if the declaration is unusable.
+
+    Tolerant on purpose: this only decides which engine to look for first, and
+    the build reports an unreadable declaration separately, once, with the
+    reason. Raising here would make every caller -- including the pipeline's
+    toolchain check -- fail with the wrong diagnosis.
+    """
+    try:
+        return load_export_toolchain(ROOT).pdf_engine.name
+    except ExportToolchainError:
+        return None
+
+
+def pdf_engine_search_order() -> tuple[str, ...]:
+    """Engines to try, declared one first.
+
+    The declaration is the single source of truth for which renderer produces
+    published PDFs, so PATH order must not silently outrank it. The remaining
+    engines stay as fallbacks for a local checkout that has a different one
+    installed; the build reports which engine actually ran either way.
+    """
+    declared = declared_pdf_engine_name()
+    if not declared:
+        return HTML_PDF_ENGINES
+    return (declared, *(name for name in HTML_PDF_ENGINES if name != declared))
+
+
+def resolve_pdf_engine(preferred: str | None = None) -> tuple[str | None, str | None]:
+    """Return the (name, executable path) of the CSS PDF engine to use.
+
+    An explicit preference is reported back even when it cannot be resolved, so
+    the build names the engine the operator asked for instead of quietly
+    substituting a different one.
+    """
+    requested = preferred or os.environ.get(PDF_ENGINE_ENV_VAR) or ""
+    if requested:
+        return requested, find_executable(requested)
+    for name in pdf_engine_search_order():
+        found = find_executable(name)
+        if found:
+            return name, found
+    return None, None
+
+
+# A browser-backed engine pays a cold Chromium start on the first document,
+# which the old 120s budget could not absorb on a loaded agent.
+PANDOC_TIMEOUT_SECONDS = 300
+PDF_ENGINE_TIMEOUT_SECONDS = 300
+
+
+def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[str]:
+    """The pandoc argv that renders the branded HTML.
+
+    One definition, shared by the HTML export and the PDF, because the PDF is
+    that HTML paginated. Two argv lists would let the branding of the two drift
+    apart one flag at a time, which is the failure ADR 0001 exists to prevent.
+
+    `--embed-resources` inlines `export.css`: the HTML export has to stand alone
+    when a reader opens it from a document library, and the PDF engine renders
+    the HTML in a separate process where a linked stylesheet path need not
+    resolve.
+    """
+    cmd = [pandoc, str(source_md), "-o", str(out_html), "--standalone"]
+    if EXPORT_HTML_TEMPLATE.exists():
+        cmd += [f"--template={EXPORT_HTML_TEMPLATE}"]
+    if EXPORT_CSS.exists():
+        cmd += [f"--css={EXPORT_CSS}"]
+    cmd += ["--embed-resources", "--toc", "--toc-depth=3"]
+    cmd += ["--metadata", "toc=true"]
+    return cmd
+
+
+def pdf_engine_command(
+    engine_argv: Sequence[str], source_html: Path, out_pdf: Path
+) -> List[str]:
+    """The argv for a CSS paged-media engine turning one HTML file into one PDF.
+
+    This is pandoc's own call, observed rather than guessed: pandoc invokes an
+    HTML PDF engine as `engine <input.html> -o <output.pdf>` and passes nothing
+    else, which is why taking the invocation over does not change the output.
+    """
+    return [*engine_argv, str(source_html), "-o", str(out_pdf)]
+
+
+def render_pdf_via_engine(
+    pandoc: str,
+    source_md: Path,
+    out_pdf: Path,
+    engine_name: str,
+    engine_path: str,
+    metadata: Dict[str, str] | None = None,
+) -> str:
+    """Render markdown to PDF in two steps this process controls both of.
+
+    Pandoc can do both steps itself through `--pdf-engine`, and did. The problem
+    is the second one. On Windows the engine is an npm batch shim, so pandoc's
+    child is `cmd.exe`, spawned with whatever creation flags pandoc chooses; no
+    flag this repository sets reaches it. Running the engine here puts it back
+    inside `run_hidden`, and `resolve_launch_argv` unwraps the shim to a direct
+    `node` call so no command interpreter is started at all.
+
+    The PDF is unaffected: the engine is handed the same branded HTML and the
+    same argv pandoc was observed to hand it.
+    """
+    stage = "html"
+    try:
+        with tempfile.TemporaryDirectory(prefix="docs-studio-pdf-") as tmp:
+            # Temporary rather than written beside the PDF: an intermediate file
+            # in the documents directory would be published by the package
+            # builder and hashed into the fingerprint as if it were an export.
+            source_html = Path(tmp) / f"{source_md.stem}.html"
+            cmd = branded_html_command(pandoc, source_md, source_html)
+            for key, value in (metadata or {}).items():
+                cmd += ["--metadata", f"{key}={value}"]
+            run_hidden(
+                cmd,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=PANDOC_TIMEOUT_SECONDS,
+            )
+
+            stage = "engine"
+            run_hidden(
+                pdf_engine_command(resolve_launch_argv(engine_path), source_html, out_pdf),
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=PDF_ENGINE_TIMEOUT_SECONDS,
+            )
+    except FileNotFoundError:
+        if stage == "html":
+            return "skip:pdf:pandoc-not-found"
+        return f"error:pdf:engine-not-found:{engine_name}"
+    except subprocess.TimeoutExpired:
+        return f"error:pdf:timeout:{stage}"
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()[:300]
+        return f"error:pdf:pandoc:{engine_name}:{stage}:{detail}"
+    return f"ok:pdf:pandoc:{engine_name}"
+
+
 def branded_pandoc_export(
-    source_md: Path, out_file: Path, fmt: str, metadata: Dict[str, str] | None = None,
+    source_md: Path,
+    out_file: Path,
+    fmt: str,
+    metadata: Dict[str, str] | None = None,
+    pdf_engine: str | None = None,
 ) -> str:
     """Run pandoc with branded templates for the given format.
 
     fmt: 'docx', 'html', or 'pdf'
+
+    The result string names the route taken -- `ok:pdf:pandoc:pagedjs-cli` or
+    `ok:pdf:fallback` -- so a caller can tell a branded export from a downgraded
+    one without re-deriving it. `pandoc:pagedjs-cli` still describes the PDF
+    accurately: pandoc converts the markdown and pagedjs-cli paginates it. What
+    changed is only which process spawns the engine.
     """
     pandoc = shutil.which("pandoc")
     if not pandoc:
         return "skip:no-pandoc"
 
     ensure_dir(out_file.parent)
-    cmd: List[str] = [pandoc, str(source_md), "-o", str(out_file), "--standalone"]
 
-    if fmt == "docx" and REFERENCE_DOCX.exists():
-        cmd += [f"--reference-doc={REFERENCE_DOCX}"]
-        cmd += ["--toc", "--toc-depth=3"]
+    if fmt == "pdf":
+        engine_name, engine_path = resolve_pdf_engine(pdf_engine)
+        if not engine_path:
+            # Named rather than attempted, so a build without the engine reports
+            # which engine it wanted instead of an opaque conversion failure.
+            return f"skip:pdf:no-engine:{engine_name or '|'.join(HTML_PDF_ENGINES)}"
+        return render_pdf_via_engine(
+            pandoc, source_md, out_file, engine_name, engine_path, metadata
+        )
 
-    elif fmt == "html":
-        if EXPORT_HTML_TEMPLATE.exists():
-            cmd += [f"--template={EXPORT_HTML_TEMPLATE}"]
-        if EXPORT_CSS.exists():
-            cmd += [f"--css={EXPORT_CSS}"]
-        cmd += ["--toc", "--toc-depth=3", "--self-contained"]
-        cmd += ["--metadata", "toc=true"]
-
-    elif fmt == "pdf":
-        if EXPORT_CSS.exists():
-            cmd += [f"--css={EXPORT_CSS}"]
-        cmd += ["--toc", "--toc-depth=3"]
-        cmd += ["--pdf-engine=weasyprint"]
+    if fmt == "html":
+        cmd = branded_html_command(pandoc, source_md, out_file)
+    else:
+        cmd = [pandoc, str(source_md), "-o", str(out_file), "--standalone"]
+        if fmt == "docx" and REFERENCE_DOCX.exists():
+            cmd += [f"--reference-doc={REFERENCE_DOCX}"]
+            cmd += ["--toc", "--toc-depth=3"]
 
     if metadata:
         for k, v in metadata.items():
             cmd += ["--metadata", f"{k}={v}"]
 
     try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120)
+        run_hidden(cmd, check=True, capture_output=True, text=True, timeout=PANDOC_TIMEOUT_SECONDS)
         return f"ok:{fmt}:pandoc"
     except FileNotFoundError:
         return f"skip:{fmt}:pandoc-not-found"
     except subprocess.TimeoutExpired:
         return f"error:{fmt}:timeout"
-    except subprocess.CalledProcessError as e:
-        return f"error:{fmt}:pandoc:{(e.stderr or e.stdout or '').strip()[:300]}"
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()[:300]
+        return f"error:{fmt}:pandoc:{detail}"
 
 
 def _markdown_to_plain_lines(md_text: str) -> List[str]:
@@ -1014,6 +1214,154 @@ def convert_markdown_exports(
         results[fmt] = res
 
     return results
+
+
+def classify_export_result(result: str) -> Dict[str, Any]:
+    """Split one raw export result string into its status, route and engine.
+
+    The result strings are the build's record of how each document was produced.
+    Parsing them in one place stops the build log, the summary artifact and the
+    strict-mode gate from disagreeing about what counts as a fallback.
+    """
+    parts = result.split(":")
+    status = parts[0]
+    if status != "ok":
+        return {"status": status, "route": status, "engine": None, "detail": result}
+    route = parts[2] if len(parts) > 2 and parts[2] else "unknown"
+    engine = parts[3] if len(parts) > 3 and parts[3] else None
+    return {"status": "ok", "route": route, "engine": engine, "detail": result}
+
+
+def summarize_export_routes(
+    export_log: Dict[str, str], *, pandoc_requested: bool
+) -> Dict[str, Any]:
+    """Aggregate per-document export results into an auditable per-format view.
+
+    A format is degraded only when pandoc was actually requested: without
+    `--with-pandoc` the Python exporters are the intended route, not a downgrade.
+    """
+    by_format: Dict[str, Dict[str, Any]] = {}
+    for key, result in sorted(export_log.items()):
+        if "->" not in key:
+            continue
+        fmt = key.split("->", 1)[1]
+        info = classify_export_result(result)
+        entry = by_format.setdefault(
+            fmt,
+            {"documents": 0, "routes": {}, "engines": [], "downgraded_detail": None},
+        )
+        entry["documents"] += 1
+        entry["routes"][info["route"]] = entry["routes"].get(info["route"], 0) + 1
+        if info["engine"] and info["engine"] not in entry["engines"]:
+            entry["engines"].append(info["engine"])
+        if info["route"] != "pandoc" and entry["downgraded_detail"] is None:
+            entry["downgraded_detail"] = info["detail"]
+
+    degraded: List[str] = []
+    for fmt, entry in by_format.items():
+        routes = entry["routes"]
+        if len(routes) == 1:
+            entry["route"] = next(iter(routes))
+        else:
+            entry["route"] = "mixed"
+        entry["engine"] = entry["engines"][0] if len(entry["engines"]) == 1 else None
+        if pandoc_requested and entry["route"] != "pandoc":
+            degraded.append(fmt)
+
+    return {
+        "pandoc_requested": pandoc_requested,
+        "by_format": by_format,
+        "degraded": bool(degraded),
+        "degraded_formats": sorted(degraded),
+    }
+
+
+def render_export_route_report(routes: Dict[str, Any], *, strict: bool) -> List[str]:
+    """Build the export-route lines for the build log.
+
+    Returned rather than printed so the wording stays testable without capturing
+    stdout, and so a downgrade always reports which format lost its branding.
+    """
+    lines: List[str] = []
+    by_format = routes.get("by_format") or {}
+    described = ", ".join(
+        f"{fmt}={entry['route']}" + (f":{entry['engine']}" if entry.get("engine") else "")
+        for fmt, entry in sorted(by_format.items())
+    )
+    lines.append(f"Export routes: {described or 'none'}")
+    if not routes.get("degraded"):
+        return lines
+
+    taken = {
+        route for fmt in routes["degraded_formats"] for route in by_format[fmt]["routes"]
+    }
+    bar = "=" * 68
+    lines.append(bar)
+    lines.append("WARNING: a requested branded export did not take its governed route.")
+    for fmt in routes["degraded_formats"]:
+        entry = by_format[fmt]
+        counts = ", ".join(f"{n} x {route}" for route, n in sorted(entry["routes"].items()))
+        lines.append(f"  {fmt}: {counts} across {entry['documents']} document(s)")
+        if entry.get("downgraded_detail"):
+            lines.append(f"    reason: {entry['downgraded_detail']}")
+    if "pdf" in routes["degraded_formats"]:
+        lines.append(f"  Install the CSS PDF engine:  {PDF_ENGINE_INSTALL_HINT}")
+    if "fallback" in taken:
+        lines.append("  Fallback documents carry plain unstyled text and are not fit")
+        lines.append("  for governance publication.")
+    if DIAGRAMS_UNRENDERED_ROUTE in taken:
+        lines.append("  A document exported this way shows its diagrams as mermaid source")
+        lines.append("  in a code block, which is not a diagram.")
+        lines.append(f"  Install the diagram renderer:  {DIAGRAM_INSTALL_HINT}")
+    lines.append(
+        "  Build will FAIL: --strict-exports is set."
+        if strict
+        else "  Pass --strict-exports to turn this into a build failure."
+    )
+    lines.append(bar)
+    return lines
+
+
+def describe_export_toolchain(
+    *, resolved_pdf_engine: str | None, verify: bool
+) -> tuple[Dict[str, Any], List[str]]:
+    """Record the pinned renderers next to the ones that actually rendered.
+
+    Two different questions, and the artifact answers both. The declaration says
+    which engine versions the published look was reviewed against, and
+    `presentation_sha256` covers it so changing it needs approval. The observed
+    versions say what this machine really ran, which is the evidence an auditor
+    needs to believe the digest meant anything.
+
+    Returns the record and the roles whose drift should block a strict build. A
+    version that could not be probed is never blocking: "npm is not installed"
+    and "the wrong renderer is installed" are different findings.
+    """
+    try:
+        toolchain = load_export_toolchain(ROOT)
+    except ExportToolchainError as exc:
+        return {"ok": False, "verified": False, "error": exc.to_dict()}, ["declaration"]
+
+    if not verify:
+        # Nothing to compare against: without --with-pandoc the Python exporters
+        # produced the documents and neither pinned engine ran.
+        return {
+            "declaration": toolchain.to_dict(),
+            "engines": {},
+            "ok": True,
+            "verified": False,
+            "reason": "engines-not-used",
+        }, []
+
+    evaluation = evaluate_export_toolchain(
+        toolchain, resolved_pdf_engine=resolved_pdf_engine
+    )
+    # The document engine is reported but not blocking: the pipeline installs
+    # pandoc through chocolatey onto an image that may already carry its own
+    # copy, and a hosted-image change is not a reason to fail a governance build
+    # that is otherwise rendering the reviewed content.
+    blocking = [role for role in evaluation["drifted"] if role.startswith("pdf")]
+    return evaluation, blocking
 
 
 def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]]) -> str:
@@ -1308,11 +1656,29 @@ def main() -> int:
     if not args.with_pandoc:
         export_log["pandoc"] = "skip:not-requested (fallback exporters used)"
 
+    export_routes = summarize_export_routes(export_log, pandoc_requested=args.with_pandoc)
+    strict_export_failure = bool(export_routes["degraded"]) and args.strict_exports
+    for line in render_export_route_report(export_routes, strict=args.strict_exports):
+        print(f"[build] {line}")
+
+    toolchain_record, toolchain_drift = describe_export_toolchain(
+        resolved_pdf_engine=(export_routes["by_format"].get("pdf") or {}).get("engine"),
+        verify=args.with_pandoc,
+    )
+    if "error" in toolchain_record:
+        print(
+            "[build] Export toolchain declaration unusable: "
+            f"{toolchain_record['error']['message']}"
+        )
+    for line in render_toolchain_report(toolchain_record):
+        print(f"[build] {line}")
+    strict_toolchain_failure = bool(toolchain_drift) and args.strict_exports
+
     print("[build] Building SharePoint package...")
     manifest = build_sharepoint_package(ctx, model, generated_docs)
 
     summary = {
-        "ok": True,
+        "ok": not (strict_export_failure or strict_toolchain_failure),
         "generated_at": model.get("generated_at"),
         "source_commit": get_source_commit(),
         "counts": model.get("counts"),
@@ -1340,8 +1706,40 @@ def main() -> int:
         "template_engine": "enabled",
     }
 
+    # Written before the strict-mode exit so the downgrade is on record as
+    # evidence rather than only in a failed build's console output.
     write_json(ctx.out_root / "build_summary.v1.json", summary)
     print(json.dumps(summary, indent=2))
+
+    if strict_export_failure:
+        # Names the route each format actually took rather than asserting a cause.
+        # There is more than one way to degrade now -- a Python fallback exporter, or
+        # a perfectly branded document whose diagrams stayed as source -- and a
+        # refusal that always blames the exporter sends half the readers of it to the
+        # wrong fix. The warning block above carries the remedy for each.
+        degraded = ", ".join(
+            f"{fmt}={'+'.join(sorted(export_routes['by_format'][fmt]['routes']))}"
+            for fmt in export_routes["degraded_formats"]
+        )
+        print(
+            "[build] Refusing to publish: a requested export did not take its "
+            f"governed route ({degraded}). Fix the cause named above, or drop "
+            "--strict-exports.",
+            file=sys.stderr,
+        )
+        return 3
+
+    if strict_toolchain_failure:
+        print(
+            "[build] Refusing to publish: the PDF was not rendered by the engine "
+            f"this repository pins ({', '.join(toolchain_drift)}). The declaration in "
+            "docs/single_source/export_templates/export_toolchain.v1.json is what "
+            "governance approved the published appearance against, so publishing "
+            "from a different renderer would ship an unreviewed look.",
+            file=sys.stderr,
+        )
+        return 4
+
     return 0
 
 

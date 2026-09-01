@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://architecture.local/schemas/export_toolchain.v1.schema.json",
+  "title": "Export toolchain declaration",
+  "description": "Which renderer produces published governance documents. This file is the single source of truth for the pinned export toolchain: azure-pipelines/governance-approval.yml installs the versions declared here rather than carrying its own copy, and docs_studio_publish.fingerprint covers the declaration with presentation_sha256, so bumping a pin requires governance approval while an unrelated pipeline edit does not. Scope rule: a key belongs here only if changing it changes how a published document looks. Renderer identity and pinned version qualify. Cache paths, timeouts, retry counts, install flags, environment variable names, output locations and anything else an operator may tune without restyling a document do not - putting them here would demand approval for edits that change nothing readers see, which trains reviewers to click through the gate. The loader in docs_studio_publish/toolchain.py rejects any key not listed here, so the boundary is enforced rather than merely documented. This schema file is deliberately not covered by presentation_sha256: it describes the contract, it does not select a renderer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "engines"],
+  "properties": {
+    "schema_version": {
+      "description": "Semantic version of this contract. Bump the minor when a field is added, the major when a consumer-visible field is removed or changes meaning.",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "engines": {
+      "description": "One entry per renderer role. Both roles are required: an absent role would mean an unpinned renderer, which is the condition this file exists to prevent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document", "pdf"],
+      "properties": {
+        "document": {
+          "description": "Renders the DOCX export and the intermediate HTML the PDF engine paginates, so its version changes published output in both formats.",
+          "$ref": "#/$defs/enginePin"
+        },
+        "pdf": {
+          "description": "Paginates the export HTML into the published PDF. Its version selects the browser build behind every page break, widow and margin box.",
+          "$ref": "#/$defs/enginePin"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "enginePin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "package_manager", "package_id", "version"],
+      "properties": {
+        "name": {
+          "description": "The executable name the build resolves on PATH and hands to pandoc.",
+          "type": "string",
+          "minLength": 1
+        },
+        "package_manager": {
+          "description": "Which installer the pipeline uses. Recorded because it determines the meaning of version: an npm version is the published package version, a chocolatey version carries a fourth packaging component that the engine itself does not report.",
+          "type": "string",
+          "enum": ["npm", "chocolatey"]
+        },
+        "package_id": {
+          "description": "Package name passed to that installer. Present so the pipeline can assert the declaration matches the install command it actually runs instead of silently installing something else.",
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "description": "Exact version handed to the package manager. Never a range, never latest: a floating version would move the renderer under a governance pipeline with no review. The version the installed binary reports may be shorter than this string (pandoc reports 3.9 for chocolatey package 3.9.0.2), so verification treats a component-wise prefix as agreement.",
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+)*$"
+        }
+      }
+    }
+  }
+}
