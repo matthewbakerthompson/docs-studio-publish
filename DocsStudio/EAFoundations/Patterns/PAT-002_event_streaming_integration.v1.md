@@ -131,7 +131,7 @@ sequenceDiagram
     B->>D: After max attempts, send to DLQ
   end
 
-  Note over P,C: Emit logs/metrics/traces\n(include interface_id + correlation_id + event_type)
+  Note over P,C: Emit logs/metrics/traces<br/>(include interface_id + correlation_id + event_type)
   P-->>O: Telemetry
   C-->>O: Telemetry
   B-->>O: Telemetry

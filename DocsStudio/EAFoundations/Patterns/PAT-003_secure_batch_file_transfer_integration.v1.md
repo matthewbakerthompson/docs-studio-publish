@@ -146,7 +146,7 @@ sequenceDiagram
     C->>Q: Move file to quarantine + reason
   end
 
-  Note over P,C: Emit delivery and processing telemetry\n(interface_id, file_id, correlation_id, outcomes)
+  Note over P,C: Emit delivery and processing telemetry<br/>(interface_id, file_id, correlation_id, outcomes)
   P-->>O: Telemetry
   C-->>O: Telemetry
   L-->>O: Access logs / delivery metrics

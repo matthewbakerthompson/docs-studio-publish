@@ -79,11 +79,11 @@ This is a **reference pattern** teams can copy to embed governance controls into
 ```mermaid
 flowchart LR
   subgraph Init["Initiative"]
-    IR[Initiative record\n(scope, class, tier)]
+    IR["Initiative record\n(scope, class, tier)"]
   end
 
   subgraph Eval["Standards evaluation"]
-    AC[Standards catalog\n(GOV-02)]
+    AC["Standards catalog\n(GOV-02)"]
     APP[Applicability rules]
     CHK[Checkpoints & reviews]
     AC --> APP
@@ -92,7 +92,7 @@ flowchart LR
   end
 
   subgraph Exc["Waiver / permit"]
-    W[Waiver register\n(owner, expiry, controls)]
+    W["Waiver register\n(owner, expiry, controls)"]
     CHK -->|gap| W
     CHK -->|pass| EVD
   end
@@ -137,7 +137,7 @@ sequenceDiagram
     E->>G: Record PASS + evidence links
   end
   G-->>D: Refresh posture metrics (coverage, waivers, drift)
-  Note over L,D: Audit trail: who decided, when,\nwhat evidence, what exception window
+  Note over L,D: Audit trail: who decided, when,<br/>what evidence, what exception window
 ```
 
 **Data flows**

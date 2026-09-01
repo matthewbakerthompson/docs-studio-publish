@@ -1186,22 +1186,239 @@ def _extract_metadata_for_pandoc(source_md: Path) -> Dict[str, str]:
         return {}
 
 
+# The authored collections whose own markdown is published as a document, mapped
+# to the key in `source_of_truth` that finds them. The glob itself is not repeated
+# here: the build must not hold a second opinion about where the patterns live.
+SOURCE_DOCUMENT_GLOB_KEYS: Dict[str, str] = {
+    "patterns": "patterns_glob",
+    "standards": "standards_individual_glob",
+    "principles": "principles_individual_glob",
+}
+
+
+def collect_source_documents(cfg: Dict[str, Any]) -> List[Path]:
+    """The authored markdown files configured to be published as documents.
+
+    The catalog and the styled templates are generated, so the build has always
+    owned their text. These are not: they are what an author wrote, published as
+    the document a reader receives. The patterns are here because that is where the
+    architecture diagrams are, and a diagram is the part of a pattern that a reader
+    needs most and that a generated summary cannot carry.
+    """
+    profiles = cfg.get("export_profiles") or {}
+    requested = profiles.get("include_source_documents") or []
+    src = cfg.get("source_of_truth") or {}
+    found: List[Path] = []
+    for collection in requested:
+        key = SOURCE_DOCUMENT_GLOB_KEYS.get(str(collection))
+        pattern = src.get(key) if key else None
+        if not pattern:
+            print(
+                f"[build] Source documents: no glob configured for {collection!r}; skipping.",
+                file=sys.stderr,
+            )
+            continue
+        found.extend(sorted(ROOT.glob(pattern)))
+    return found
+
+
+def publish_source_documents(ctx: BuildContext, cfg: Dict[str, Any]) -> List[Path]:
+    """Copy the authored documents into the documents directory, and return them.
+
+    Copied rather than exported in place because everything downstream -- the
+    template engine, the diagram rewrite, the exporters, the package builder --
+    works on the documents directory, and because an authored source under
+    `DocsStudio/` must not be rewritten by a build. The copy keeps its fences: it is
+    the published markdown, and `render_sha256` covers it, so an author editing a
+    diagram moves the digest through the text they actually edited.
+    """
+    published: List[Path] = []
+    for source in collect_source_documents(cfg):
+        target = ctx.docs_dir / source.name
+        write_text(target, source.read_text(encoding="utf-8"))
+        published.append(target)
+    if published:
+        print(f"[build] Publishing {len(published)} authored source document(s).")
+    return published
+
+
+@dataclass
+class DiagramStage:
+    """The rendered diagrams, and which markdown each export route should read."""
+
+    report: DiagramRenderReport = field(default_factory=DiagramRenderReport)
+    # document -> format -> the rewritten markdown to convert from
+    sources: Dict[Path, Dict[str, Path]] = field(default_factory=dict)
+    # document -> the formats whose diagrams could not be embedded
+    unrendered: Dict[Path, List[str]] = field(default_factory=dict)
+    documents_with_diagrams: int = 0
+    diagram_count: int = 0
+    unavailable: str = ""
+
+    @property
+    def degraded(self) -> bool:
+        return bool(self.unavailable) or bool(self.unrendered) or not self.report.ok
+
+    def formats_missing(self, document: Path) -> List[str]:
+        return self.unrendered.get(document, [])
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "documents_with_diagrams": self.documents_with_diagrams,
+            "diagrams": self.diagram_count,
+            "unavailable": self.unavailable,
+            "unrendered": {
+                path.name: formats for path, formats in sorted(self.unrendered.items())
+            },
+            **self.report.to_dict(),
+        }
+
+
+def prepare_diagrams(
+    md_targets: Sequence[Path],
+    *,
+    formats: Sequence[str],
+    asset_dir: Path,
+    work_dir: Path,
+) -> DiagramStage:
+    """Render every diagram once, then write one rewritten markdown per route.
+
+    Once, not once per route: a diagram needed as both a vector and a raster is two
+    renders, and a diagram needed by the PDF and the HTML is one, because both
+    embed the same SVG. All of it happens in a single `node` process with a single
+    browser, which is what keeps a twenty-five diagram corpus off the critical path
+    and keeps console windows off the screen.
+
+    A renderer that is not installed is reported rather than raised. The caller
+    decides what that costs, because the answer differs: a local draft build should
+    still produce readable documents, and `--strict-exports` must refuse.
+    """
+    stage = DiagramStage()
+    wanted = [fmt for fmt in formats if fmt in ROUTE_FORMATS]
+    blocks_by_document = {
+        md: find_diagrams(md.read_text(encoding="utf-8"), document=md.name)
+        for md in md_targets
+        if md.is_file()
+    }
+    blocks_by_document = {md: blocks for md, blocks in blocks_by_document.items() if blocks}
+    if not blocks_by_document or not wanted:
+        return stage
+
+    stage.documents_with_diagrams = len(blocks_by_document)
+    stage.diagram_count = sum(len(blocks) for blocks in blocks_by_document.values())
+    every_block = [block for blocks in blocks_by_document.values() for block in blocks]
+    asset_formats = sorted({ROUTE_FORMATS[fmt] for fmt in wanted})
+
+    print(
+        f"[build] Rendering {stage.diagram_count} diagram(s) from "
+        f"{stage.documents_with_diagrams} document(s) as {', '.join(asset_formats)}..."
+    )
+    try:
+        stage.report = render_diagrams(
+            every_block, out_dir=asset_dir, formats=asset_formats, repo_root=ROOT
+        )
+    except DiagramRenderUnavailable as exc:
+        stage.unavailable = exc.message
+        stage.unrendered = {md: list(wanted) for md in blocks_by_document}
+        print(f"[build] Diagram rendering unavailable: {exc.message}", file=sys.stderr)
+        return stage
+
+    for md, blocks in blocks_by_document.items():
+        text = md.read_text(encoding="utf-8")
+        for fmt in wanted:
+            rewritten, missing = rewrite_markdown(
+                text, blocks, stage.report, fmt=ROUTE_FORMATS[fmt]
+            )
+            if missing:
+                stage.unrendered.setdefault(md, []).append(fmt)
+                continue
+            # One file per (document, route). Named for both so a build that
+            # produced a wrong-looking DOCX leaves the exact markdown pandoc read.
+            target = work_dir / fmt / md.name
+            write_text(target, rewritten)
+            stage.sources.setdefault(md, {})[fmt] = target
+    return stage
+
+
+# The route recorded for a document exported with its fences intact. A distinct
+# route rather than a flavour of `pandoc`, because `summarize_export_routes` treats
+# anything that is not `pandoc` as degraded and that is exactly what this is: the
+# branding survived, the diagrams did not.
+DIAGRAMS_UNRENDERED_ROUTE = "diagrams-unrendered"
+DIAGRAM_INSTALL_HINT = "npm ci  (at the repository root; see package.json)"
+
+
+def apply_diagram_route(result: str, fmt: str, *, unrendered: bool) -> str:
+    """Rename a successful export whose diagrams did not make it into the document.
+
+    A DOCX that pandoc branded perfectly and that shows a reader twenty lines of
+    `flowchart LR` is not a successful export of a document with diagrams in it, and
+    a gate that reads it as one is the failure this stage exists to remove.
+    """
+    if not unrendered or not result.startswith("ok:"):
+        return result
+    return f"ok:{fmt}:{DIAGRAMS_UNRENDERED_ROUTE}"
+
+
+def render_diagram_report(stage: DiagramStage) -> List[str]:
+    """The build-log lines describing what the diagram stage did."""
+    if not stage.documents_with_diagrams:
+        return []
+    report = stage.report
+    lines = [
+        f"Diagrams: {stage.diagram_count} in {stage.documents_with_diagrams} document(s); "
+        f"{report.rendered} rendered, {report.reused} reused from cache"
+        + (f", mermaid-cli {report.renderer_version}" if report.renderer_version else "")
+        + (f", {report.seconds:.1f}s" if report.seconds else "")
+    ]
+    if stage.unavailable:
+        lines.append(f"Diagrams: NOT RENDERED -- {stage.unavailable}")
+    for failure in report.failures:
+        lines.append(
+            f"Diagrams: FAILED {failure['name']} ({failure['format']}): {failure['error']}"
+        )
+    for document, formats in sorted(stage.unrendered.items()):
+        lines.append(
+            f"Diagrams: {document.name} exports {', '.join(formats)} with diagram source "
+            "as a code block, not as a picture"
+        )
+    return lines
+
+
+EXPORT_SUFFIXES: Dict[str, str] = {"docx": ".docx", "html": ".export.html", "pdf": ".pdf"}
+
+
+def export_path_for(source_md: Path, fmt: str) -> Path:
+    return source_md.with_suffix(EXPORT_SUFFIXES.get(fmt, f".{fmt}"))
+
+
 def convert_markdown_exports(
     source_md: Path,
     prefer_pandoc: bool = True,
     formats: tuple[str, ...] = ("docx", "html", "pdf"),
+    pdf_engine: str | None = None,
+    sources: Dict[str, Path] | None = None,
 ) -> Dict[str, str]:
-    """Convert a markdown file to branded DOCX, HTML, and/or PDF."""
+    """Convert a markdown file to branded DOCX, HTML, and/or PDF.
+
+    `sources` lets one document be converted from a different markdown per format.
+    The routes need that: a DOCX embeds a raster of each diagram and an HTML or PDF
+    embeds the vector, so the three are built from three rewritten copies of the
+    same document. Output paths stay derived from `source_md` regardless, so a copy
+    in a working directory cannot drag the published filenames along with it.
+    """
     results: Dict[str, str] = {}
     meta = _extract_metadata_for_pandoc(source_md) if prefer_pandoc else {}
 
     for fmt in formats:
-        suffix_map = {"docx": ".docx", "html": ".export.html", "pdf": ".pdf"}
-        out_path = source_md.with_suffix(suffix_map.get(fmt, f".{fmt}"))
+        out_path = export_path_for(source_md, fmt)
+        input_md = (sources or {}).get(fmt, source_md)
 
         res = "skip:not-run"
         if prefer_pandoc:
-            res = branded_pandoc_export(source_md, out_path, fmt, metadata=meta)
+            res = branded_pandoc_export(
+                input_md, out_path, fmt, metadata=meta, pdf_engine=pdf_engine
+            )
 
         if not res.startswith("ok:"):
             if fmt == "docx":
@@ -1639,17 +1856,48 @@ def main() -> int:
     print("[build] Running template engine (variable substitution + includes)...")
     _process_template_sources(ctx, md_targets)
 
+    # After the template engine, deliberately. These are authored documents rather
+    # than templates: there is nothing in them to substitute, and running a
+    # substitution pass over a mermaid fence is a way to corrupt one.
+    source_documents = publish_source_documents(ctx, cfg)
+    md_targets.extend(source_documents)
+    generated_docs.extend(source_documents)
+
     export_formats = tuple(cfg.get("export_profiles", {}).get("formats", ["docx", "html"]))
     print(f"[build] Exporting to: {', '.join(export_formats)}...")
 
+    # Only for a pandoc build. The Python fallback exporters write plain text and
+    # cannot place an image at all, so rendering diagrams for them would spend a
+    # browser launch on files that could not use the result.
+    diagrams = (
+        prepare_diagrams(
+            md_targets,
+            formats=export_formats,
+            asset_dir=ctx.out_root / "diagrams",
+            work_dir=ctx.out_root / "diagram_sources",
+        )
+        if args.with_pandoc
+        else DiagramStage()
+    )
+    for line in render_diagram_report(diagrams):
+        print(f"[build] {line}")
+
     export_log: Dict[str, str] = {}
     for md in md_targets:
-        conv = convert_markdown_exports(md, prefer_pandoc=args.with_pandoc, formats=export_formats)
+        conv = convert_markdown_exports(
+            md,
+            prefer_pandoc=args.with_pandoc,
+            formats=export_formats,
+            pdf_engine=args.pdf_engine,
+            sources=diagrams.sources.get(md),
+        )
+        missing_diagrams = diagrams.formats_missing(md)
         for fmt, result in conv.items():
-            export_log[f"{md.name}->{fmt}"] = result
+            export_log[f"{md.name}->{fmt}"] = apply_diagram_route(
+                result, fmt, unrendered=fmt in missing_diagrams
+            )
         for fmt in export_formats:
-            suffix_map = {"docx": ".docx", "html": ".export.html", "pdf": ".pdf"}
-            export_path = md.with_suffix(suffix_map.get(fmt, f".{fmt}"))
+            export_path = export_path_for(md, fmt)
             if export_path.exists():
                 generated_docs.append(export_path)
 
@@ -1701,6 +1949,21 @@ def main() -> int:
         },
         "export_formats": list(export_formats),
         "exports": export_log,
+        # What was drawn, by which renderer, and what it cost. Kept here and never
+        # written into the package: the rendered bytes are not reproducible across
+        # machines, so a digest that saw them would demand approval for every
+        # build. The source digest of each diagram is recorded instead, which is
+        # the value the approval gate actually tracks.
+        "diagrams": diagrams.to_dict(),
+        # Which engine actually rendered each format, so an auditor reading the
+        # artifact can tell a branded publish from a downgraded one after the
+        # build log has scrolled away.
+        "export_routes": {**export_routes, "strict_exports": args.strict_exports},
+        # Declared pins beside the versions that actually rendered. Kept here and
+        # never written into the package: the package's text is covered by
+        # render_sha256, and a digest that moved with the local toolchain would
+        # demand approval for builds that published identical words.
+        "export_toolchain": {**toolchain_record, "drifted_blocking": toolchain_drift},
         "bundle_hash_sha256": str(manifest.get("bundle_hash_sha256") or ""),
         "sharepoint_manifest": manifest,
         "template_engine": "enabled",

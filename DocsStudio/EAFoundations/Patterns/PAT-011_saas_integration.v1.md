@@ -92,7 +92,7 @@ flowchart TB
     IdP --> Mon
   end
 
-  TB((Trust boundary\n(contract + shared responsibility)))
+  TB(("Trust boundary\n(contract + shared responsibility)"))
 
   subgraph SaaS["SaaS provider"]
     Tenant[Tenant / APIs / admin console]
@@ -128,7 +128,7 @@ sequenceDiagram
   I->>V: Configure federation (SAML/OIDC) + lifecycle (SCIM if used)
   T->>V: Integrate via approved egress + secrets management
   T-->>A: Publish interface inventory + monitoring hooks
-  Note over B,V: Go-live only after monitoring, runbook,\nand exit/data-return rehearsal checklist complete
+  Note over B,V: Go-live only after monitoring, runbook,<br/>and exit/data-return rehearsal checklist complete
 ```
 
 **Data flows**

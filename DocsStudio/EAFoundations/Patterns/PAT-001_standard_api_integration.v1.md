@@ -102,7 +102,7 @@ sequenceDiagram
   C->>P: Call API (TLS) + token
   P-->>C: Response (success/fail)
 
-  Note over C,P: Emit integration logs/metrics/traces\n(include interface_id + correlation_id)
+  Note over C,P: Emit integration logs/metrics/traces<br/>(include interface_id + correlation_id)
   C-->>O: Send telemetry
   P-->>O: Send telemetry
 ```

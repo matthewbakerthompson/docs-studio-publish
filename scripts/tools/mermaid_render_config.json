@@ -1,0 +1,24 @@
+{
+  "theme": "neutral",
+  "themeVariables": {
+    "fontSize": "20px",
+    "fontFamily": "Segoe UI, Helvetica, Arial, sans-serif"
+  },
+  "flowchart": {
+    "htmlLabels": true,
+    "nodeSpacing": 40,
+    "rankSpacing": 50,
+    "padding": 12,
+    "wrappingWidth": 420,
+    "useMaxWidth": false
+  },
+  "classDiagram": {
+    "useMaxWidth": false
+  },
+  "sequence": {
+    "useMaxWidth": false,
+    "actorFontSize": 20,
+    "noteFontSize": 18,
+    "messageFontSize": 18
+  }
+}

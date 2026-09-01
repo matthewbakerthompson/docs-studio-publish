@@ -125,7 +125,7 @@ sequenceDiagram
   V->>K: Unwrap data key (if envelope encrypted)
   K-->>V: Ephemeral key material in memory
   V-->>W: Secret payload (time-bounded / dynamic)
-  W-->>A: App-level security event\n(no secret value)
+  W-->>A: App-level security event<br/>(no secret value)
 
   Note over R,A: Rotation window
   R->>V: Issue new secret version + dual-write

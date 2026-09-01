@@ -53,6 +53,9 @@
   },
   "export_profiles": {
     "formats": ["docx", "pdf", "html"],
+    "include_source_documents": ["patterns"],
+    "include_source_documents_notes": "Authored collections whose own markdown is published as a document, in addition to the generated catalog and the styled templates. Named by collection rather than by glob so the path stays declared once, in source_of_truth. Patterns are included because the architecture diagrams live in them and a generated summary cannot carry a diagram: with this set, each pattern is exported to DOCX, PDF and HTML with its mermaid fences rendered as pictures. Removing 'patterns' stops publishing them as documents; the catalog still lists every pattern either way. Each entry costs one export per format per document, and the PDF route is the expensive one.",
+    "diagram_notes": "Diagrams are rendered by mermaid-cli, pinned in package.json and covered by presentation_sha256 (ADR 0006). The PDF and HTML routes embed the SVG; the DOCX embeds a PNG, because Word's SVG support depends on the reader's Office build. The rendered bytes are in no approval digest -- they are not reproducible across machines -- so the gate tracks each diagram's source instead. Run 'python scripts/tools/probe_diagram_determinism.py' for the measurements. Without 'npm ci' at the repository root, a --strict-exports build refuses rather than shipping diagram source in a code block.",
     "pandoc_options": {
       "toc": true,
       "toc_depth": 3,

@@ -1,0 +1,10 @@
+{
+  "theme": "neutral",
+  "themeVariables": {
+    "fontSize": "16px",
+    "fontFamily": "Segoe UI, Helvetica, Arial, sans-serif"
+  },
+  "classDiagram": {
+    "useMaxWidth": false
+  }
+}

@@ -145,7 +145,7 @@ sequenceDiagram
   AR-->>EA: Decision + conditions (sec/ops)
   EA->>WM: Record outcomes + milestone backlog
   WM-->>SQ: Approved modernization backlog
-  Note over SQ,WM: Increments update config, logging,\nerror taxonomy, lifecycle state
+  Note over SQ,WM: Increments update config, logging,<br/>error taxonomy, lifecycle state
 ```
 
 **Data flows**

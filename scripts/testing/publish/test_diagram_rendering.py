@@ -1,0 +1,586 @@
+"""Tests for turning mermaid fences into diagrams a reader of an export can see.
+
+Nothing here launches a browser. Rendering is measured by
+`scripts/tools/probe_diagram_determinism.py`, which needs one and takes a minute;
+what these tests pin is everything around it -- which fences are found, what a
+rendered asset is named, what replaces a fence per route, and what the build does
+when the renderer is missing. All of that has to hold on an agent with no Node.
+
+The one property worth stating up front, because several tests below exist only to
+protect it: a fence must be replaced by a picture or the export must be recorded as
+degraded. A branded document that prints `flowchart LR` at a reader while the build
+log says `docx=pandoc` is the failure this whole route exists to remove.
+"""
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from docs_studio_publish.diagrams import (
+    DIAGRAM_BEGIN,
+    DIAGRAM_END,
+    DOCX_IMAGE_WIDTH_IN,
+    ROUTE_FORMATS,
+    DiagramRenderReport,
+    DiagramRenderUnavailable,
+    RenderedAsset,
+    find_diagrams,
+    find_install,
+    installed_version,
+    normalize_svg,
+    rewrite_markdown,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def build_module():
+    """Import the build script, which lives outside the installed package."""
+    scripts_dir = REPO_ROOT / "scripts"
+    for extra in (str(scripts_dir), str(REPO_ROOT)):
+        if extra not in sys.path:
+            sys.path.insert(0, extra)
+    module_name = "_build_single_source_doc_system_under_test"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    spec = importlib.util.spec_from_file_location(
+        module_name, scripts_dir / "build_single_source_doc_system.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+BUILD = build_module()
+
+DOCUMENT = """\
+# Pattern
+
+## 4) Architecture (high-level design)
+
+Prose before.
+
+```mermaid
+flowchart LR
+  A[Client] --> B[Gateway]
+```
+
+Prose between.
+
+```mermaid
+sequenceDiagram
+  A->>B: request
+```
+
+## 5) Operations
+
+````markdown
+An example of how to write one:
+
+```mermaid
+flowchart LR
+  X --> Y
+```
+````
+"""
+
+
+class FindDiagramsTest(unittest.TestCase):
+    def setUp(self):
+        self.blocks = find_diagrams(DOCUMENT, document="PAT-001.md")
+
+    def test_every_real_fence_is_found_in_reading_order(self):
+        self.assertEqual(len(self.blocks), 2)
+        self.assertTrue(self.blocks[0].source.startswith("flowchart LR"))
+        self.assertTrue(self.blocks[1].source.startswith("sequenceDiagram"))
+
+    def test_a_fence_inside_a_four_backtick_example_is_content_not_a_diagram(self):
+        """A non-greedy regex over the whole file gets this wrong; line scanning does not."""
+        self.assertNotIn("X --> Y", "\n".join(block.source for block in self.blocks))
+
+    def test_the_heading_above_a_fence_names_it(self):
+        self.assertIn("architecture", self.blocks[0].name)
+        self.assertEqual(self.blocks[0].number, 1)
+        self.assertEqual(self.blocks[1].number, 2)
+
+    def test_the_source_digest_is_of_the_source_alone(self):
+        again = find_diagrams(DOCUMENT.replace("Prose before.", "Prose amended."))
+        self.assertEqual(self.blocks[0].source_sha256, again[0].source_sha256)
+
+    def test_editing_a_diagram_moves_its_digest(self):
+        edited = find_diagrams(DOCUMENT.replace("B[Gateway]", "B[API gateway]"))
+        self.assertNotEqual(self.blocks[0].source_sha256, edited[0].source_sha256)
+        self.assertEqual(self.blocks[1].source_sha256, edited[1].source_sha256)
+
+    def test_the_svg_id_is_a_usable_css_selector_derived_from_the_source(self):
+        # mermaid writes `#<id>` selectors into the style block it embeds, and an
+        # id beginning with a digit is not a valid selector.
+        for block in self.blocks:
+            with self.subTest(block=block.number):
+                self.assertRegex(block.svg_id, r"^[A-Za-z][0-9a-f]{16}$")
+                self.assertIn(block.svg_id[1:], block.source_sha256)
+
+    def test_two_diagrams_never_share_an_svg_id(self):
+        self.assertNotEqual(self.blocks[0].svg_id, self.blocks[1].svg_id)
+
+    def test_a_document_with_no_fences_yields_nothing(self):
+        self.assertEqual(find_diagrams("# Title\n\nJust prose.\n"), [])
+
+    def test_a_class_diagram_gets_the_class_diagram_config(self):
+        blocks = find_diagrams("```mermaid\nclassDiagram\n  A <|-- B\n```\n")
+        self.assertTrue(blocks[0].is_class_diagram)
+        self.assertNotEqual(blocks[0].config, self.blocks[0].config)
+
+
+class AssetIdentityTest(unittest.TestCase):
+    """A cached file must not be served when the thing that made it changed."""
+
+    def setUp(self):
+        self.block = find_diagrams(DOCUMENT)[0]
+
+    def test_the_key_changes_with_the_format(self):
+        self.assertNotEqual(
+            self.block.asset_key("svg", renderer_version="11.16.0"),
+            self.block.asset_key("png", renderer_version="11.16.0"),
+        )
+
+    def test_the_key_changes_with_the_renderer_version(self):
+        """A bump has to re-render, not reuse what the old renderer drew."""
+        self.assertNotEqual(
+            self.block.asset_key("svg", renderer_version="11.16.0"),
+            self.block.asset_key("svg", renderer_version="12.0.0"),
+        )
+
+    def test_the_key_is_stable_for_the_same_inputs(self):
+        self.assertEqual(
+            self.block.asset_key("svg", renderer_version="11.16.0"),
+            self.block.asset_key("svg", renderer_version="11.16.0"),
+        )
+
+    def test_the_source_digest_is_not_the_asset_key(self):
+        """One is what governance tracks, the other is what the cache tracks.
+
+        Conflating them is what would put the renderer's identity inside the
+        approval gate and make it fire on a version bump nobody can see.
+        """
+        self.assertNotEqual(
+            self.block.source_sha256, self.block.asset_key("svg", renderer_version="11.16.0")
+        )
+
+    def test_the_asset_name_carries_both_the_diagram_and_the_key(self):
+        name = self.block.asset_name("png", renderer_version="11.16.0")
+        self.assertTrue(name.endswith(".png"))
+        self.assertIn(self.block.name, name)
+
+
+class NormalizeSvgTest(unittest.TestCase):
+    def test_a_generated_accessibility_id_is_replaced(self):
+        before = '<svg><title id="chart-title-9f3ac1de2b">x</title></svg>'
+        self.assertNotIn("9f3ac1de2b", normalize_svg(before))
+
+    def test_a_timestamp_is_replaced(self):
+        self.assertIn("<TIMESTAMP>", normalize_svg("<svg>2026-08-31T12:00:00Z</svg>"))
+
+    def test_line_endings_are_normalised(self):
+        self.assertEqual(normalize_svg("<svg>\r\na\r</svg>"), "<svg>\na\n</svg>")
+
+    def test_geometry_is_left_alone(self):
+        """Scrubbing coordinates would delete the drawing and hide real changes."""
+        svg = '<svg width="614" height="86"><text x="41.7">Client</text></svg>'
+        self.assertEqual(normalize_svg(svg), svg)
+
+
+def report_with(block, fmt: str, path: Path) -> DiagramRenderReport:
+    report = DiagramRenderReport(renderer_version="11.16.0")
+    report.assets[(block.document, block.number, fmt)] = RenderedAsset(
+        block=block,
+        fmt=fmt,
+        path=path,
+        source_sha256=block.source_sha256,
+        bytes_sha256="0" * 64,
+    )
+    return report
+
+
+class RewriteMarkdownTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.blocks = find_diagrams(DOCUMENT, document="PAT-001.md")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def svg_asset(self, block) -> Path:
+        path = self.root / f"{block.name}.svg"
+        path.write_text(
+            f'<?xml version="1.0"?>\n<svg id="{block.svg_id}" width="10" height="10"/>',
+            encoding="utf-8",
+        )
+        return path
+
+    def png_asset(self, block) -> Path:
+        path = self.root / f"{block.name}.png"
+        path.write_bytes(b"\x89PNG\r\n\x1a\n")
+        return path
+
+    def test_the_svg_route_inlines_the_vector_inside_the_fingerprint_markers(self):
+        block = self.blocks[0]
+        report = report_with(block, "svg", self.svg_asset(block))
+        text, missing = rewrite_markdown(DOCUMENT, [block], report, fmt="svg")
+        self.assertEqual(missing, [])
+        self.assertIn(DIAGRAM_BEGIN.format(digest=block.source_sha256), text)
+        self.assertIn(DIAGRAM_END, text)
+        self.assertIn("<svg", text)
+        self.assertNotIn("A[Client] --> B[Gateway]", text)
+
+    def test_the_xml_prolog_is_dropped_so_pandoc_sees_an_html_block(self):
+        block = self.blocks[0]
+        text, _ = rewrite_markdown(
+            DOCUMENT, [block], report_with(block, "svg", self.svg_asset(block)), fmt="svg"
+        )
+        self.assertNotIn("<?xml", text)
+
+    def test_the_raw_html_block_is_surrounded_by_blank_lines(self):
+        """Pandoc only treats HTML as a raw block when it starts one."""
+        block = self.blocks[0]
+        text, _ = rewrite_markdown(
+            DOCUMENT, [block], report_with(block, "svg", self.svg_asset(block)), fmt="svg"
+        )
+        lines = text.splitlines()
+        opening = next(i for i, line in enumerate(lines) if line.startswith("<!--diagram"))
+        self.assertEqual(lines[opening - 1], "")
+
+    def test_the_png_route_writes_a_sized_pandoc_image(self):
+        block = self.blocks[0]
+        report = report_with(block, "png", self.png_asset(block))
+        text, missing = rewrite_markdown(DOCUMENT, [block], report, fmt="png")
+        self.assertEqual(missing, [])
+        self.assertIn(f"{{ width={DOCX_IMAGE_WIDTH_IN}in }}", text)
+        self.assertIn("![Diagram:", text)
+        self.assertNotIn("A[Client] --> B[Gateway]", text)
+
+    def test_the_image_path_is_absolute_because_pandoc_resolves_from_its_cwd(self):
+        block = self.blocks[0]
+        asset = self.png_asset(block)
+        text, _ = rewrite_markdown(
+            DOCUMENT, [block], report_with(block, "png", asset), fmt="png"
+        )
+        self.assertIn(asset.resolve().as_posix(), text)
+
+    def test_replacing_two_diagrams_does_not_shift_the_second_one(self):
+        report = DiagramRenderReport(renderer_version="11.16.0")
+        for block in self.blocks:
+            report.assets[(block.document, block.number, "svg")] = RenderedAsset(
+                block=block,
+                fmt="svg",
+                path=self.svg_asset(block),
+                source_sha256=block.source_sha256,
+                bytes_sha256="0" * 64,
+            )
+        text, missing = rewrite_markdown(DOCUMENT, self.blocks, report, fmt="svg")
+        self.assertEqual(missing, [])
+        self.assertNotIn("flowchart LR\n  A[Client]", text)
+        self.assertNotIn("A->>B: request", text)
+        # The example fence, which is content rather than a diagram, survives.
+        self.assertIn("X --> Y", text)
+
+    def test_an_unrendered_diagram_is_reported_rather_than_silently_left(self):
+        block = self.blocks[0]
+        text, missing = rewrite_markdown(
+            DOCUMENT, self.blocks, report_with(block, "svg", self.svg_asset(block)), fmt="svg"
+        )
+        self.assertEqual([item.number for item in missing], [2])
+        self.assertIn("A->>B: request", text)
+
+    def test_an_asset_the_report_names_but_disk_does_not_have_is_unresolved(self):
+        block = self.blocks[0]
+        report = report_with(block, "svg", self.root / "absent.svg")
+        _, missing = rewrite_markdown(DOCUMENT, [block], report, fmt="svg")
+        self.assertEqual(len(missing), 1)
+
+
+class RoutesChooseFormatsDeliberatelyTest(unittest.TestCase):
+    def test_the_vector_routes_and_the_raster_route_are_the_expected_ones(self):
+        self.assertEqual(ROUTE_FORMATS["pdf"], "svg")
+        self.assertEqual(ROUTE_FORMATS["html"], "svg")
+        self.assertEqual(ROUTE_FORMATS["docx"], "png")
+
+    def test_the_pdf_and_html_routes_share_one_render(self):
+        """Rendering the same vector twice for two routes would be waste."""
+        self.assertEqual(ROUTE_FORMATS["pdf"], ROUTE_FORMATS["html"])
+
+
+class RendererDiscoveryTest(unittest.TestCase):
+    def test_a_missing_install_names_where_it_looked_and_what_to_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(DiagramRenderUnavailable) as raised:
+                find_install(Path(tmp), {"TEMP": tmp})
+        self.assertIn("npm ci", raised.exception.message)
+        self.assertIn("searched", raised.exception.details)
+
+    def test_the_version_lookup_returns_empty_rather_than_raising(self):
+        """Callers use it to decide staleness, on machines that cannot render."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(installed_version(Path(tmp), {"TEMP": tmp}), "")
+
+    def test_the_declared_root_outranks_everything_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            declared = Path(tmp) / "declared"
+            (declared / "node_modules/@mermaid-js/mermaid-cli").mkdir(parents=True)
+            (declared / "node_modules/@mermaid-js/mermaid-cli/package.json").write_text(
+                '{"version": "9.9.9"}', encoding="utf-8"
+            )
+            environment = {"DOCS_STUDIO_MERMAID_ROOT": str(declared), "TEMP": tmp}
+            self.assertEqual(find_install(Path(tmp), environment), declared)
+            self.assertEqual(installed_version(Path(tmp), environment), "9.9.9")
+
+
+class StrictBuildRefusesUnrenderedDiagramsTest(unittest.TestCase):
+    """The requirement: refuse, do not degrade quietly."""
+
+    def test_a_clean_export_keeps_its_route(self):
+        self.assertEqual(
+            BUILD.apply_diagram_route("ok:docx:pandoc", "docx", unrendered=False),
+            "ok:docx:pandoc",
+        )
+
+    def test_an_unrendered_export_is_renamed_to_a_degraded_route(self):
+        result = BUILD.apply_diagram_route("ok:docx:pandoc", "docx", unrendered=True)
+        self.assertEqual(BUILD.classify_export_result(result)["route"], "diagrams-unrendered")
+
+    def test_an_already_failed_export_keeps_its_original_cause(self):
+        """Renaming it would hide the real reason behind a second symptom."""
+        self.assertEqual(
+            BUILD.apply_diagram_route("skip:pdf:no-engine:pagedjs-cli", "pdf", unrendered=True),
+            "skip:pdf:no-engine:pagedjs-cli",
+        )
+
+    def test_the_route_reads_as_degraded_and_would_fail_a_strict_build(self):
+        routes = BUILD.summarize_export_routes(
+            {
+                "PAT-001.md->docx": "ok:docx:diagrams-unrendered",
+                "PAT-001.md->pdf": "ok:pdf:pandoc:pagedjs-cli",
+            },
+            pandoc_requested=True,
+        )
+        self.assertTrue(routes["degraded"])
+        self.assertEqual(routes["degraded_formats"], ["docx"])
+
+    def test_the_report_says_what_a_reader_would_see_and_how_to_fix_it(self):
+        routes = BUILD.summarize_export_routes(
+            {"PAT-001.md->pdf": "ok:pdf:diagrams-unrendered"}, pandoc_requested=True
+        )
+        report = "\n".join(BUILD.render_export_route_report(routes, strict=True))
+        self.assertIn("mermaid source", report)
+        self.assertIn(BUILD.DIAGRAM_INSTALL_HINT, report)
+        self.assertIn("Build will FAIL", report)
+
+    def test_a_diagram_downgrade_does_not_blame_the_python_exporters(self):
+        """Two different downgrades; naming the wrong one sends people to the wrong fix."""
+        routes = BUILD.summarize_export_routes(
+            {"PAT-001.md->pdf": "ok:pdf:diagrams-unrendered"}, pandoc_requested=True
+        )
+        report = "\n".join(BUILD.render_export_route_report(routes, strict=False))
+        self.assertNotIn("plain unstyled text", report)
+
+    def test_a_fallback_downgrade_still_names_the_python_exporters(self):
+        routes = BUILD.summarize_export_routes(
+            {"a.md->pdf": "ok:pdf:fallback"}, pandoc_requested=True
+        )
+        report = "\n".join(BUILD.render_export_route_report(routes, strict=False))
+        self.assertIn("plain unstyled text", report)
+        self.assertNotIn("mermaid source", report)
+
+
+class PublishedSourceDocumentsTest(unittest.TestCase):
+    """Which authored documents are published, read from the one declared glob."""
+
+    def config(self, collections):
+        return {
+            "source_of_truth": {"patterns_glob": "DocsStudio/EAFoundations/Patterns/PAT-*.md"},
+            "export_profiles": {"include_source_documents": collections},
+        }
+
+    def test_the_patterns_are_published_by_the_real_configuration(self):
+        cfg = json.loads(
+            (REPO_ROOT / "docs/single_source/doc_system_config.v1.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertIn("patterns", cfg["export_profiles"]["include_source_documents"])
+        found = BUILD.collect_source_documents(cfg)
+        self.assertEqual(len(found), 12)
+        self.assertTrue(all(path.name.startswith("PAT-") for path in found))
+
+    def test_nothing_is_published_when_nothing_is_requested(self):
+        self.assertEqual(BUILD.collect_source_documents(self.config([])), [])
+
+    def test_an_unknown_collection_is_reported_rather_than_guessed_at(self):
+        with mock.patch.object(BUILD.sys, "stderr"):
+            self.assertEqual(BUILD.collect_source_documents(self.config(["nonsense"])), [])
+
+    def test_the_published_copy_is_a_copy_and_the_source_is_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = BUILD.BuildContext(
+                config={},
+                out_root=Path(tmp),
+                model_path=Path(tmp) / "model.json",
+                html_path=Path(tmp) / "index.html",
+                docs_dir=Path(tmp) / "documents",
+                sharepoint_dir=Path(tmp) / "package",
+            )
+            cfg = json.loads(
+                (REPO_ROOT / "docs/single_source/doc_system_config.v1.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            published = BUILD.publish_source_documents(ctx, cfg)
+            self.assertEqual(len(published), 12)
+            for copy in published:
+                with self.subTest(document=copy.name):
+                    original = REPO_ROOT / "DocsStudio/EAFoundations/Patterns" / copy.name
+                    self.assertEqual(
+                        copy.read_text(encoding="utf-8"),
+                        original.read_text(encoding="utf-8"),
+                    )
+                    self.assertTrue(find_diagrams(copy.read_text(encoding="utf-8")))
+
+
+class DiagramStageReportingTest(unittest.TestCase):
+    def test_a_stage_that_did_nothing_reports_nothing(self):
+        self.assertEqual(BUILD.render_diagram_report(BUILD.DiagramStage()), [])
+
+    def test_an_unavailable_renderer_is_named_in_the_log(self):
+        stage = BUILD.DiagramStage(
+            documents_with_diagrams=12, diagram_count=25, unavailable="node is not on PATH"
+        )
+        report = "\n".join(BUILD.render_diagram_report(stage))
+        self.assertIn("NOT RENDERED", report)
+        self.assertIn("node is not on PATH", report)
+        self.assertTrue(stage.degraded)
+
+    def test_a_failed_diagram_is_named_with_its_error(self):
+        stage = BUILD.DiagramStage(documents_with_diagrams=1, diagram_count=1)
+        stage.report.failures.append(
+            {"name": "PAT-011_01", "document": "PAT-011.md", "format": "svg", "error": "Parse error"}
+        )
+        report = "\n".join(BUILD.render_diagram_report(stage))
+        self.assertIn("PAT-011_01", report)
+        self.assertIn("Parse error", report)
+        self.assertTrue(stage.degraded)
+
+    def test_a_clean_stage_is_not_degraded_and_reports_its_counts(self):
+        stage = BUILD.DiagramStage(documents_with_diagrams=12, diagram_count=25)
+        stage.report.rendered = 50
+        stage.report.renderer_version = "11.16.0"
+        report = "\n".join(BUILD.render_diagram_report(stage))
+        self.assertFalse(stage.degraded)
+        self.assertIn("25 in 12 document(s)", report)
+        self.assertIn("11.16.0", report)
+
+    def test_the_build_record_carries_the_source_digests_and_no_rendered_bytes_claim(self):
+        stage = BUILD.DiagramStage(documents_with_diagrams=1, diagram_count=1)
+        payload = stage.to_dict()
+        for key in ("documents_with_diagrams", "diagrams", "renderer_version", "inventory"):
+            with self.subTest(key=key):
+                self.assertIn(key, payload)
+
+    def test_the_record_reports_the_diagrams_that_exist_and_the_ones_with_assets_apart(self):
+        """A missing renderer must not report zero diagrams; there are still 25 of them."""
+        stage = BUILD.DiagramStage(documents_with_diagrams=12, diagram_count=25)
+        stage.unavailable = "node is not on PATH"
+        payload = stage.to_dict()
+        self.assertEqual(payload["diagrams"], 25)
+        self.assertEqual(payload["diagrams_with_assets"], 0)
+
+
+class PrepareDiagramsTest(unittest.TestCase):
+    """The stage's own behaviour, with the renderer stubbed out."""
+
+    def stage(self, root: Path, renderer):
+        document = root / "PAT-001.md"
+        document.write_text(DOCUMENT, encoding="utf-8")
+        with mock.patch.object(BUILD, "render_diagrams", renderer):
+            return document, BUILD.prepare_diagrams(
+                [document],
+                formats=("docx", "pdf", "html"),
+                asset_dir=root / "assets",
+                work_dir=root / "work",
+            )
+
+    def test_a_missing_renderer_marks_every_route_unrendered(self):
+        def unavailable(*args, **kwargs):
+            raise DiagramRenderUnavailable("no node here")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            document, stage = self.stage(Path(tmp), unavailable)
+            self.assertEqual(stage.unavailable, "no node here")
+            self.assertEqual(sorted(stage.formats_missing(document)), ["docx", "html", "pdf"])
+            self.assertEqual(stage.sources, {})
+            self.assertTrue(stage.degraded)
+
+    def test_one_render_pass_serves_all_three_routes(self):
+        calls = []
+
+        def renderer(blocks, *, out_dir, formats, repo_root=None, timeout=900):
+            calls.append(sorted(formats))
+            report = DiagramRenderReport(renderer_version="11.16.0")
+            for block in blocks:
+                for fmt in formats:
+                    path = out_dir / f"{block.name}.{fmt}"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("<svg/>" if fmt == "svg" else "png", encoding="utf-8")
+                    report.assets[(block.document, block.number, fmt)] = RenderedAsset(
+                        block=block,
+                        fmt=fmt,
+                        path=path,
+                        source_sha256=block.source_sha256,
+                        bytes_sha256="0" * 64,
+                    )
+            return report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            document, stage = self.stage(Path(tmp), renderer)
+            # One call, and only the two asset formats the three routes need.
+            self.assertEqual(calls, [["png", "svg"]])
+            self.assertEqual(sorted(stage.sources[document]), ["docx", "html", "pdf"])
+            self.assertEqual(stage.diagram_count, 2)
+            self.assertEqual(stage.formats_missing(document), [])
+            self.assertFalse(stage.degraded)
+
+    def test_each_route_gets_its_own_rewritten_file(self):
+        def renderer(blocks, *, out_dir, formats, repo_root=None, timeout=900):
+            report = DiagramRenderReport(renderer_version="11.16.0")
+            for block in blocks:
+                for fmt in formats:
+                    path = out_dir / f"{block.name}.{fmt}"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("<svg/>" if fmt == "svg" else "png", encoding="utf-8")
+                    report.assets[(block.document, block.number, fmt)] = RenderedAsset(
+                        block=block,
+                        fmt=fmt,
+                        path=path,
+                        source_sha256=block.source_sha256,
+                        bytes_sha256="0" * 64,
+                    )
+            return report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            document, stage = self.stage(Path(tmp), renderer)
+            docx_source = stage.sources[document]["docx"].read_text(encoding="utf-8")
+            pdf_source = stage.sources[document]["pdf"].read_text(encoding="utf-8")
+            self.assertIn("![Diagram:", docx_source)
+            self.assertIn("<!--diagram", pdf_source)
+            self.assertNotEqual(docx_source, pdf_source)
+            # And the authored document is not one of them.
+            self.assertIn("flowchart LR", document.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
