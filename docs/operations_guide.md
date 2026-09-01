@@ -9,16 +9,18 @@ This repository is a **single-source documentation factory**.
 ```text
 Canonical markdown (edit here)
   -> build pipeline
+  -> canonical model (model.v1.json) + quality gate
   -> generated artifacts (do not edit by hand)
   -> validate / approve / publish
-  -> SharePoint, Backstage, local exports
+  -> SharePoint, HTML site, Backstage, AuditBoard, local exports
 ```
 
-Three rules to remember:
+Four rules to remember:
 
 1. **Edit source, not outputs.** Change files under `DocsStudio/EAFoundations/` and supporting config/chunks — never hand-edit `artifacts/`.
 2. **Rebuild after every source change.** Generated HTML, DOCX, PDF, catalogs, and SharePoint packages all come from the build.
-3. **Approvals bind to a specific commit and package hash.** A manager approval applies only to the exact built bundle it was requested for.
+3. **The model is the contract.** Every destination reads `model.v1.json`. Nothing parses documents a second time, so all consumers stay consistent by construction.
+4. **Approvals bind to a specific commit and package hash.** A manager approval applies only to the exact built bundle it was requested for.
 
 ---
 
@@ -34,8 +36,9 @@ Three rules to remember:
 | **Reusable text blocks** | `docs/single_source/chunks/` | EA / governance admins | Shared sections (approval blocks, footers, glossary refs) |
 | **Build configuration** | `docs/single_source/doc_system_config.v1.json` | Pipeline maintainers | Source globs, output paths, SharePoint settings |
 | **Reference catalogs** | `docs/EAFoundations/` | Usually generated or curated | CSV/MD indexes consumed by build |
-| **Generated outputs** | `artifacts/doc_system/` | Nobody (build only) | HTML site, DOCX, PDF, SharePoint package |
-| **Backstage seed assets** | `backstage/` | Platform team | Catalog entities — projections, not a second source |
+| **Generated outputs** | `artifacts/doc_system/` | Nobody (build only) | HTML site, DOCX, PDF, SharePoint package, Backstage catalog, AuditBoard export |
+| **Model contract** | `docs/single_source/schemas/model.v1.schema.json` | Pipeline maintainers | Schema every consumer can rely on |
+| **Backstage seed assets** | `backstage/` | Platform team | Only non-generated assets (locations, templates, wrappers) |
 
 ### What to edit for common changes
 
@@ -47,13 +50,14 @@ Three rules to remember:
 | Change shared approval/version footer | `docs/single_source/chunks/cross/governance/*.md` | Rebuild |
 | Change export styling | `docs/single_source/export_templates/` | Rebuild with `--with-pandoc` if using Pandoc |
 | Change SharePoint target library | `docs/single_source/doc_system_config.v1.json` | Rebuild; update secrets in Azure DevOps |
-| Change who gets Teams approvals | Azure DevOps variables + Power Automate | No repo change |
+| Change who approves governed changes | The approver group on the Azure DevOps Environment check, and `APPROVER_GROUP` | No repo change |
 
 ### What never to edit
 
 - Anything under `artifacts/` — it is regenerated and git-ignored
 - Published SharePoint files as the authoritative copy — the repo is authoritative
-- Backstage entity YAML as the primary definition of a standard — import/project from repo outputs instead
+- Generated Backstage entity YAML — it is rebuilt from the model on every build
+- AuditBoard control text directly in AuditBoard — re-export instead, or the catalog and the standard diverge
 
 ### How single source propagates
 
@@ -68,13 +72,27 @@ DocsStudio/EAFoundations/**/*.md
       -> artifacts/doc_system/site/index.html
       -> artifacts/doc_system/documents/*.{docx,pdf,md,html}
       -> artifacts/doc_system/sharepoint_package/*
+
+artifacts/doc_system/catalog/model.v1.json
+  -> site target       -> browsable multi-page HTML governance site
+  -> backstage target  -> catalog entities + per-pattern TechDocs
+  -> auditboard target -> controls, requirements, framework crosswalk
 ```
 
-Change one standard once, rebuild once, and the catalog, site, document exports, and SharePoint package all update together.
+Change one standard once, rebuild once, and the catalog, site, document exports, SharePoint package, Backstage entities, and AuditBoard controls all update together.
+
+Adding a destination means adding a target module that reads the model. It never
+means adding another parser or another copy of the content.
 
 ---
 
 ## 3. One-Time Setup (CardWorks)
+
+> Most of the work in this section happens in a portal rather than in this
+> repository, and the portal steps are collected — ordered, with who does each
+> one and what silently does nothing until they have — in
+> [`setup_checklist.md`](setup_checklist.md). Hand that document to whoever is
+> standing the system up. This section is the operator's view of the same work.
 
 ### 3.1 Get the repository
 
@@ -87,15 +105,34 @@ Or clone from GitHub and push/mirror to Azure DevOps if that is your source of t
 
 ### 3.2 Install tooling on a developer workstation
 
+Three toolchains. `CONTRIBUTING.md` has the full setup; this is the shape of it.
+
 ```powershell
-python --version    # 3.10+
+python --version    # 3.11 or later
+node --version      # 20 or later
 git --version
-python -m pip install -e .
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --require-hashes -r requirements\build.txt
+python -m pip install --require-hashes -r requirements\dev.txt
+python -m pip install --no-deps --no-build-isolation -e .
+
+npm ci
 ```
 
-Optional but recommended:
+Do not `pip install -e .` on its own. It works, and it resolves versions from
+ranges, which is the behaviour the hash-checked lock files exist to remove.
+`requirements\dev.txt` is the developer set; `requirements\runtime.txt` is the
+shorter set the publishing stages install.
 
-- **Pandoc** — better DOCX/HTML exports
+`npm ci` installs the pinned diagram toolchain. Use `ci`, not `install`: `ci`
+obeys `package-lock.json`, `install` may rewrite it.
+
+Also needed for branded exports:
+
+- **Pandoc** and the CSS paged-media PDF engine — both pinned in
+  `docs/single_source/export_templates/export_toolchain.v1.json`. See §4.3.
 - **Git** — PR workflow
 
 ### 3.3 Configure SharePoint publish settings
@@ -116,30 +153,145 @@ See `docs/sharepoint_publish_runbook.md` for Azure app registration steps.
 
 1. Azure DevOps → Pipelines → New pipeline
 2. Select the repo
-3. Choose existing YAML: `azure-pipelines/governance-approval.yml`
-4. Set variables:
-   - `POWER_AUTOMATE_FLOW_URL`
-   - `APPROVAL_CALLBACK_TOKEN`
-   - `APPROVER_GROUP`
-5. Add branch policy on `main`: require pipeline to pass before merge
+3. Choose existing YAML: `azure-pipelines/governance-approval.yml`. It has three
+   stages: `Validate` on every pull request and on `main`, `GovernanceApproval`
+   on pull requests when approval is required, and `Publish` from `main` only.
+4. Create the two environments the pipeline gates on:
+   - `docs-studio-governance-approval` — add an **Approvals** check naming the
+     approver group, with "allow approvers to approve their own runs" **off**.
+     This check is the governance decision.
+   - `docs-studio-production` — **Branch control** limited to `refs/heads/main`,
+     and no approvals check. A second approval here would re-open a cycle the
+     pull request already closed.
+5. Link the two variable groups, `docs-studio-governance` and
+   `docs-studio-governance-secrets` (Key Vault linked), to the pipeline.
+6. Apply the `main` branch policy. It is **required**, not optional — see
+   `docs/teams_approval_workflow.md`, which states the settings in full.
+7. Grant the build service identity permission to set retention leases, or the
+   pull-request-to-`main` evidence hand-off keeps only the project default.
+8. Create a second pipeline from `azure-pipelines/credential-expiry-check.yml`.
+   It is schedule-only and does nothing at all until someone creates it.
 
-### 3.5 Create Power Automate flow
+Section 6 of `docs/teams_approval_workflow.md` covers all of this in detail,
+including which variable belongs in which group.
+[`setup_checklist.md`](setup_checklist.md#phase-4--azure-devops) is the ordered
+version with the failure mode of each step.
 
-Follow `docs/teams_approval_workflow.md`:
+### 3.5 Create the Teams notification flow (optional)
 
-- HTTP trigger receives approval request + `evidence_path`
-- Teams approval (Approve / Reject)
-- Write terminal decision JSON to `evidence_path`
-- Update Azure DevOps PR status
+Follow `docs/teams_approval_workflow.md`.
+
+The flow posts a card **notifying** approvers and linking them to the Azure
+DevOps approval. It does not carry the decision: the decision is the Azure DevOps
+Environment check, and nothing a flow returns is trusted. The flow is optional —
+if `TEAMS-NOTIFICATION-FLOW-URL` is unset, the run says so as a `GOVERNANCE NOTE:`
+line in the step log and as a section on the run summary, stays green, and
+approvers use the Azure DevOps notification instead.
+
+**That green run is deliberate, and it is a control rather than leniency.** A
+`##vso[task.logissue type=warning]` would mark the task `SucceededWithIssues` and
+the run `PartiallySucceeded`, and the `Publish` stage downloads the pull
+request's approval evidence with `allowPartiallySucceededBuilds: false`. So a
+warning about a supported configuration — no Teams flow — would make a
+legitimately granted approval unspendable after the merge, with no recovery,
+because `refs/pull/N/merge` is not rebuilt. Nothing on the `Validate` path may
+raise a build warning; see section 5.
 
 ### 3.6 Customize starter content for CardWorks
 
-Repurpose copied governance content:
+The starter content — the standards, principles, and patterns this repository
+ships with — was copied from another organization's architecture method.
+CardWorks has not adopted any of it. Until it does, none of it may reach AuditBoard as a control
+row, because a published standard is read by an auditor as a control the company
+has asserted and will be asked to evidence.
 
-1. Update organization names, owners, and references in `DocsStudio/EAFoundations/`
-2. Remove or defer standards/patterns you are not adopting yet
-3. Adjust domain folder names only if you also update `doc_system_config.v1.json`
-4. Run a full build and review outputs before first publish
+The build enforces that for you. Every entity carries a lifecycle `status` drawn
+from a fixed vocabulary, and only `Adopted` content becomes a control:
+
+| Status | Meaning to a risk function | AuditBoard | SharePoint site | Static site | Backstage |
+|---|---|---|---|---|---|
+| `Adopted` | In force. A control CardWorks asserts. | Control row | Published | Published | Published |
+| `Proposed` | Written and offered, decision not taken. | Excluded | Published, marked | Published, marked | Published, labelled |
+| `Draft` | Incomplete. Not offered for a decision. | Excluded | Published, marked | Published, marked | Published, labelled |
+| `Deferred` | Considered and deliberately not adopted. | Excluded, named | Withheld | Published, marked | Published, labelled |
+| `Retired` | Was in force, no longer is. | Withdrawal row | Withheld | Published, marked | Not catalogued |
+
+The inherited `status: Active` and `**Status**: Approved` values are aliased to
+`Proposed`, not to `Adopted`. `Adopted` is a word that appears nowhere in the
+copied content, so it can only arrive by someone typing it. Content declaring no
+status defaults to `Draft`. Both cases produce a warning, never an error, so the
+build keeps working while you make the decisions.
+
+#### Adopting a standard
+
+1. Open the standard under `DocsStudio/EAFoundations/Standards/<domain>/`.
+2. Set the real accountable group. `owner: EA` is a placeholder from the source
+   method and will block adoption; use the CardWorks team that will answer for
+   the control, for example `owner: Card Platform Engineering`.
+3. Populate `evidence_types` with something an auditor can collect — `Link`,
+   `Attestation`, `ReferenceId`. `None` blocks adoption.
+4. Confirm `verification_summary` and `severity` say how the control is tested
+   and how much it matters.
+5. Change `status: Active` to `status: Adopted`.
+6. Run `python .\scripts\verify.py`. If the standard is not ready, the quality
+   gate fails with the specific defects, named per entity.
+
+#### Deferring or drafting the rest
+
+Set `status: Deferred` for content CardWorks has looked at and decided against,
+and `status: Draft` for content nobody has assessed yet. `Deferred` is the
+stronger evidence position: it records that a decision was taken. Leaving
+content at the inherited `Active` is not neutral — it reads as `Proposed`, which
+claims the standard has been offered for a decision it has not.
+
+`DocsStudio/.../platform/PLAT-09_*.v1.md` is marked `Deferred` as a worked
+example; `.../integration/INT-14_*.v1.md` already carried `status: Draft` and
+shows the other path. Nothing is marked `Adopted`, deliberately: adopting starter
+content on CardWorks' behalf would create exactly the asserted control the audit
+objected to. The `Adopted` path is exercised in
+`scripts/testing/publish/test_lifecycle_and_adoption.py`.
+
+#### Seeing where you stand
+
+Every build prints the adoption position and writes it to
+`artifacts/doc_system/quality_report.v1.json` under `adoption`:
+
+```text
+[build] Adoption position
+[build]   standards:  Adopted=… Proposed=… Draft=… Deferred=… Retired=…
+[build]   … standard(s) adopted and exported as controls; … withheld.
+[build]   … entity(ies) cannot be adopted until defects are fixed.
+[build]     blockers: adopted_placeholder_owner=… adopted_no_evidence_type=…
+```
+
+Run a build to see the real figures. They are not reproduced here on purpose: an
+adoption position copied into a document is a claim about what CardWorks asserts,
+and a stale one is the worst kind of wrong.
+
+To check a model without a full build:
+
+```powershell
+python -m docs_studio_publish.cli quality --model artifacts/doc_system/catalog/model.v1.json --config docs/single_source/doc_system_config.v1.json
+```
+
+Pass `--config` so the CardWorks vocabulary and placeholder lists apply; without
+it the built-in defaults are used, which are stricter but not necessarily right.
+
+#### Adjusting the policy
+
+The `governance` section of `docs/single_source/doc_system_config.v1.json` owns
+the vocabulary and the placeholder lists. Replace `placeholders.owner_groups`
+with CardWorks' actual placeholder strings once real owning teams exist, and add
+to `placeholders.text_patterns` (regular expressions) as you find other markers
+left by the source method. Setting `placeholders.block_adoption` to `false`
+downgrades every placeholder error to a warning — it exists for a migration
+window, not as a resting state.
+
+Other starter-content work:
+
+1. Update organization names and references in `DocsStudio/EAFoundations/`
+2. Adjust domain folder names only if you also update `doc_system_config.v1.json`
+3. Run a full build and review outputs before first publish
 
 ---
 
@@ -175,20 +327,84 @@ With Pandoc (recommended for branded exports):
 python .\scripts\build_single_source_doc_system.py --with-pandoc
 ```
 
+Branded PDF additionally needs a CSS paged-media engine, because the PDF is
+rendered from the same `export.css` as the HTML export. Both it and Pandoc are
+pinned in one place, and this is how you read the pins:
+
+```powershell
+python -m docs_studio_publish.toolchain --verify --json
+```
+
+That prints what
+`docs/single_source/export_templates/export_toolchain.v1.json` declares and what
+is installed, and exits non-zero when they disagree. Install the declared
+versions:
+
+```powershell
+choco install pandoc --version=<the declared version> -y --allow-downgrade
+npm install -g pagedjs-cli@<the declared version>
+```
+
+**Do not copy a version number out of any document, including this one.** The
+declaration owns them, the pipeline reads the same file, and a number written
+into prose is a second thing that can be wrong. The pin matters because
+`pagedjs-cli` chooses the browser that renders every PDF — its version fixes a
+Puppeteer release, which fixes a Chrome for Testing build — so an unpinned
+install would change the renderer without review. The declaration is covered by
+`presentation_sha256`, so bumping it requires governance approval.
+
+The first install downloads roughly 150 MB of Chrome for Testing and can take
+several minutes on a slow connection. It is a one-off: the browser lands in
+`~/.cache/puppeteer` and later installs reuse it. CI caches that directory,
+keyed on the pinned version, so only a cache miss pays the download.
+
+Without it, PDF silently used to downgrade to a plain unstyled reportlab
+rendering. The build now names the route it took for every format, for example
+`Export routes: docx=pandoc, html=pandoc, pdf=pandoc:pagedjs-cli`, and prints a
+warning block when a requested pandoc export fell back. Add `--strict-exports`
+to turn that warning into a build failure (exit code 3); the pipeline always
+does, local builds do not, so authoring still works without the engine
+installed.
+
+WeasyPrint is opt-in only and is not in the automatic engine search. Reaching it
+takes `DOCS_STUDIO_PDF_ENGINE=weasyprint`, and on Windows it will then fail to
+import against GTK libraries pip cannot supply.
+
+The build stops with exit code 2 if the content quality gate finds errors, and it
+does so before writing documents or catalogs. Read the reported findings and fix
+the authored markdown. If you need to see partial output while content is still
+in progress, add `--skip-quality-gate` locally — but never in the pipeline.
+
 ### 4.4 Validate before opening a PR
 
 ```powershell
+python -m docs_studio_publish.cli quality `
+  --model .\artifacts\doc_system\catalog\model.v1.json
+
 python -m docs_studio_publish.cli validate `
   --package-dir .\artifacts\doc_system\sharepoint_package `
   --json
 
 python -m docs_studio_publish.cli dry-run `
+  --target sharepoint `
   --config .\docs\single_source\doc_system_config.v1.json `
   --package-dir .\artifacts\doc_system\sharepoint_package `
   --json
 ```
 
-Both should return `"ok": true`.
+All should return `"ok": true`.
+
+If the change affects downstream consumers, dry-run those targets too:
+
+```powershell
+foreach ($t in @('site','backstage','auditboard')) {
+  python -m docs_studio_publish.cli dry-run `
+    --target $t `
+    --config .\docs\single_source\doc_system_config.v1.json `
+    --model .\artifacts\doc_system\catalog\model.v1.json `
+    --output-dir .\artifacts\doc_system\${t}_published
+}
+```
 
 ### 4.5 Commit source only
 
@@ -211,32 +427,65 @@ In Azure DevOps, open a PR to `main`.
 
 ### When is management approval required?
 
-Only when the PR changes files under:
+Whenever the PR changes **what gets published**, or touches a governed folder:
 
-- `DocsStudio/EAFoundations/Principles/**`
-- `DocsStudio/EAFoundations/Standards/**`
-- `DocsStudio/EAFoundations/Patterns/**`
-- `docs/EAFoundations/Principles/**`
-- `docs/EAFoundations/Standards/**`
-- `docs/EAFoundations/Patterns/**`
+- The published content changed (any standard, principle, or pattern text)
+- The rendered document text changed
+- The export templates or CSS changed
+- Any file under `DocsStudio/EAFoundations/{Principles,Standards,Patterns}/**`
+  or `docs/EAFoundations/{Principles,Standards,Patterns}/**` changed
+- The comparison against `main` could not be made
 
-Changes to pipeline code, chunks, templates, Backstage assets, and README do **not** require Teams management approval.
+The important consequence: **a code change can require governance approval.** A
+fix to the build script or an edit to a shared chunk can rewrite the text of
+every standard without touching a governed folder, and the gate now catches it.
+Refactoring that leaves published output identical does not require approval.
 
-### What happens on a governed-content PR
+### What happens on a PR
 
 ```text
 1. Pipeline collects changed paths
 2. Pipeline builds and validates package
-3. If governed content changed:
+3. Pipeline fingerprints this build
+4. Pipeline builds main in a worktree and fingerprints it
+5. If published output changed, or a governed path changed:
      a. Dry-run publish package
-     b. Send Teams approval (rev 1, 2, 3…)
-     c. Wait for manager decision
-     d. Record decision in approval history
-     e. Gate passes only on Approve + matching commit/hash
-4. PR can merge when pipeline succeeds
+     b. GovernanceApproval stage waits on the Azure DevOps Environment check
+     c. An optional Teams card notifies approvers and links them to it
+     d. Approver decides in Azure DevOps; the decision is read back from the
+        approvals API and recorded in approval history
+     e. Gate passes only on Approve + matching commit, hash, and fingerprint,
+        and only when requester and approver are different principals
+6. PR can merge when pipeline succeeds
 ```
 
-### Manager actions in Teams
+The decision lives in Azure DevOps. The Teams card is a notification and carries
+no authority; if its flow URL is unset, or the post is refused, the run records a
+`GOVERNANCE NOTE:` and stays green, and approvers use the Azure DevOps
+notification instead.
+
+**The `Validate` stage may not finish `SucceededWithIssues`.** This is the
+constraint that ties the three stages together, and it is invisible in any single
+file. On a pull request, that stage's run is the only carrier of the approval to
+the merge build, which downloads its evidence with
+`allowPartiallySucceededBuilds: false`. Two things set that state — a
+`task.logissue type=warning`, and a `continueOnError: true` task that fails — so
+both are banned on that path for any condition the design treats as normal. An
+absent Teams flow, a missing retention-lease permission, and a baseline that
+cannot be built are all normal. They report as notes and the run stays green.
+
+The download stays strict rather than being relaxed, because its job is to reject
+a run where something genuinely *unexpected* happened.
+`scripts/testing/approval/test_validate_stage_result.py` reconstructs the whole
+`Validate` path from the YAML — inline steps, the templates they use, and the
+PowerShell they invoke — and fails on any new warning or `continueOnError` unless
+it is registered with a reason.
+
+Build warnings still exist elsewhere and are still right where they are: a
+redirected publish and an expiring credential both raise one. None of those call
+sites is reachable from `Validate`, and a test asserts that too.
+
+### Approver actions
 
 | Action | Meaning |
 |--------|---------|
@@ -244,7 +493,14 @@ Changes to pipeline code, chunks, templates, Backstage assets, and README do **n
 | **Approve + comment** | Merge allowed; comments are advisory |
 | **Reject + comment** | Merge blocked; dev must fix and push again |
 
-There is no third button. If changes are required before merge, the manager must **Reject**.
+There is no third button. If changes are required before merge, the approver must **Reject**.
+
+An approver cannot approve their own request. Requester and approver are compared
+three ways — `same`, `different`, `unresolved` — and only `different` passes. An
+identity the comparison cannot resolve is a refusal, not a pass, so an unfamiliar
+identity format can never quietly become a self-approval. Overriding this needs
+two independent keys: a declared break-glass block in the evidence *and*
+`--allow-break-glass` on the command. The pipeline never passes the flag.
 
 ### Resubmission after rejection
 
@@ -270,6 +526,30 @@ approval_evidence/pr-{pullRequestId}/approval_history.json
 
 Do not overwrite these files manually.
 
+### How long the evidence lasts
+
+Pipeline artifacts inherit the project's default retention, typically thirty
+days, which is shorter than a records-retention obligation by years. Two things
+extend it, and they cover different horizons:
+
+* The pipeline places a **retention lease** on each run, so a pull request that
+  stays open for months still finds its own approval evidence when it merges.
+  This lives inside Azure DevOps and is measured in months.
+* Each production publish appends to a **publication register**, which is copied
+  to a records library. This is what an auditor is given, and it is readable with
+  a browser and a spreadsheet.
+
+To answer *"what standards were published as of 30 June"*, open the register's
+`index.csv`, find the last row on or before that date, and open the population
+file it names. Full instructions, including how to check the register has not
+been altered, are in
+[`publication_register.md`](publication_register.md#1-for-the-auditor-answering-the-population-question).
+
+> The durable copy needs a SharePoint library and a retention label that do not
+> exist yet. Until they do, every publish reports the archive as unconfigured and
+> the register survives only as a pipeline artifact. The checklist is
+> [here](publication_register.md#5-what-a-human-has-to-do-first).
+
 ---
 
 ## 6. Exporting Artifacts
@@ -289,10 +569,20 @@ Key outputs:
 | Path | Contents |
 |------|----------|
 | `artifacts/doc_system/catalog/model.v1.json` | Normalized governance model |
+| `artifacts/doc_system/quality_report.v1.json` | Content quality findings from the gate |
 | `artifacts/doc_system/site/index.html` | Browseable HTML catalog |
 | `artifacts/doc_system/documents/` | DOCX, PDF, MD exports |
 | `artifacts/doc_system/sharepoint_package/` | Upload-ready bundle + manifest |
 | `artifacts/doc_system/build_summary.v1.json` | Build metadata and hashes |
+
+Consumer targets are generated on demand rather than by the build, into whatever
+`--output-dir` you pass:
+
+| Target | Typical output dir | Contents |
+|--------|--------------------|----------|
+| `site` | `artifacts/doc_system/site_published/` | Multi-page HTML site for a document library |
+| `backstage` | `artifacts/doc_system/backstage_published/` | `catalog-info.yaml` entities + TechDocs |
+| `auditboard` | `artifacts/doc_system/auditboard_published/` | `controls.csv`, `control_requirements.csv`, `framework_crosswalk.csv`, `controls.json` |
 
 ### 6.2 Zip the export for download or archival
 
@@ -358,6 +648,84 @@ artifacts/doc_system/sharepoint_package/publish_evidence/publish.json
 
 Keep this file with change records for audit.
 
+### 6.6 Verify a tenant before publishing site pages
+
+Publishing governance content as modern SharePoint site pages, rather than as
+uploaded documents, depends on six behaviours of Entra and SharePoint that only
+a real tenant can settle — whether the narrow `Sites.Selected` grants suffice,
+whether the client assertion is accepted as constructed, and whether the
+navigation and home-page writes are authorized. Before the first live site-page
+publish in a new tenant, run the verification command against a scratch site:
+
+```powershell
+# Read-only. Creates nothing. Always run this first.
+python -m docs_studio_publish.cli verify-tenant `
+  --config .\docs\single_source\doc_system_config.v1.json `
+  --site-url https://contoso.sharepoint.com/sites/gov-scratch
+
+# Write phases, on a scratch site you own. Creates and then removes one page.
+python -m docs_studio_publish.cli verify-tenant `
+  --config .\docs\single_source\doc_system_config.v1.json `
+  --site-url https://contoso.sharepoint.com/sites/gov-scratch `
+  --write --report .\artifacts\tenant_verification.json
+```
+
+Exit 0 means every assumption held. Exit 1 means one was refuted; read
+`actions` in the report. **Exit 2 means scratch artifacts remain on the site
+and must be deleted by hand** — the report names each one exactly.
+
+`docs/sharepoint_tenant_verification.md` is the full runbook: prerequisites,
+the permissions to request, how to choose a scratch site, every failure mode,
+and the text to hand a tenant admin when a grant is missing.
+
+### 6.7 Publish to a scratch or non-production site
+
+`docs/single_source/doc_system_config.v1.json` is tracked, so redirecting a
+publish by editing it costs a commit, a PR, and a governance approval. Use the
+flags instead — they work on `dry-run` and `publish`:
+
+```powershell
+python -m docs_studio_publish.cli dry-run --target sharepoint_site `
+  --config .\docs\single_source\doc_system_config.v1.json `
+  --model .\artifacts\doc_system\catalog\model.v1.json `
+  --site-url https://contoso.sharepoint.com/sites/gov-scratch
+```
+
+`--tenant-id` and `--client-id` are available too, but only alongside
+`--site-url`: a redirect must move the destination, never only the credential.
+
+Any redirect **forces the run to be recorded as `non_production`** — in the
+banner it prints, in the command result, and in publish evidence — so a
+redirected run can never be mistaken later for the production publish of record.
+Ask for the configured production target and you get no banner on stderr and
+`production` in evidence. The distinction is always visible.
+
+A section can refuse to be redirected (`allow_target_override: false`), and can
+restrict where redirects may point (`override_allowed_site_prefixes`). See
+`docs/publish_targets.md` for the fields and
+`docs/decisions/0003-non-production-publish-targeting.md` for why it works this
+way.
+
+### 6.8 Check the publishing certificate before it expires
+
+Certificate credentials expire, and nothing in Entra or SharePoint warns a
+service principal. Publishing works perfectly until the date and then stops.
+
+```powershell
+python -m docs_studio_publish.cli check-credential `
+  --config .\docs\single_source\doc_system_config.v1.json
+```
+
+Exit `0` healthy, `1` already expired, `4` unreadable, `5` inside the warning
+window (30 days by default; `--warning-days 90` asks a wider question).
+`dry-run` and `publish` also warn inside the window and record
+`target.credential_expiry` in evidence, but a warning on a build that goes green
+is not monitoring — run this on a **schedule** and let exit 5 fail the run.
+
+Rotation runbook: section 13 of `docs/sharepoint_tenant_verification.md`. It
+also covers the case where the right answer is to stay on client-secret auth and
+not hold a private key at all.
+
 ---
 
 ## 7. Managing Content Over Time
@@ -384,7 +752,11 @@ Do not create a second file for the same standard ID unless you are intentionall
 
 ### 7.3 Retiring or deferring a standard
 
-Prefer status changes in frontmatter (`Active` → `Deferred` / `Retired`) over deleting files. Deletion removes traceability.
+Prefer status changes in frontmatter (`Adopted` → `Retired`, or `Proposed` →
+`Deferred`) over deleting files. Deletion removes traceability, and it also
+removes the evidence that a control was closed out rather than forgotten: a
+`Retired` standard produces a withdrawal row for AuditBoard, whereas a deleted
+one simply stops appearing.
 
 1. Update status and add a short retirement note in the document
 2. Rebuild — the model will reflect the new status
@@ -416,7 +788,9 @@ Chunks affect many documents.
 Use frontmatter fields consistently:
 
 - `version` — document version (e.g. `v1.1`)
-- `status` — `Active`, `Draft`, `Deferred`, `Retired`
+- `status` — one of `Adopted`, `Proposed`, `Draft`, `Deferred`, `Retired`. An
+  inherited `Active` or `Approved` is aliased to `Proposed` and the authored word
+  is kept in `status_declared`; nothing becomes `Adopted` by accident
 - `owner` / `owner_group` — accountable team
 
 Include governance chunks in formal standards:
@@ -434,19 +808,35 @@ Backstage is a **consumer**, not a source of truth.
 
 ```text
 Repo canonical markdown
-  -> build model
-  -> Backstage catalog entities (backstage/entities/)
-  -> TechDocs wrappers point back to built docs
+  -> build model (model.v1.json)
+  -> backstage target generates catalog entities + per-pattern TechDocs
+  -> Backstage instance reads the generated location
 ```
 
-When governance content changes:
+Entities are generated, not maintained. When governance content changes:
 
-1. Rebuild locally
-2. Update Backstage entity metadata if titles, IDs, or links changed
-3. Register updated catalog locations in your Backstage instance
-4. Do not author standards only in Backstage
+1. Change the authored markdown and rebuild
+2. Regenerate the target output; entity metadata and links follow automatically
+3. Register the generated catalog location in your Backstage instance once
+4. Do not hand-edit generated entities, and do not author standards in Backstage
 
 See `backstage/README.md` for import notes.
+
+---
+
+## 8a. AuditBoard Over Time
+
+AuditBoard is also a consumer. The `auditboard` target exports a control catalog
+in which each standard becomes a control and each individual requirement becomes
+a testable row.
+
+Control identity is stable: control IDs derive from standard IDs through
+`control_id_prefix`. Keep standard IDs stable and AuditBoard history stays
+attached to the right control. Renaming a standard ID breaks that linkage, so
+retire and supersede instead.
+
+`control_type` and `control_frequency` are set during AuditBoard onboarding, not
+derived from governance content.
 
 ---
 
@@ -481,7 +871,7 @@ See `backstage/README.md` for import notes.
 | **Content author** | Edit `DocsStudio/EAFoundations/`, build locally, open PR |
 | **Domain owner** | Review accuracy of standards in their domain |
 | **EA leadership / manager** | Teams approve/reject governed changes |
-| **Platform engineer** | Maintain pipeline, Power Automate, SharePoint config, secrets |
+| **Platform engineer** | Maintain pipeline, environments, SharePoint config, secrets, credential rotation |
 | **Backstage admin** | Import/update catalog seed assets |
 
 ---
@@ -489,24 +879,62 @@ See `backstage/README.md` for import notes.
 ## 11. Routine Commands Cheat Sheet
 
 ```powershell
-# Setup
-python -m pip install -e .
+# Setup: pinned Python set, then the pinned Node diagram toolchain
+python -m pip install --require-hashes -r requirements\build.txt
+python -m pip install --require-hashes -r requirements\dev.txt
+python -m pip install --no-deps --no-build-isolation -e .
+npm ci
+
+# Check the export toolchain the way the pipeline does, with the same code
+python -m docs_studio_publish.toolchain --verify --json
 
 # Build
 python .\scripts\build_single_source_doc_system.py --with-pandoc
+
+# Build the way the pipeline does: fail if an export loses its branding
+python .\scripts\build_single_source_doc_system.py --with-pandoc --strict-exports
+
+# Run the content quality gate
+python -m docs_studio_publish.cli quality --model .\artifacts\doc_system\catalog\model.v1.json
+
+# Fingerprint what this build would publish
+python -m docs_studio_publish.approval_cli fingerprint --model .\artifacts\doc_system\catalog\model.v1.json --repo-root . --package-dir .\artifacts\doc_system\sharepoint_package
+
+# List publish targets
+python -m docs_studio_publish.cli targets
 
 # Validate package
 python -m docs_studio_publish.cli validate --package-dir .\artifacts\doc_system\sharepoint_package --json
 
 # Dry-run SharePoint paths (no credentials)
-python -m docs_studio_publish.cli dry-run --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+python -m docs_studio_publish.cli dry-run --target sharepoint --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
 
-# Live publish (credentials required)
-python -m docs_studio_publish.cli publish --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+# Generate a consumer target (no credentials)
+python -m docs_studio_publish.cli publish --target auditboard --config .\docs\single_source\doc_system_config.v1.json --model .\artifacts\doc_system\catalog\model.v1.json --output-dir .\artifacts\doc_system\auditboard_published
 
-# Run tests
-python -m unittest scripts.testing.publish.test_publish_config -v
-python -m unittest scripts.testing.approval.test_approval -v
+# Verify tenant behaviour before the first site-page publish (read-only)
+python -m docs_studio_publish.cli verify-tenant --config .\docs\single_source\doc_system_config.v1.json --site-url https://contoso.sharepoint.com/sites/gov-scratch
+
+# Redirect a run to a scratch site without editing tracked config (forces non_production)
+python -m docs_studio_publish.cli dry-run --target sharepoint_site --config .\docs\single_source\doc_system_config.v1.json --model .\artifacts\doc_system\catalog\model.v1.json --site-url https://contoso.sharepoint.com/sites/gov-scratch
+
+# Is the publishing certificate about to expire? (0 ok, 1 expired, 4 unreadable, 5 expiring)
+python -m docs_studio_publish.cli check-credential --config .\docs\single_source\doc_system_config.v1.json
+
+# Live publish to SharePoint (credentials required)
+python -m docs_studio_publish.cli publish --target sharepoint --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+
+# Is the durable evidence archive configured and reachable?
+python -m docs_studio_publish.register_cli preflight --config .\docs\single_source\doc_system_config.v1.json --probe --json
+
+# The published population of adopted standards as of a date
+python -m docs_studio_publish.register_cli population --register-dir .\artifacts\publication_register --as-of 2026-06-30 --output population.csv --json
+
+# Recompute every digest and link in the publication register
+python -m docs_studio_publish.register_cli verify --register-dir .\artifacts\publication_register --json
+
+# Verify everything, in one process: mermaid, links, tests, diagrams, build, PDF
+python .\scripts\verify.py
 
 # Export zip
 Compress-Archive -Path .\artifacts\doc_system\* -DestinationPath .\exports\doc-system.zip -Force
@@ -518,23 +946,60 @@ Compress-Archive -Path .\artifacts\doc_system\* -DestinationPath .\exports\doc-s
 
 | Problem | Likely cause | Fix |
 |---------|--------------|-----|
+| Build exits with code 2 | Content quality gate found errors | Read the findings, fix the authored markdown, rebuild |
+| Standard statement empty in output | Section heading not recognized | Use `## Standard Statements` with authored bullet items |
 | Validate fails on bundle hash | Artifacts manually edited or stale build | Rebuild from clean source |
 | Dry-run fails | Missing manifest file or bad path | Run full build first |
+| Unknown publish target | Target name misspelled | Run `docs_studio_publish.cli targets` |
+| Target fails on missing config | No `publishing.<target>` section | Add the section to the build config |
 | Approval gate fails after manager approved | New commit pushed after approval | Manager re-approves latest commit |
 | Approval gate fails with hash mismatch | Build on agent differs from approval request | Re-run pipeline on same commit |
+| Approval required on a code-only PR | The change alters published output | Expected. Review the reported reasons and approve, or make the change output-neutral |
+| Every PR reports `baseline_unavailable` | Target branch predates the fingerprint modules | Resolves once this change merges to the target branch |
+| Approval gate fails with fingerprint mismatch | Content changed after approval was granted | New approval cycle on the current content |
 | Publish fails auth | Missing/wrong `SHAREPOINT_CLIENT_SECRET` | Check Azure DevOps secrets and app registration |
-| Teams approval never completes | Power Automate not writing to `evidence_path` | Check flow logs and path from request payload |
+| Site-page publish returns 403 after listing pages fine | Graph site grant does not cover page content | Run `verify-tenant --write` on a scratch site; the report names the grant to escalate |
+| SharePoint REST rejects the token as "unsupported app only token" | Token came from a client secret; REST requires certificate auth | Switch `credential_type` to `certificate`; see `docs/sharepoint_tenant_verification.md` |
+| `verify-tenant` exits 2 | Scratch page, nav node, or home page survived cleanup | Delete each item listed under `cleanup.manual_cleanup` by hand before re-running |
+| Publish fails naming a certificate expiry date | The certificate expired; both Graph and REST tokens come from it | Rotate: section 13 of `docs/sharepoint_tenant_verification.md`. To publish pages meanwhile, switch to `client_secret` with `navigation_mode: in_page` |
+| `check-credential` or a publish exits 5 | Certificate is inside its expiry warning window | Rotate now, during the overlap window while the current key still works |
+| `check-credential` exits 4 | The credential could not be read at all — missing PEM, wrong path, thumbprint-only config | Not a pass. Fix the path, or accept that a thumbprint-only credential's expiry is invisible to this tool |
+| `--tenant-id` rejected as needing `--site-url` | A redirect that moves the credential but not the destination would write to production with an unreviewed app | Expected. Add `--site-url` naming the scratch site |
+| Redirect refused naming `allow_target_override` | The section is pinned as unredirectable | Intended. Unpinning it is a reviewed change to the config file |
+| Redirect refused naming `override_allowed_site_prefixes` | The destination is outside the reviewed list of legal scratch sites | Open a PR to add the prefix, or use a listed destination |
+| Evidence says `unrecognized_config_keys` | A config key nothing reads — a typo, or a key removed in a later version | Remove it or correct it; it is doing nothing |
+| Teams card never arrives | `TEAMS-NOTIFICATION-FLOW-URL` unset, or the flow returned an error | Look for `GOVERNANCE NOTE:` in the step log and on the run summary. The run stays green on purpose — a warning here would cost the approval its carrier. Approve from the Azure DevOps run, which is the authority either way |
+| `Publish` stops at "Resolve the pull request that produced this commit" | The commit was pushed straight to `main`, so no approval exists to consume | Expected, and the control working. Revert the push and land the change through a pull request |
+| `Publish` reports the content is not what was approved | The bundle rebuilt on `main` differs from the approved fingerprint | Check whether anything merged after the approval; if so, a new approval cycle is required |
+| "Recorded no approval" / approver missing | The approvals API was called without `$expand=steps`, or the job token cannot read approvals | The step fails closed. Confirm the build service identity may read the project's approvals |
 | Two PRs conflict on same standard | Concurrent edits | Rebase, resolve git conflict, new approval cycle |
 | DOCX/PDF quality poor | Pandoc not installed | Install Pandoc and use `--with-pandoc` |
+| Build reports `pdf=fallback` and ~2 KB PDFs | No CSS paged-media engine on PATH | Install the version `python -m docs_studio_publish.toolchain --verify` names, then rebuild |
+| Pipeline fails at `Verify export toolchain` | Pandoc or the PDF engine did not survive its install step | Read the named install step in the same job; the message says which tool is missing |
+| `Install CSS PDF engine` is slow on one run | Chromium cache miss, so Puppeteer re-downloaded the browser | Expected after a pinned-version bump or cache expiry; the next run hits the cache |
+| Build exits with code 3 | `--strict-exports` set and an export downgraded | Install the engine named in the warning block, or drop the flag locally |
+| Toolchain check reports `DRIFTED` | An installed renderer is not the declared one | Install the declared version. A renderer nobody pinned rendered that document |
+| `DOCS_STUDIO_PDF_ENGINE=weasyprint` fails with `libgobject-2.0-0` | WeasyPrint needs GTK native libraries pip cannot install | Use the declared engine. WeasyPrint is opt-in only and is not selected automatically |
+| Diagram render fails naming `mermaid-cli` | The Node toolchain is not installed | `npm ci` at the repository root. Not `npm install` |
+| `Retain this run's evidence` records a `GOVERNANCE NOTE:` | The build identity may not set retention leases | Grant it; see the setup checklist. The run stays green deliberately — a warning here would break the approval hand-off — and the evidence keeps only the project default retention until the grant lands |
+| Publish succeeded but no register record | The run was not a completed production publish | Read `attempts/`; it names the reason. A redirected or partial run is never a publication |
 
 ---
 
 ## 13. Related Documentation
 
+- `docs/setup_checklist.md` — **every portal step a human must perform, in order,
+  with who does it and what breaks until they have.** Start here for a new
+  deployment
+- `docs/architecture.md` — architecture and data flow, with diagrams
 - `docs/repository_structure.md` — folder layout
 - `docs/developer_guide.md` — architecture and extension points
 - `docs/single_source/README.md` — chunk and builder details
 - `docs/sharepoint_publish_runbook.md` — SharePoint setup
+- `docs/sharepoint_tenant_verification.md` — verifying tenant behaviour before the first site-page publish
 - `docs/teams_approval_workflow.md` — Teams + Azure DevOps approval
 - `docs/publish_package_contract.md` — manifest and evidence contract
+- `docs/single_source/schemas/model.v1.schema.json` — canonical model contract
+- `docs/publish_targets.md` — target reference and how to add a destination
+- `docs/publication_register.md` — evidence retention, and answering the population question as of a date
 - `CONTRIBUTING.md` — PR checklist

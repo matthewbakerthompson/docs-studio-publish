@@ -177,7 +177,13 @@ Optional DOCX/PDF conversion (requires pandoc on PATH):
 python scripts\build_single_source_doc_system.py --with-pandoc
 ```
 
-By default (without pandoc), the builder still generates DOCX/PDF using built-in Python exporters (`python-docx` + `reportlab`) when available.
+Without pandoc, the builder falls back to Python exporters (`python-docx` and
+`reportlab`) if they are installed — they are in the `build-docs` extra, not the
+core dependency set. **Their output is plain and unbranded**, and it lands under
+the same filenames as the branded export, so a fallback PDF is not obviously a
+fallback. `--strict-exports` turns that downgrade into a build failure; use it
+whenever the exports matter. `build_summary.v1.json` records the route taken for
+every format either way.
 
 ## Outputs
 

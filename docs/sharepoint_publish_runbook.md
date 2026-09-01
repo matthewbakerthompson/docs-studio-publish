@@ -8,12 +8,15 @@ Use the Docs Studio publish workflow when source documentation needs to be bundl
 
 ## Prerequisites
 
-- Python 3.10 or later.
-- The optional `requests` package for live publish. It is not required for build, validate, or dry-run.
+- Python 3.11 or later, with the pinned dependency set installed. `requirements/runtime.txt` is the smallest set that can publish; `requirements/dev.txt` is the developer set. See `CONTRIBUTING.md` for the install commands.
 - A Docs Studio publish package containing `sharepoint_manifest.v1.json`, typically built from the full Docs Studio config at `.\docs\single_source\doc_system_config.v1.json`.
 - A publish config such as `.\examples\doc_system_config.sample.json`. The sample config is a SharePoint publish-settings sample, not a complete Docs Studio build config.
 - An Azure app registration authorized for Microsoft Graph application permissions that can read the target site and write files to the target document library.
 - A client secret stored in the environment variable named by `publishing.sharepoint.credential_env_var`, for example `SHAREPOINT_CLIENT_SECRET`.
+
+The app registration, the permission grants, and the secret are portal work.
+[`setup_checklist.md`](setup_checklist.md#phase-1--identity-and-permissions) is
+the ordered list of who does each one and what breaks until they have.
 
 ## Dry Run
 
@@ -35,11 +38,11 @@ Remote folder paths reject unsafe traversal segments. Do not use absolute paths,
 
 ## Live Publish
 
-Install `requests` if it is not already available in the Python environment:
-
-```powershell
-python -m pip install requests
-```
+The HTTP client a live publish needs is part of the pinned dependency set, so
+there is nothing extra to install — `requirements/runtime.txt` carries it, and
+that is what the `Publish` stage installs. Do not `pip install requests` on its
+own: an unpinned, unhashed package in the environment that holds the tenant
+credential is the situation the lock files exist to prevent.
 
 Read the client secret from a secure prompt, set it only for the current process environment, run publish, and clear it after the command finishes:
 
