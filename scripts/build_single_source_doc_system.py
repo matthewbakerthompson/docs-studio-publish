@@ -59,14 +59,15 @@ except Exception:  # pragma: no cover
     LETTER = None  # type: ignore
     canvas = None  # type: ignore
 
-from template_engine import TemplateEngine, _parse_frontmatter
-
-
 ROOT = Path(__file__).resolve().parent.parent
 
 # Importable without installing the package, so a bare checkout can still build.
+# Done before the first first-party import because `template_engine` reads
+# frontmatter through the package too, and one frontmatter parser is the point.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from template_engine import TemplateEngine  # noqa: E402
 
 from docs_studio_publish.diagrams import (  # noqa: E402
     ROUTE_FORMATS,
@@ -79,6 +80,15 @@ from docs_studio_publish.diagrams import (  # noqa: E402
 from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
 from docs_studio_publish.lifecycle import GovernancePolicy, apply_status  # noqa: E402
 from docs_studio_publish.model import MODEL_SCHEMA_VERSION, validate_model_schema  # noqa: E402
+from docs_studio_publish.parsing import (  # noqa: E402
+    _parse_frontmatter,
+    parse_individual_principles,
+    parse_individual_standards,
+    parse_patterns,
+    parse_principles_md,
+    parse_standards_csv,
+    short,
+)
 from docs_studio_publish.process import run_hidden  # noqa: E402
 from docs_studio_publish.quality import (  # noqa: E402
     evaluate_model_quality,
@@ -114,245 +124,6 @@ class BuildContext:
 
 def read_json(path: Path) -> Dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def read_csv_rows(path: Path) -> List[Dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as f:
-        return [r for r in csv.DictReader((ln for ln in f if ln.strip()))]
-
-
-def parse_principles_md(path: Path) -> List[Dict[str, str]]:
-    text = path.read_text(encoding="utf-8")
-    lines = text.splitlines()
-    out: List[Dict[str, str]] = []
-    current_domain = ""
-    i = 0
-    while i < len(lines):
-        line = lines[i].rstrip()
-
-        domain_match = re.match(r"^##\s+Principle Domain\s+\d+\s+—\s+(.+?)\s*$", line)
-        if domain_match:
-            current_domain = domain_match.group(1).strip()
-            i += 1
-            continue
-
-        principle_match = re.match(r"^\s*-\s+\*\*([A-Z]{2,5}-\d{2})\s+—\s+(.+?)\*\*\s*$", line)
-        if principle_match:
-            pid = principle_match.group(1).strip()
-            title = principle_match.group(2).strip()
-            statement = ""
-            j = i + 1
-            while j < len(lines):
-                nxt = lines[j].rstrip()
-                if nxt.startswith("## ") or nxt.startswith("- **") or nxt.startswith("---"):
-                    break
-                if re.match(r"^\s{2,}\S+", nxt):
-                    statement = nxt.strip()
-                    break
-                j += 1
-            out.append({"id": pid, "domain": current_domain, "title": title, "statement": statement})
-        i += 1
-    return out
-
-
-def parse_individual_principles(glob_pattern: str) -> List[Dict[str, str]]:
-    """Discover individual principle markdown files and parse their YAML frontmatter."""
-    principles: List[Dict[str, str]] = []
-    for path in sorted(ROOT.glob(glob_pattern)):
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        meta, body = _parse_frontmatter(text)
-        pid = meta.get("principle_id", "")
-        if not pid:
-            m = re.match(r"^([A-Z]{2,5}-\d{2})", path.stem)
-            if m:
-                pid = m.group(1)
-            else:
-                continue
-        statement = _extract_section(body, "Principle Statement")
-        principles.append({
-            "id": pid,
-            "domain": meta.get("domain", ""),
-            "title": meta.get("title", ""),
-            # Principle front-matter has always carried a status; the build used
-            # to drop it, so a principle's declared lifecycle state never
-            # reached the model or any reader. Carried through now so all three
-            # collections speak the same vocabulary.
-            "status": meta.get("status", ""),
-            "statement": statement,
-            "source_path": str(path.relative_to(ROOT)).replace("\\", "/"),
-        })
-    return principles
-
-
-def parse_patterns(patterns_glob: str) -> List[Dict[str, Any]]:
-    # Example: docs/standards/patterns/PAT-*.md
-    pattern_path = ROOT / patterns_glob
-    parent = pattern_path.parent
-    name_glob = pattern_path.name
-
-    patterns: List[Dict[str, Any]] = []
-    for path in sorted(parent.glob(name_glob)):
-        t = path.read_text(encoding="utf-8")
-
-        def m1(rx: str) -> str:
-            m = re.search(rx, t, flags=re.M)
-            return m.group(1).strip() if m else ""
-
-        pid = m1(r"^\s*-\s+\*\*Pattern ID\*\*:\s+`([^`]+)`\s*$") or path.stem.split("_")[0]
-        name = m1(r"^\s*-\s+\*\*Name\*\*:\s+(.+?)\s*$") or path.stem
-        primary_domain = m1(r"^\s*-\s+\*\*Primary domain\*\*:\s+(.+?)\s*$")
-        togaf_domain = m1(r"^\s*-\s+\*\*TOGAF domain\*\*:\s+(.+?)\s*$")
-        status = m1(r"^\s*-\s+\*\*Status\*\*:\s+(.+?)\s*$")
-        version = m1(r"^\s*-\s+\*\*Version\*\*:\s+(.+?)\s*$")
-        last_reviewed = m1(r"^\s*-\s+\*\*Last reviewed\*\*:\s+(.+?)\s*$")
-
-        summary = ""
-        paras = [x.strip() for x in re.split(r"\n\s*\n+", t) if x.strip()]
-        if len(paras) > 1:
-            summary = re.sub(r"\s+", " ", paras[1]).strip()
-
-        satisfies: List[str] = []
-        block_match = re.search(
-            r"\*\*Satisfies standards \(IDs\)\*\*(.*?)(\n\*\*Derived from principles|\n---|\n## )",
-            t,
-            flags=re.S,
-        )
-        block = block_match.group(1) if block_match else ""
-        for line in block.splitlines():
-            for sid in re.findall(r"`([A-Z]{2,6}-\d{2})`", line):
-                if sid not in satisfies:
-                    satisfies.append(sid)
-
-        principles: List[str] = []
-        p_block_match = re.search(
-            r"\*\*Derived from principles \(IDs\)\*\*(.*?)(\n\*\*Governance references|\n---|\n## )",
-            t,
-            flags=re.S,
-        )
-        p_block = p_block_match.group(1) if p_block_match else ""
-        for line in p_block.splitlines():
-            for pid_match in re.findall(r"`([A-Z]{2,5}-\d{2})`", line):
-                if pid_match not in principles:
-                    principles.append(pid_match)
-
-        patterns.append(
-            {
-                "id": pid,
-                "name": name,
-                "primary_domain": primary_domain,
-                "togaf_domain": togaf_domain,
-                "status": status,
-                "version": version,
-                "last_reviewed": last_reviewed,
-                "summary": summary,
-                "satisfies_standard_ids": satisfies,
-                "derived_principle_ids": principles,
-                "source_path": str(path.relative_to(ROOT)).replace("\\", "/"),
-            }
-        )
-
-    return patterns
-
-
-def parse_individual_standards(glob_pattern: str) -> List[Dict[str, Any]]:
-    """Discover individual standard markdown files and parse their YAML frontmatter.
-
-    Returns a list of standard dicts compatible with the model format.
-    """
-    standards: List[Dict[str, Any]] = []
-    for path in sorted(ROOT.glob(glob_pattern)):
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        meta, body = _parse_frontmatter(text)
-        sid = meta.get("standard_id", "")
-        if not sid:
-            continue
-
-        def _to_list(val: Any) -> List[str]:
-            if isinstance(val, list):
-                return [str(v).strip() for v in val if str(v).strip()]
-            if isinstance(val, str) and val:
-                return [v.strip() for v in val.replace(",", ";").split(";") if v.strip()]
-            return []
-
-        statement = _extract_section(body, "Standard Statement")
-        statement_items = _extract_section_items(body, "Standard Statement")
-
-        standards.append({
-            "id": sid,
-            "title": meta.get("title", ""),
-            "domain": meta.get("domain", ""),
-            "togaf_domain": meta.get("togaf_domain", ""),
-            "phase": meta.get("phase", ""),
-            "is_key_control": bool(meta.get("is_key_control", False)),
-            "severity": meta.get("severity", ""),
-            "status": meta.get("status", ""),
-            "version": meta.get("version", ""),
-            "owner_group": meta.get("owner", ""),
-            "statement": statement,
-            "statement_short": short(statement, 220),
-            "statement_items": statement_items,
-            "derived_principle_ids": _to_list(meta.get("derived_principles")),
-            "reference_ids": _to_list(meta.get("reference_ids")),
-            "required_fields": _to_list(meta.get("required_fields")),
-            "evidence_types": _to_list(meta.get("evidence_types")),
-            "verification_summary": meta.get("verification_summary", ""),
-            "source_path": str(path.relative_to(ROOT)).replace("\\", "/"),
-            "has_individual_file": True,
-        })
-
-    return standards
-
-
-_SECTION_NUMBER_PREFIX = r"(?:\d+(?:\.\d+)*\.?[ \t]+)?"
-_BULLET_PREFIX_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+")
-
-
-def _collapse_ws(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _section_body(body: str, heading: str) -> str:
-    """Return the raw markdown body of a `##` section, located by heading name.
-
-    Authored content is inconsistent about section numbering (`## 1. X` versus
-    `## X`) and about pluralization (`Standard Statement` versus `Standard
-    Statements`). Both are tolerated: requiring the exact singular numbered form
-    silently resolved the statement of every standard to an empty string.
-    """
-    pattern = re.compile(
-        rf"^##[ \t]+{_SECTION_NUMBER_PREFIX}{re.escape(heading)}s?[ \t]*\r?$"
-        r"\n(.*?)(?=^##[ \t]|\Z)",
-        re.MULTILINE | re.DOTALL,
-    )
-    match = pattern.search(body)
-    return match.group(1) if match else ""
-
-
-def _extract_section(body: str, heading: str) -> str:
-    """Extract a section as single-line prose, with list markers removed."""
-    section = _section_body(body, heading)
-    if not section:
-        return ""
-    lines = [_BULLET_PREFIX_RE.sub("", raw).strip() for raw in section.splitlines()]
-    return _collapse_ws(" ".join(line for line in lines if line))
-
-
-def _extract_section_items(body: str, heading: str) -> List[str]:
-    """Extract a section's authored list items, preserving them individually.
-
-    Downstream control catalogs (AuditBoard, Collibra) map one requirement to
-    one row, so the individual statements matter more than the joined prose.
-    """
-    items = [
-        _collapse_ws(_BULLET_PREFIX_RE.sub("", raw))
-        for raw in _section_body(body, heading).splitlines()
-        if _BULLET_PREFIX_RE.match(raw)
-    ]
-    return [item for item in items if item]
 
 
 def regenerate_csv_index(standards: List[Dict[str, Any]], csv_path: Path) -> None:
@@ -392,30 +163,7 @@ def regenerate_csv_index(standards: List[Dict[str, Any]], csv_path: Path) -> Non
 
 
 def _standards_from_csv(csv_path: Path) -> List[Dict[str, Any]]:
-    """Parse standards from the enterprise CSV catalog (legacy path)."""
-    standards_raw = read_csv_rows(csv_path)
-    standards: List[Dict[str, Any]] = []
-    for r in standards_raw:
-        standards.append({
-            "id": r.get("standard_id", ""),
-            "title": r.get("title", ""),
-            "domain": r.get("domain", ""),
-            "togaf_domain": r.get("togaf_domain", ""),
-            "phase": r.get("phase", ""),
-            "is_key_control": (r.get("is_key_control", "") or "").lower() == "true",
-            "severity": r.get("default_severity", ""),
-            "status": r.get("status", ""),
-            "version": r.get("version", ""),
-            "owner_group": r.get("owner_group", ""),
-            "statement": r.get("statement", ""),
-            "statement_short": short(r.get("statement", ""), 220),
-            "derived_principle_ids": [x.strip() for x in (r.get("derived_principle_ids", "") or "").split(";") if x.strip()],
-            "reference_ids": [x.strip() for x in (r.get("where_derived_reference_ids", "") or "").split(";") if x.strip()],
-            "required_fields": [x.strip() for x in (r.get("required_fields", "") or "").split(";") if x.strip()],
-            "evidence_types": [x.strip() for x in (r.get("evidence_types", "") or "").split(";") if x.strip()],
-            "verification_summary": r.get("verification_summary", ""),
-            "source_path": str(csv_path.relative_to(ROOT)).replace("\\", "/"),
-        })
+    standards = parse_standards_csv(csv_path, root=ROOT)
     print(f"[build] Loaded {len(standards)} standards from CSV: {csv_path.name}")
     return standards
 
@@ -426,13 +174,6 @@ def _resolve_source_with_fallback(primary_rel: str, fallback_rel: str) -> Path:
         return primary
     fallback = ROOT / fallback_rel
     return fallback
-
-
-def short(s: str, n: int = 220) -> str:
-    s = re.sub(r"\s+", " ", (s or "").strip())
-    if len(s) <= n:
-        return s
-    return s[: n - 1].rstrip() + "…"
 
 
 def ensure_dir(path: Path) -> None:
@@ -495,7 +236,7 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     principles_individual_glob = src.get("principles_individual_glob", "")
     if principles_individual_glob and list(ROOT.glob(principles_individual_glob)):
-        principles = parse_individual_principles(principles_individual_glob)
+        principles = parse_individual_principles(principles_individual_glob, root=ROOT)
         print(f"[build] Loaded {len(principles)} principles from individual files")
     else:
         principles_path = _resolve_source_with_fallback(
@@ -505,13 +246,13 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
         principles = parse_principles_md(principles_path)
         print(f"[build] Loaded {len(principles)} principles from consolidated markdown")
 
-    patterns = parse_patterns(patterns_glob)
+    patterns = parse_patterns(patterns_glob, root=ROOT)
 
     individual_glob = src.get("standards_individual_glob", "")
     if individual_glob:
         found = list(ROOT.glob(individual_glob))
         if found:
-            standards = parse_individual_standards(individual_glob)
+            standards = parse_individual_standards(individual_glob, root=ROOT)
             print(f"[build] Loaded {len(standards)} standards from individual files")
         else:
             standards = _standards_from_csv(standards_csv_path)
@@ -1190,7 +931,6 @@ def fallback_pdf_convert(source_md: Path, out_pdf: Path) -> str:
 def _extract_metadata_for_pandoc(source_md: Path) -> Dict[str, str]:
     """Pull YAML frontmatter metadata into a dict for pandoc --metadata flags."""
     try:
-        from template_engine import _parse_frontmatter
         text = source_md.read_text(encoding="utf-8")
         meta, _ = _parse_frontmatter(text)
         return {k: str(v) for k, v in meta.items() if v}

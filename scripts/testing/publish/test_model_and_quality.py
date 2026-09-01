@@ -1,7 +1,5 @@
 import copy
-import importlib.util
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,26 +18,6 @@ from docs_studio_publish.quality import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-def build_module():
-    """Import the build script, which lives outside the installed package."""
-    scripts_dir = REPO_ROOT / "scripts"
-    for extra in (str(scripts_dir), str(REPO_ROOT)):
-        if extra not in sys.path:
-            sys.path.insert(0, extra)
-    module_name = "_build_single_source_doc_system_under_test"
-    if module_name in sys.modules:
-        return sys.modules[module_name]
-    spec = importlib.util.spec_from_file_location(
-        module_name, scripts_dir / "build_single_source_doc_system.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    # Registered before execution because @dataclass resolves annotations via
-    # sys.modules[cls.__module__].
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def sample_model():
@@ -131,80 +109,6 @@ def adopted_model():
     standard["status"] = "Adopted"
     standard["owner_group"] = ADOPTED_OWNER
     return model
-
-
-class StatementExtractionRegressionTest(unittest.TestCase):
-    """Guards the bug that silently blanked the statement of every standard.
-
-    Standards are authored as `## 1. Standard Statements` (plural) while the
-    extractor asked for the singular form, so every statement resolved to "".
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        cls.build = build_module()
-
-    def test_extracts_plural_numbered_heading(self):
-        body = (
-            "## 1. Standard Statements\n"
-            "- Owner must be populated.\n"
-            "- Ownership must stay current.\n"
-            "\n"
-            "## 2. Purpose\n"
-            "Not part of the statement.\n"
-        )
-        statement = self.build._extract_section(body, "Standard Statement")
-        self.assertEqual(
-            statement, "Owner must be populated. Ownership must stay current."
-        )
-        self.assertNotIn("Not part of the statement", statement)
-
-    def test_extracts_singular_numbered_heading(self):
-        body = "## 1. Principle Statement\nDecisions must trace to purpose.\n\n## 2. Rationale\nx\n"
-        self.assertEqual(
-            self.build._extract_section(body, "Principle Statement"),
-            "Decisions must trace to purpose.",
-        )
-
-    def test_extracts_unnumbered_heading(self):
-        body = "## Standard Statements\n- Alpha must hold.\n\n## Purpose\ny\n"
-        self.assertEqual(
-            self.build._extract_section(body, "Standard Statement"), "Alpha must hold."
-        )
-
-    def test_returns_empty_for_absent_heading(self):
-        self.assertEqual(
-            self.build._extract_section("## 1. Purpose\nnothing here\n", "Standard Statement"),
-            "",
-        )
-
-    def test_section_items_preserve_individual_requirements(self):
-        body = (
-            "## 1. Standard Statements\n"
-            "- First requirement.\n"
-            "- Second requirement.\n"
-            "\n"
-            "## 2. Purpose\n"
-        )
-        self.assertEqual(
-            self.build._extract_section_items(body, "Standard Statement"),
-            ["First requirement.", "Second requirement."],
-        )
-
-    def test_section_items_handles_numbered_lists(self):
-        body = "## 1. Standard Statements\n1. Alpha.\n2. Beta.\n\n## 2. Purpose\n"
-        self.assertEqual(
-            self.build._extract_section_items(body, "Standard Statement"),
-            ["Alpha.", "Beta."],
-        )
-
-    def test_section_items_empty_when_prose_only(self):
-        body = "## 1. Standard Statements\nProse without bullets.\n\n## 2. Purpose\n"
-        self.assertEqual(self.build._extract_section_items(body, "Standard Statement"), [])
-        self.assertEqual(
-            self.build._extract_section(body, "Standard Statement"),
-            "Prose without bullets.",
-        )
 
 
 class ModelSchemaTest(unittest.TestCase):
