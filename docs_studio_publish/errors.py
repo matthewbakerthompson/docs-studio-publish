@@ -96,3 +96,44 @@ class SharePointTargetError(PublishError):
 
 class SharePointUploadError(PublishError):
     code = "sharepoint_upload_error"
+
+
+class SharePointPermissionError(PublishError):
+    """The token authenticated but the tenant refused the operation.
+
+    Separated from the auth error so the CLI can name the missing application
+    permission instead of implying the credential itself is wrong.
+    """
+
+    code = "sharepoint_permission_error"
+
+
+class SharePointPageError(PublishError):
+    """A site page could not be created, updated, or published."""
+
+    code = "sharepoint_page_error"
+
+
+class SharePointCertificateError(PublishError):
+    """The certificate credential is missing, unreadable, or expired.
+
+    Distinct from the auth error because the remedy is different: the operator
+    has to fix a file, an environment variable, or a rotation, not a scope.
+
+    Details for this error carry file paths and environment variable *names*
+    only. Never put key material, a passphrase, or a decoded PEM in them: this
+    dict is serialized into CLI output and publish evidence.
+    """
+
+    code = "sharepoint_certificate_error"
+
+
+class SharePointRestError(PublishError):
+    """A SharePoint REST operation failed.
+
+    Navigation and the site home page have no Microsoft Graph equivalent, so
+    they go through `_api/...`, which has its own auth rules and its own failure
+    modes.
+    """
+
+    code = "sharepoint_rest_error"

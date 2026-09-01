@@ -85,7 +85,91 @@
       "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
       "max_retries": 3,
       "retry_delay_seconds": 2,
-      "notes": "Set mode to 'graph_api' and fill in tenant_id, client_id, site_url to enable direct SharePoint publishing. Store client secret in the environment variable specified by credential_env_var."
+      "notes": "Uploads the built document bundle to a document library via Microsoft Graph. Fill in tenant_id, client_id and site_url, and store the client secret in the environment variable named by credential_env_var. The former 'mode' key has been removed: it was read by nothing, and the note beside it told operators that setting it to 'graph_api' enabled direct publishing, which it never did. An unrecognized key here is now reported in publish evidence rather than ignored.",
+      "environment_notes": "environment states whether this is the governed production destination; it is not inferred from whether site_url is filled in. Any of --site-url, --tenant-id or --client-id on the command line forces the run to be recorded as non_production and prints a banner, so a production publish cannot silently use an override. Set allow_target_override to false to pin the section so no command-line redirect is accepted at all. override_allowed_site_prefixes, when non-empty, is the reviewed list of sites a redirect may point at; an empty list means unrestricted. See docs/publish_targets.md."
+    },
+    "sharepoint_site": {
+      "environment": "production",
+      "allow_target_override": true,
+      "override_allowed_site_prefixes": [],
+      "tenant_id": "",
+      "client_id": "",
+      "site_url": "",
+      "credential_type": "client_secret",
+      "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
+      "certificate": {
+        "private_key_path": "",
+        "private_key_env_var": "",
+        "certificate_path": "",
+        "thumbprint": "",
+        "passphrase_env_var": "SHAREPOINT_CERT_PASSPHRASE",
+        "assertion_algorithm": "RS256",
+        "assertion_thumbprint_headers": "both",
+        "expiry_warning_days": 30
+      },
+      "site_title": "Architecture Governance",
+      "classification_label": "Internal Use",
+      "page_name_prefix": "gov-",
+      "page_url_base": "",
+      "page_layout": "article",
+      "publish_pages": true,
+      "show_comments": false,
+      "show_recommended_pages": false,
+      "navigation_mode": "in_page",
+      "navigation_location": "quicklaunch",
+      "navigation_api": "nodes",
+      "set_home_page": false,
+      "withheld_statuses": ["Deferred", "Retired"],
+      "user_agent": "NONISV|Enterprise Architecture|ArchPortDocsStudio/1.0",
+      "max_retries": 3,
+      "retry_delay_seconds": 2,
+      "notes": "Publishes the browsable governance site as real SharePoint pages via Microsoft Graph v1.0. Needs an Entra ID app with the Graph application permission Sites.Selected plus a site-scoped 'write' grant, or the tenant-wide Sites.ReadWrite.All as a fallback. page_name_prefix namespaces generated pages so they cannot collide with hand-authored ones, and it is part of page identity: changing it orphans every existing page. page_url_base overrides the link target folder, which is otherwise derived from site_url as <site path>/SitePages. Set publish_pages to false to leave pages as drafts for review. See docs/sharepoint_site_publishing_research.md.",
+      "credential_notes": "credential_type 'client_secret' is enough for every page operation. 'certificate' is required only for navigation_mode 'site_chrome' and set_home_page, because those go through the SharePoint REST API, which refuses app-only tokens issued from a secret. For a certificate, set certificate.private_key_path to a PEM holding the private key (and ideally the certificate, so the thumbprint is computed rather than configured), or set certificate.private_key_env_var to the name of an environment variable holding that PEM for CI. Never put key material in this file. assertion_algorithm may be RS256 or PS256; assertion_thumbprint_headers may be both, sha1 or sha256 and should stay 'both' unless a tenant verification run recommended otherwise.",
+      "expiry_notes": "certificate.expiry_warning_days sets how far ahead of notAfter every dry-run and publish starts warning, and how far ahead 'check-credential' exits 5. Thirty days by default because that is longer than the lead time on the human step in rotation - getting an admin to upload the replacement. A warning attached to a publish only fires when someone publishes, so run 'python -m docs_studio_publish.cli check-credential' on a schedule as well. Rotation runbook: docs/sharepoint_tenant_verification.md section 13.",
+      "environment_notes": "environment states whether this is the governed production destination. Any of --site-url, --tenant-id or --client-id on the command line forces the run to be recorded as non_production, prints a banner on stderr, and writes the redirect into publish evidence, so a production publish cannot silently use an override. A redirect must always include --site-url and that site must differ from this one, so a run can never move the credential while still writing here. Set allow_target_override to false to refuse redirects entirely; populate override_allowed_site_prefixes to restrict which sites a redirect may reach. See docs/publish_targets.md.",
+      "status_notes": "withheld_statuses names the lifecycle statuses that are not published to readers at all. Deferred and Retired are withheld by default because this is the destination people go to for requirements, and content that was deliberately not adopted, or is no longer in force, must not be found there. Draft and Proposed are published with a notice in the first line of the page body, because review has to happen somewhere readers can see it. Set to [] to publish every status. Withholding does not delete a page that is already published; the plan reports what it would leave in place.",
+      "chrome_notes": "navigation_mode 'site_chrome' renders the same in-page anchors as 'in_page' and additionally writes the site chrome, so enabling it does not change any page content or the approval digest. navigation_location may be quicklaunch or topnavigationbar. navigation_api 'nodes' adds and removes individual navigation nodes; 'menu_state' replaces the whole tree through _api/navigation/SaveMenuState. Only nodes pointing at generated pages are ever touched, so hand-made links survive. set_home_page points the site at the generated overview page."
+    },
+    "site": {
+      "site_title": "Architecture Governance",
+      "classification_label": "Internal Use",
+      "notes": "Offline multi-page HTML site for preview, credential-free review, and archival. Not the reader-facing destination: use the sharepoint_site target for that. Navigation works without scripting and search is progressive enhancement, so it also survives a document library that blocks custom JavaScript."
+    },
+    "backstage": {
+      "default_owner": "ea",
+      "docs_base_url": "",
+      "notes": "Set docs_base_url to the published SharePoint document location so generated entities deep-link to approved documents instead of placeholder URLs."
+    },
+    "auditboard": {
+      "control_id_prefix": "EA-",
+      "owner_map": {
+        "EA": "Enterprise Architecture",
+        "InfoSec": "Information Security",
+        "DG": "Data Governance"
+      },
+      "risk_rating_map": {
+        "HIGH": "High",
+        "MEDIUM": "Moderate",
+        "LOW": "Low"
+      },
+      "notes": "owner_map and risk_rating_map translate governance vocabulary into the target AuditBoard taxonomy. control_type and control_frequency are deliberately not derived and should be set during onboarding. controls.csv holds adopted standards only and there is no option to widen it: the former include_inactive key has been removed and is reported as ignored if still present. Non-adopted standards are listed in excluded_standards.csv, and retired ones in withdrawn_controls.csv so an existing control record is closed rather than orphaned."
+    },
+    "evidence_archive": {
+      "enabled": true,
+      "tenant_id": "",
+      "client_id": "",
+      "site_url": "",
+      "document_library": "",
+      "remote_folder": "publication-register",
+      "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
+      "environment": "production",
+      "retention_label": "EA Governance Evidence - 7 Years",
+      "retention_years": 7,
+      "max_retries": 3,
+      "retry_delay_seconds": 2,
+      "notes": "Where the publication register is copied so it outlives Azure DevOps pipeline retention, which is measured in days. This is NOT a publish target: no governance content goes here and nobody reads it for requirements. It holds the record of what was published, and it is read by auditors and by nobody else. Deliberately a separate library from the sharepoint target, so it can carry a retention label the publishing identity cannot shorten and an audience that cannot edit it. Until site_url and document_library are filled in, every publish still writes the register as a pipeline artifact and the pipeline reports the archive as not configured. See docs/publication_register.md.",
+      "retention_notes": "retention_label and retention_years are recorded here so the register says what retention it was written under, and so a mismatch between the intent stated here and the label actually applied in Microsoft Purview is a visible discrepancy rather than an assumption. NEITHER FIELD APPLIES ANYTHING. The label is created and published in Purview and applied to the library by a records administrator; this pipeline cannot create it, and pretending otherwise would be a control that exists only in a config file. The period itself is CardWorks' records-retention decision, not this repository's: seven years is a common default for financial-services control evidence and is a starting point for that conversation, not the answer to it.",
+      "separation_notes": "The archive can use the same Entra app as the publishing target, and does by default via credential_env_var. If CardWorks wants the stronger property that the identity which publishes content cannot alter the record of having published it, register a second app with write access to this library only, give it its own secret in a different variable, and name that variable here. That is an organizational decision with a real operational cost, so it is offered rather than assumed."
     }
   }
 }
