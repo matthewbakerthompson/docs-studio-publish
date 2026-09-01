@@ -1,0 +1,89 @@
+---
+description: How to use the shell in this repo - one script over many commands, file tools over shelling out, PowerShell syntax
+alwaysApply: true
+---
+
+# Shell Usage
+
+This is a Windows machine and the shell is **PowerShell**. Every command must be
+valid PowerShell, not bash (no `&&`-only chains that rely on POSIX builtins, no
+`ls -la`, no `/` flags, quote paths containing spaces with double quotes).
+
+Every shell invocation opens a terminal the user sees, and long-running ones get
+promoted to real terminal panels. The user has complained about this repeatedly.
+Treat the number of invocations as a budget you are spending.
+
+## Write one script, do not chain many commands
+
+Chaining with `;` is not batching. Three chained commands are still three
+processes and three chances to spawn a window. The goal is **one process that
+does the whole job**, not one line containing several.
+
+Before running a sequence, ask whether the tool you are calling can already do
+the whole job in one call. It usually can:
+
+- `mermaid-cli` renders **every** diagram block in a markdown file in a single
+  invocation. Do not loop over diagrams calling it once each.
+- `pytest` discovers the whole suite in one run. Do not invoke it per file.
+- `pandoc` accepts multiple inputs and a template. Do not shell out per document
+  when one call will do.
+
+If a sequence is worth running twice, it is worth being a script. Add it under
+`scripts/` and invoke that instead. A script also makes the work reproducible for
+CI and for the next person, which a chained one-liner never is.
+
+## Use file tools, not the shell, for files
+
+Use `Read`, `Grep`, and `Glob` instead of shelling out. Do not use
+`Get-Content`, `type`, `cat`, `Select-String`, `findstr`, or `Get-ChildItem`
+to read, search, or list files.
+
+| Need | Use | Not |
+|---|---|---|
+| Read a file | `Read` | `Get-Content`, `type`, `cat` |
+| Search contents | `Grep` | `Select-String`, `findstr` |
+| Find files by name | `Glob` | `Get-ChildItem -Recurse` |
+
+## Verify with one command
+
+Do not probe after every edit, and do not assemble your own verification out of
+several commands. Make the full set of changes, then run:
+
+```powershell
+python .\scripts\verify.py
+```
+
+That is the whole cycle in one process: the mermaid parse check, the internal
+link check, the pytest suite, the diagram render, the `--with-pandoc` build, and
+PDF content extraction. It prints one report naming every phase, what it found,
+and what it skipped, so a single run tells you everything and no follow-up probe
+is needed. Exit codes: `0` verified, `1` a phase failed, `2` the quality gate,
+`3` a downgraded export under `--strict-exports`, `4` a phase could not run,
+`5` the PDF was not rendered by the pinned engine.
+
+Phases can be excluded (`--skip-build`, `--skip-tests`, `--skip-diagrams`,
+`--only tests`), and the report says plainly which phases were excluded. Do not
+use these to turn one invocation into three. Diagram rendering already skips
+itself when no mermaid source has changed, so the full cycle is the cheap option.
+
+## Render every diagram in one invocation
+
+```powershell
+python .\scripts\tools\render_mermaid.py
+```
+
+One process, one browser, every mermaid block in every documented source. Do not
+call `mmdc` per diagram: each launch of it costs a Chromium and flashes a real
+terminal window on screen.
+
+## Never spawn a console window
+
+External binaries must be launched through `run_hidden` in
+`docs_studio_publish/process.py`, never `subprocess.run` directly. It applies
+`CREATE_NO_WINDOW` on Windows and is a no-op elsewhere.
+
+This does not reach grandchildren. If a tool you invoke spawns its own child, you
+have not suppressed that child's window. Prefer invoking the real executable over
+an npm `.cmd` shim: running a `.cmd` starts `cmd.exe` and shows a window even
+when the parent is hidden. Resolve the underlying `node` entry point and call
+that instead.

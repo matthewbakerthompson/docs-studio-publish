@@ -1,0 +1,130 @@
+# Line endings are part of this repository's integrity claim, not a style
+# preference.
+#
+# `content_sha256` and `render_sha256` hash text derived from authored markdown,
+# and an approval is only comparable to a later build because those digests are
+# byte-stable across machines. Without a normalization rule, a Windows checkout
+# with core.autocrlf=true and a Linux agent see different bytes for the same
+# commit, both digests move, and the gate reports a content change that never
+# happened -- or, worse, an approval taken on one platform stops matching the
+# publish on another. That is latent today only because CI is windows-latest
+# only; it becomes a live defect the day a Linux agent is added.
+#
+# So the repository is LF in git and LF in the working tree. Rules are ordered
+# general to specific: the last matching pattern wins.
+
+# The default. `eol=lf` is stronger than `text=auto` alone: `text=auto` would
+# still check out CRLF on Windows, which is exactly the divergence being closed.
+* text=auto eol=lf
+
+# ---------------------------------------------------------------------------
+# Authored text that a published digest depends on
+# ---------------------------------------------------------------------------
+
+# Governance content and every document source the build reads.
+*.md            text eol=lf diff=markdown
+*.mdc           text eol=lf diff=markdown
+*.mmd           text eol=lf
+
+# The canonical model, its JSON Schemas, the doc-system config, and the pinned
+# export toolchain declaration. All read by the build and all fingerprinted.
+*.json          text eol=lf
+*.jsonc         text eol=lf
+
+# Presentation inputs. `presentation_sha256` hashes these directly, so a CRLF
+# rewrite of export.css would demand governance approval for a change nobody
+# made.
+*.css           text eol=lf diff=css
+*.html          text eol=lf diff=html
+*.htm           text eol=lf diff=html
+*.svg           text eol=lf
+
+# Standards catalog exports. RFC 4180 nominates CRLF, but these are produced and
+# consumed by Python's csv module, which handles LF, and they are hashed. Stable
+# bytes win over the RFC's preference.
+*.csv           text eol=lf
+*.tsv           text eol=lf
+
+*.py            text eol=lf diff=python
+*.pyi           text eol=lf diff=python
+*.toml          text eol=lf
+*.cfg           text eol=lf
+*.ini           text eol=lf
+*.txt           text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.xml           text eol=lf
+*.sql           text eol=lf
+.gitattributes  text eol=lf
+.gitignore      text eol=lf
+LICENSE         text eol=lf
+
+# Shell scripts are interpreted by a program that requires LF.
+*.sh            text eol=lf
+
+# ---------------------------------------------------------------------------
+# Text that must be CRLF in the working tree
+# ---------------------------------------------------------------------------
+
+# `cmd.exe` mis-parses labels and `goto` targets in an LF-only batch file, so
+# these two genuinely require CRLF rather than merely preferring it.
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+
+# PowerShell tolerates LF, so this is convention rather than necessity: every
+# script here is written for and run on Windows (locally and on the
+# windows-latest agent), and CRLF is what an editor there expects to find.
+# Safe to do because no PowerShell file is an input to any published digest --
+# `presentation_sha256` covers the export templates, `content_sha256` the model,
+# and `render_sha256` the package text. If a `.ps1` ever becomes a hashed input,
+# move it to `eol=lf` first.
+*.ps1           text eol=crlf
+*.psm1          text eol=crlf
+*.psd1          text eol=crlf
+
+# ---------------------------------------------------------------------------
+# Binary. Never converted, never diffed as text
+# ---------------------------------------------------------------------------
+#
+# `binary` is shorthand for `-text -diff`, which is what these need: no
+# end-of-line substitution and no attempt to render a textual diff. Getting a
+# declaration wrong here does not produce a noisy diff, it produces a corrupt
+# file, because eol conversion rewrites 0x0A bytes wherever they happen to fall
+# inside a compressed stream.
+
+# OOXML containers are zip archives.
+*.docx          binary
+*.doc           binary
+*.xlsx          binary
+*.xls           binary
+*.pptx          binary
+*.ppt           binary
+
+*.pdf           binary
+
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.gif           binary
+*.ico           binary
+*.webp          binary
+
+*.woff          binary
+*.woff2         binary
+*.ttf           binary
+*.otf           binary
+*.eot           binary
+
+*.zip           binary
+*.gz            binary
+*.tgz           binary
+*.7z            binary
+*.pyc           binary
+
+# Stated explicitly as well as by extension, because this one file is the DOCX
+# branding reference pandoc reads for styles, numbering, and theme. It is a zip
+# archive whose central directory records byte offsets; a single injected 0x0D
+# invalidates every offset after it and Word refuses the document. Every branded
+# DOCX in the published package depends on it, so it is named here rather than
+# left to inherit a rule that a future edit to the pattern list could change.
+docs/single_source/export_templates/reference.docx binary
