@@ -7,23 +7,45 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from .approval import (
+    AUTHORITY_CONFIGURED_LIST,
+    GroupAuthorization,
     approval_evidence_path,
     approval_history_path,
     build_approval_request,
     check_approval_gate,
     detect_governance_changes,
+    detect_publication_changes,
     load_approval_evidence,
     next_revision_context,
     record_approval_decision,
     write_approval_evidence,
 )
+from .errors import ApprovalAuthorizationError, PublishError
+from .fingerprint import (
+    PublicationFingerprint,
+    compute_publication_fingerprint,
+    load_publication_fingerprint,
+    write_publication_fingerprint,
+)
 from .manifest import load_package_manifest
+from .model import load_model
 
 
 def _read_paths_file(path: Path) -> List[str]:
     if not path.exists():
         raise FileNotFoundError(f"Changed paths file not found: {path}")
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _optional_fingerprint(path: Path | None) -> PublicationFingerprint | None:
+    """Load a fingerprint, treating an absent file as an unavailable baseline.
+
+    The caller decides what that means. Detection fails safe by requiring
+    approval, so a missing baseline never silently permits a publish.
+    """
+    if path is None or not path.exists():
+        return None
+    return load_publication_fingerprint(path)
 
 
 def _emit(payload: Dict[str, Any], *, as_json: bool) -> int:
@@ -35,10 +57,33 @@ def _emit(payload: Dict[str, Any], *, as_json: bool) -> int:
     return 0
 
 
+def _cmd_fingerprint(args: argparse.Namespace) -> int:
+    fingerprint = compute_publication_fingerprint(
+        model=load_model(args.model),
+        repo_root=args.repo_root.resolve(),
+        package_dir=args.package_dir.resolve() if args.package_dir else None,
+    )
+    if args.output:
+        write_publication_fingerprint(fingerprint, args.output)
+    return _emit(fingerprint.to_dict(), as_json=args.json)
+
+
 def _cmd_detect(args: argparse.Namespace) -> int:
     changed_paths = _read_paths_file(args.paths_file)
-    detection = detect_governance_changes(changed_paths)
-    payload = detection.to_dict()
+
+    # Path-only detection remains the fallback so the command still works before
+    # a fingerprint exists, but it cannot see a change that rewrites content
+    # without touching a governed path.
+    if args.head_fingerprint is None:
+        detection = detect_governance_changes(changed_paths)
+        payload = detection.to_dict()
+    else:
+        payload = detect_publication_changes(
+            head=load_publication_fingerprint(args.head_fingerprint),
+            baseline=_optional_fingerprint(args.baseline_fingerprint),
+            changed_paths=changed_paths,
+        ).to_dict()
+
     if args.output:
         write_approval_evidence(payload, args.output)
     return _emit(payload, as_json=args.json)
@@ -61,13 +106,46 @@ def _revision_inputs(args: argparse.Namespace, pull_request_id: int) -> Dict[str
     return context
 
 
+def _break_glass_input(path: Path | None) -> Dict[str, Any] | None:
+    """Read an authored break-glass block from a file.
+
+    A file rather than command-line flags on purpose. A waiver has to carry a
+    written justification, a ticket, an independent authorizer, and an expiry;
+    that is a reviewable document, not something to assemble inline in a pipeline
+    step where it would end up in shell history and in a build log.
+    """
+    if path is None:
+        return None
+    if not path.exists():
+        raise FileNotFoundError(f"Break-glass declaration not found: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("A break-glass declaration must be a JSON object.")
+    return payload
+
+
 def _cmd_build_request(args: argparse.Namespace) -> int:
     changed_paths = _read_paths_file(args.paths_file)
-    detection = detect_governance_changes(changed_paths)
+
+    head_fingerprint = _optional_fingerprint(args.head_fingerprint)
+    if head_fingerprint is None:
+        detection = detect_governance_changes(changed_paths)
+        reasons: List[str] = []
+        fingerprint_payload: Dict[str, Any] = {}
+    else:
+        publication = detect_publication_changes(
+            head=head_fingerprint,
+            baseline=_optional_fingerprint(args.baseline_fingerprint),
+            changed_paths=changed_paths,
+        )
+        detection = publication
+        reasons = list(publication.reasons)
+        fingerprint_payload = publication.head_fingerprint
+
     if not detection.approval_required:
         payload = {
             "approval_required": False,
-            "reason": "no_governance_changes",
+            "reason": "no_publication_changes",
             "governed_paths": [],
         }
         return _emit(payload, as_json=args.json)
@@ -85,6 +163,8 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
         commit_sha=args.commit_sha,
         bundle_hash_sha256=manifest["bundle_hash_sha256"],
         governed_paths=detection.governed_paths,
+        approval_reasons=reasons,
+        publication_fingerprint=fingerprint_payload,
         dry_run_evidence_path=str(args.dry_run_evidence) if args.dry_run_evidence else "",
         package_dir=str(package_dir),
         requested_by=args.requested_by or "",
@@ -93,6 +173,7 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
         revision=revision_inputs["revision"],
         supersedes_approval_id=revision_inputs["supersedes_approval_id"],
         prior_rejection_comments=revision_inputs["prior_rejection_comments"],
+        break_glass=_break_glass_input(args.break_glass_file),
     )
 
     evidence_output_path = None
@@ -115,11 +196,36 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
     return _emit(payload, as_json=args.json)
 
 
+def _group_authorization(args: argparse.Namespace) -> GroupAuthorization | None:
+    """Build the authorization the verifier is asserting, or none at all.
+
+    Members without a group is a misconfiguration, not a lenient default: the
+    operator clearly intended to authorize against something, and guessing which
+    group would put an unverified claim into the evidence.
+    """
+    members = list(args.approver_group_member or ())
+    group = (args.approver_group or "").strip()
+    if not group:
+        if members:
+            raise ApprovalAuthorizationError(
+                "--approver-group-member was supplied without --approver-group, so there is "
+                "no group for the membership to authorize against.",
+                details={"member_count": len(members)},
+            )
+        return None
+    return GroupAuthorization.from_members(
+        group=group, members=members, resolved_by=args.approver_group_resolved_by
+    )
+
+
 def _cmd_check_gate(args: argparse.Namespace) -> int:
     result = check_approval_gate(
         args.evidence.resolve(),
         commit_sha=args.commit_sha,
         bundle_hash_sha256=args.bundle_hash_sha256,
+        publication_fingerprint_sha256=args.publication_fingerprint_sha256,
+        authorization=_group_authorization(args),
+        allow_break_glass=args.allow_break_glass,
     )
     payload = result.to_dict()
     if args.json:
@@ -127,6 +233,8 @@ def _cmd_check_gate(args: argparse.Namespace) -> int:
     else:
         print(f"ok={payload['ok']}")
         print(f"reason={payload['reason']}")
+        for name, outcome in (payload.get("checks") or {}).items():
+            print(f"check.{name}={json.dumps(outcome) if not isinstance(outcome, str) else outcome}")
     return 0 if result.ok else 1
 
 
@@ -155,14 +263,49 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Docs Studio governance approval helpers")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    detect = subparsers.add_parser("detect", help="Detect governed content changes")
+    fingerprint = subparsers.add_parser(
+        "fingerprint",
+        help="Compute the reproducible publication fingerprint for a built model",
+    )
+    fingerprint.add_argument("--model", type=Path, required=True)
+    fingerprint.add_argument(
+        "--repo-root",
+        type=Path,
+        default=Path.cwd(),
+        help="Repository root used to locate authored render inputs.",
+    )
+    fingerprint.add_argument(
+        "--package-dir",
+        type=Path,
+        help="Built package. Adds rendered-output coverage to the fingerprint.",
+    )
+    fingerprint.add_argument("--output", type=Path)
+    fingerprint.add_argument("--json", action="store_true", help="Emit structured JSON")
+    fingerprint.set_defaults(func=_cmd_fingerprint)
+
+    detect = subparsers.add_parser(
+        "detect",
+        help="Detect whether a build changes published output or governed paths",
+    )
     detect.add_argument("--paths-file", type=Path, required=True)
+    detect.add_argument(
+        "--head-fingerprint",
+        type=Path,
+        help="Fingerprint of this build. Enables output-driven detection.",
+    )
+    detect.add_argument(
+        "--baseline-fingerprint",
+        type=Path,
+        help="Fingerprint of the target branch. A missing file requires approval.",
+    )
     detect.add_argument("--output", type=Path)
     detect.add_argument("--json", action="store_true", help="Emit structured JSON")
     detect.set_defaults(func=_cmd_detect)
 
     build_request = subparsers.add_parser("build-request", help="Build a Teams approval request payload")
     build_request.add_argument("--paths-file", type=Path, required=True)
+    build_request.add_argument("--head-fingerprint", type=Path)
+    build_request.add_argument("--baseline-fingerprint", type=Path)
     build_request.add_argument("--package-dir", type=Path, required=True)
     build_request.add_argument("--organization", required=True)
     build_request.add_argument("--project", required=True)
@@ -176,6 +319,14 @@ def build_parser() -> argparse.ArgumentParser:
     build_request.add_argument("--approver-group", default="")
     build_request.add_argument("--callback-token", default="")
     build_request.add_argument("--history-dir", type=Path, help="Directory for per-PR approval evidence and history")
+    build_request.add_argument(
+        "--break-glass-file",
+        type=Path,
+        help=(
+            "JSON declaration of a break-glass waiver of the author-versus-approver "
+            "check: invoked, justification, ticket, authorized_by, expires_at."
+        ),
+    )
     build_request.add_argument("--revision", type=int, default=1)
     build_request.add_argument("--supersedes-approval-id", default="")
     build_request.add_argument("--output", type=Path)
@@ -186,6 +337,43 @@ def build_parser() -> argparse.ArgumentParser:
     check_gate.add_argument("--evidence", type=Path, required=True)
     check_gate.add_argument("--commit-sha", required=True)
     check_gate.add_argument("--bundle-hash-sha256", required=True)
+    check_gate.add_argument(
+        "--publication-fingerprint-sha256",
+        help="Verify the approval was granted for this exact publication fingerprint.",
+    )
+    check_gate.add_argument(
+        "--approver-group",
+        default="",
+        help=(
+            "Group that holds approval authority. Supplying it turns on group "
+            "authorization: the evidence must name this group and the approver must "
+            "resolve to one of the --approver-group-member values."
+        ),
+    )
+    check_gate.add_argument(
+        "--approver-group-member",
+        action="append",
+        default=[],
+        help=(
+            "One resolved member of the authorizing group; repeatable. Supply UPNs or "
+            "object IDs. Omitting them while naming a group fails the gate rather than "
+            "passing, because an unresolved group is an unverified authorization."
+        ),
+    )
+    check_gate.add_argument(
+        "--approver-group-resolved-by",
+        default=AUTHORITY_CONFIGURED_LIST,
+        help="Which layer attested to the membership; recorded in the gate result.",
+    )
+    check_gate.add_argument(
+        "--allow-break-glass",
+        action="store_true",
+        help=(
+            "Permit a break-glass waiver of the author-versus-approver check. The "
+            "evidence must also declare a complete, unexpired, independently "
+            "authorized break_glass block; this flag alone waives nothing."
+        ),
+    )
     check_gate.add_argument("--json", action="store_true", help="Emit structured JSON")
     check_gate.set_defaults(func=_cmd_check_gate)
 
@@ -213,6 +401,15 @@ def main(argv: List[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
+    except PublishError as exc:
+        # Carries a stable code, so a pipeline can distinguish "the gate refused"
+        # (exit 1) from "the gate was handed unusable authorization inputs" (exit 2).
+        payload = {"ok": False, **exc.to_dict()}
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2), file=sys.stderr)
+        else:
+            print(f"{exc.code}: {exc.message}", file=sys.stderr)
+        return 2
     except (FileNotFoundError, ValueError) as exc:
         payload = {"ok": False, "error": exc.__class__.__name__, "message": str(exc)}
         if getattr(args, "json", False):
