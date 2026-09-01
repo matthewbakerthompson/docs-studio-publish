@@ -1,3 +1,10 @@
+> **Inherited and superseded.** This document describes the operating model
+> of the organization CardWorks inherited its starter architecture corpus
+> from. It is not CardWorks guidance and nothing in it is in force. It is
+> retained unedited for provenance. The "Fast path" terminology it uses is
+> retired at CardWorks; see [the folder note](README.md), and
+> `docs/EAFoundations/Standards/` for what CardWorks actually requires.
+
 # Standards Schema (Executable Standards)
 
 This schema defines the minimum structure for standards so they can be **validated, enforced, and audited**. It is designed to support both the **fast path (standards-assured)** and the **permitting path (ARB)** workflows.

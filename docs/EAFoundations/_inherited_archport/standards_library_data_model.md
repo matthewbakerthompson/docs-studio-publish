@@ -1,3 +1,10 @@
+> **Inherited and superseded.** This document describes the operating model
+> of the organization CardWorks inherited its starter architecture corpus
+> from. It is not CardWorks guidance and nothing in it is in force. It is
+> retained unedited for provenance. The "Fast path" terminology it uses is
+> retired at CardWorks; see [the folder note](README.md), and
+> `docs/EAFoundations/Standards/` for what CardWorks actually requires.
+
 # Standards Library Data Model
 
 This data model defines the **standards library** required to store executable standards, evidence requirements, waivers, and results. It is designed to power the **fast path** (standards-assured) and **permitting path** (ARB).
