@@ -26,12 +26,15 @@ import csv
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Sequence
 
 try:
     from docx import Document  # type: ignore
@@ -49,6 +52,35 @@ from template_engine import TemplateEngine, _parse_frontmatter
 
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Importable without installing the package, so a bare checkout can still build.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from docs_studio_publish.diagrams import (  # noqa: E402
+    ROUTE_FORMATS,
+    DiagramRenderReport,
+    DiagramRenderUnavailable,
+    find_diagrams,
+    render_diagrams,
+    rewrite_markdown,
+)
+from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
+from docs_studio_publish.lifecycle import GovernancePolicy, apply_status  # noqa: E402
+from docs_studio_publish.model import MODEL_SCHEMA_VERSION, validate_model_schema  # noqa: E402
+from docs_studio_publish.process import run_hidden  # noqa: E402
+from docs_studio_publish.quality import (  # noqa: E402
+    evaluate_model_quality,
+    render_adoption_report,
+)
+from docs_studio_publish.toolchain import (  # noqa: E402
+    evaluate_export_toolchain,
+    find_executable,
+    load_export_toolchain,
+    render_toolchain_report,
+    resolve_launch_argv,
+)
+
 CONFIG_PATH = ROOT / "docs" / "single_source" / "doc_system_config.v1.json"
 
 EXPORT_TEMPLATES_DIR = ROOT / "docs" / "single_source" / "export_templates"
@@ -231,6 +263,7 @@ def parse_individual_standards(glob_pattern: str) -> List[Dict[str, Any]]:
             return []
 
         statement = _extract_section(body, "Standard Statement")
+        statement_items = _extract_section_items(body, "Standard Statement")
 
         standards.append({
             "id": sid,
@@ -245,6 +278,7 @@ def parse_individual_standards(glob_pattern: str) -> List[Dict[str, Any]]:
             "owner_group": meta.get("owner", ""),
             "statement": statement,
             "statement_short": short(statement, 220),
+            "statement_items": statement_items,
             "derived_principle_ids": _to_list(meta.get("derived_principles")),
             "reference_ids": _to_list(meta.get("reference_ids")),
             "required_fields": _to_list(meta.get("required_fields")),
@@ -257,18 +291,52 @@ def parse_individual_standards(glob_pattern: str) -> List[Dict[str, Any]]:
     return standards
 
 
-def _extract_section(body: str, heading: str) -> str:
-    """Extract text content from a markdown section by heading name."""
+_SECTION_NUMBER_PREFIX = r"(?:\d+(?:\.\d+)*\.?[ \t]+)?"
+_BULLET_PREFIX_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+")
+
+
+def _collapse_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _section_body(body: str, heading: str) -> str:
+    """Return the raw markdown body of a `##` section, located by heading name.
+
+    Authored content is inconsistent about section numbering (`## 1. X` versus
+    `## X`) and about pluralization (`Standard Statement` versus `Standard
+    Statements`). Both are tolerated: requiring the exact singular numbered form
+    silently resolved the statement of every standard to an empty string.
+    """
     pattern = re.compile(
-        rf"^##\s+\d+\.\s+{re.escape(heading)}\s*\n(.*?)(?=^##\s|\Z)",
+        rf"^##[ \t]+{_SECTION_NUMBER_PREFIX}{re.escape(heading)}s?[ \t]*\r?$"
+        r"\n(.*?)(?=^##[ \t]|\Z)",
         re.MULTILINE | re.DOTALL,
     )
-    m = pattern.search(body)
-    if not m:
+    match = pattern.search(body)
+    return match.group(1) if match else ""
+
+
+def _extract_section(body: str, heading: str) -> str:
+    """Extract a section as single-line prose, with list markers removed."""
+    section = _section_body(body, heading)
+    if not section:
         return ""
-    content = m.group(1).strip()
-    content = re.sub(r"\s+", " ", content)
-    return content
+    lines = [_BULLET_PREFIX_RE.sub("", raw).strip() for raw in section.splitlines()]
+    return _collapse_ws(" ".join(line for line in lines if line))
+
+
+def _extract_section_items(body: str, heading: str) -> List[str]:
+    """Extract a section's authored list items, preserving them individually.
+
+    Downstream control catalogs (AuditBoard, Collibra) map one requirement to
+    one row, so the individual statements matter more than the joined prose.
+    """
+    items = [
+        _collapse_ws(_BULLET_PREFIX_RE.sub("", raw))
+        for raw in _section_body(body, heading).splitlines()
+        if _BULLET_PREFIX_RE.match(raw)
+    ]
+    return [item for item in items if item]
 
 
 def regenerate_csv_index(standards: List[Dict[str, Any]], csv_path: Path) -> None:
@@ -1135,6 +1203,28 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Build single source documentation outputs")
     ap.add_argument("--config", type=str, default=str(CONFIG_PATH))
     ap.add_argument("--with-pandoc", action="store_true", help="Attempt DOCX/PDF/HTML exports with pandoc + branded templates")
+    ap.add_argument(
+        "--skip-quality-gate",
+        action="store_true",
+        help="Report content quality findings without failing the build (local authoring only)",
+    )
+    ap.add_argument(
+        "--pdf-engine",
+        type=str,
+        default=None,
+        help=(
+            "CSS PDF engine pandoc should drive. Default: the first of "
+            f"{', '.join(HTML_PDF_ENGINES)} found on PATH"
+        ),
+    )
+    # Off by default so a checkout without the PDF engine still builds readable
+    # local drafts; CI turns it on because a governance publish must not ship
+    # documents that lost their branding.
+    ap.add_argument(
+        "--strict-exports",
+        action="store_true",
+        help="Fail the build when a requested pandoc export falls back to a Python exporter",
+    )
     args = ap.parse_args()
 
     cfg = read_json(Path(args.config))
@@ -1145,6 +1235,31 @@ def main() -> int:
     print("[build] Building single-source model...")
     model = build_model(cfg)
     write_json(ctx.model_path, model)
+
+    print("[build] Validating model schema and content quality...")
+    validate_model_schema(model)
+    policy = GovernancePolicy.from_mapping(cfg.get("governance"))
+    quality = evaluate_model_quality(model, policy)
+    quality_report_path = ctx.out_root / "quality_report.v1.json"
+    write_json(quality_report_path, quality.to_dict())
+    print(
+        f"[build] Quality gate: {len(quality.errors)} error(s), "
+        f"{len(quality.warnings)} warning(s) -> "
+        f"{quality_report_path.relative_to(ROOT)}"
+    )
+    for finding in quality.errors[:20]:
+        print(f"[build]   ERROR {finding.code}: {finding.message}")
+    # Printed before the gate can exit, because the adoption position is the
+    # thing an operator most needs to see and a failed build must not hide it.
+    for line in render_adoption_report(quality.adoption):
+        print(f"[build] {line}")
+    if not quality.ok and not args.skip_quality_gate:
+        print(
+            "[build] Refusing to publish: the canonical model failed the content "
+            "quality gate. Re-run with --skip-quality-gate to inspect outputs locally.",
+            file=sys.stderr,
+        )
+        return 2
 
     src = cfg["source_of_truth"]
     individual_glob = src.get("standards_individual_glob", "")
@@ -1205,6 +1320,17 @@ def main() -> int:
             "site_html": str(ctx.html_path.relative_to(ROOT)).replace("\\", "/"),
             "documents_dir": str(ctx.docs_dir.relative_to(ROOT)).replace("\\", "/"),
             "sharepoint_package_dir": str(ctx.sharepoint_dir.relative_to(ROOT)).replace("\\", "/"),
+        },
+        # The adoption headline, without the per-entity blocker list: that lives
+        # in quality_report.v1.json, and duplicating it here would make two
+        # artifacts that can disagree.
+        "adoption": {
+            "adopted_status": quality.adoption.get("policy", {}).get("adopted_status"),
+            "adopted_standard_count": quality.adoption.get("adopted_standard_count"),
+            "ready_to_adopt_count": quality.adoption.get("ready_to_adopt_count"),
+            "blocked_standard_count": quality.adoption.get("blocked_standard_count"),
+            "blocker_codes": quality.adoption.get("blocker_codes"),
+            "collections": quality.adoption.get("collections"),
         },
         "export_formats": list(export_formats),
         "exports": export_log,

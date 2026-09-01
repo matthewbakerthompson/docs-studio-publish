@@ -357,6 +357,102 @@ class PublishCliTest(unittest.TestCase):
             },
         )
 
+    def write_quality_model(self, directory: Path) -> Path:
+        """A model with one standard that cannot be adopted as authored."""
+        model_path = directory / "model.v1.json"
+        model_path.write_text(
+            json.dumps(
+                {
+                    "version": "v1",
+                    "schema_version": "3.0.0",
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "counts": {"principles": 0, "standards": 1, "patterns": 0},
+                    "principles": [],
+                    "standards": [
+                        {
+                            "id": "APP-01",
+                            "title": "Application ownership must be defined",
+                            "domain": "Application Architecture",
+                            "statement": "Every application must name an owner.",
+                            "verification_summary": "Owner is present in the register.",
+                            "severity": "High",
+                            "status": "Active",
+                            "source_path": "DocsStudio/standards/renamed-file.md",
+                            "owner_group": "EA",
+                        }
+                    ],
+                    "patterns": [],
+                    "traceability": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return model_path
+
+    def test_quality_says_nothing_about_adoption_gaps_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = self.write_quality_model(Path(tmp))
+            exit_code, stdout, stderr = self.run_cli(["quality", "--model", str(model_path)])
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIn("Quality gate passed", stdout)
+        self.assertNotIn("Gaps for a control record", stdout)
+
+    def test_quality_adoption_report_names_each_entity_its_file_and_its_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = self.write_quality_model(Path(tmp))
+            exit_code, stdout, stderr = self.run_cli(
+                ["quality", "--model", str(model_path), "--adoption-report"]
+            )
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIn("Quality gate passed", stdout)
+        self.assertIn("Gaps for a control record", stdout)
+        self.assertIn("APP-01", stdout)
+        # Read from the model rather than reconstructed from the filename.
+        self.assertIn("DocsStudio/standards/renamed-file.md", stdout)
+        self.assertIn("adopted_placeholder_owner", stdout)
+
+    def test_quality_adoption_report_travels_in_the_json_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = self.write_quality_model(Path(tmp))
+            exit_code, stdout, stderr = self.run_cli(
+                ["quality", "--model", str(model_path), "--adoption-report", "--json"]
+            )
+
+        self.assertEqual(exit_code, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertEqual(len(payload["adoption_gaps"]), 1)
+        row = payload["adoption_gaps"][0]
+        self.assertEqual(row["entity_id"], "APP-01")
+        self.assertEqual(row["source_path"], "DocsStudio/standards/renamed-file.md")
+        self.assertIn(
+            "adopted_placeholder_owner", {r["code"] for r in row["reasons"]}
+        )
+
+    def test_build_can_demand_branded_exports(self):
+        """`--strict-exports` is what makes the CLI and the pipeline agree."""
+        cli = import_cli()
+        fake_result = type(
+            "FakeBuildResult",
+            (),
+            {"to_dict": lambda self: {"ok": True, "exit_code": 0, "stdout": "", "stderr": ""}},
+        )()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "publish_config.json"
+            with patch.object(cli.Path, "cwd", return_value=Path(tmp)), patch.object(
+                cli,
+                "build_publish_package",
+                return_value=fake_result,
+            ) as build_publish_package:
+                exit_code, _stdout, stderr = self.run_cli(
+                    ["build", "--config", str(config_path), "--strict-exports", "--json"]
+                )
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIs(build_publish_package.call_args.kwargs["strict_exports"], True)
+
     def test_build_returns_underlying_build_exit_code(self):
         cli = import_cli()
         fake_result = type(
