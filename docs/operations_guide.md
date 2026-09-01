@@ -315,6 +315,23 @@ DocsStudio/EAFoundations/Standards/data/DATA-01_data_ownership_*.v1.md
 
 Use existing frontmatter and file naming patterns. Keep one standard per file where possible.
 
+### 4.2a Browse the corpus before you edit (read-only)
+
+```powershell
+docs-studio-publish author
+```
+
+Starts a local surface on `127.0.0.1` and prints a URL carrying a token for that run. Open it in a browser -- Ctrl+click the printed URL in Windows Terminal -- and stop the surface with Ctrl+C. Nothing is launched for you: opening a browser means starting an external process, and this repository's rule is that those go through `run_hidden` or not at all.
+
+It answers the questions that are hard to answer from a file tree: what exists, what a document renders to once its chunks are expanded, which lifecycle status each entity actually carries, and what specifically is preventing a standard from being adopted. Statuses inherited from the source material -- `Active`, `Approved`, `Draft` -- are not part of this repository's lifecycle vocabulary and are read as `Proposed`; the surface shows both values side by side so that translation is visible rather than surprising.
+
+Nothing in it writes. There is no save, no form, and no write endpoint to reach: editing a document is still editing the file and committing it. Notes:
+
+- The surface refuses to start on `main`, `master` or `release/*`, since content reaches those through a pull request. Use `--allow-branch` to read anyway.
+- It binds loopback only and there is no flag to change that. Requests must carry the run's token and come from a loopback `Host`, so a page in another tab cannot read your repository.
+- Run a build first if you want it to read `artifacts/doc_system/catalog/model.v1.json`. Without one it parses the working tree, which is slower and is reported in the header.
+- `--check` runs the guards, reads the corpus, prints what it would serve, and exits without binding a socket.
+
 ### 4.3 Build locally
 
 ```powershell
@@ -887,6 +904,9 @@ npm ci
 
 # Check the export toolchain the way the pipeline does, with the same code
 python -m docs_studio_publish.toolchain --verify --json
+
+# Browse the corpus, its statuses and its adoption gaps (read-only, loopback)
+python -m docs_studio_publish.cli author
 
 # Build
 python .\scripts\build_single_source_doc_system.py --with-pandoc

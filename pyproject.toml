@@ -129,3 +129,12 @@ docs-studio-publish = "docs_studio_publish.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["docs_studio_publish*"]
+
+# The authoring surface's three static assets. Declared because they are the
+# whole front end and an installed wheel without them would start a server that
+# serves nothing. Nothing here is fetched from a network and nothing is
+# vendored: the markdown is rendered to HTML in Python
+# (docs_studio_publish/authoring/markdown.py), which is why this is three files
+# and not a vendor tree with hashes to re-check.
+[tool.setuptools.package-data]
+docs_studio_publish = ["authoring/static/*.html", "authoring/static/*.css", "authoring/static/*.js"]

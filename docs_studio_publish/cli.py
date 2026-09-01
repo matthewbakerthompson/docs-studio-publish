@@ -148,10 +148,94 @@ def _build_parser() -> argparse.ArgumentParser:
     quality.add_argument("--json", action="store_true")
     quality.set_defaults(handler=_handle_quality)
 
+    _add_author_parser(subparsers)
     _add_check_credential_parser(subparsers)
     _add_verify_tenant_parser(subparsers)
 
     return parser
+
+
+def _add_author_parser(subparsers: Any) -> None:
+    """Register `author`, the local read-only authoring surface.
+
+    A subcommand rather than a script so that `_build_parser` stays the one place
+    this tool's verbs are declared. **There is no `--host`.** ArchPort had one,
+    and one flag was all it took for an unauthenticated, write-capable file API
+    to be reachable from a network. The bind address is `127.0.0.1`, written once
+    in `docs_studio_publish/authoring/server.py`, so moving it is a code change
+    that gets reviewed rather than an argument someone passes.
+    """
+    author = subparsers.add_parser(
+        "author",
+        help=(
+            "Browse the corpus, its lifecycle statuses and its adoption gaps in a "
+            "local read-only surface on loopback."
+        ),
+    )
+    author.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help=(
+            "Port to bind on 127.0.0.1. The default asks the operating system for "
+            "a free one, since each run prints its own URL and its own token."
+        ),
+    )
+    author.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=(
+            "Build config supplying the lifecycle vocabulary, the source globs and "
+            "the template engine roots (default: "
+            "docs/single_source/doc_system_config.v1.json)."
+        ),
+    )
+    author.add_argument(
+        "--model",
+        type=Path,
+        default=None,
+        help=(
+            "Canonical model to project. Defaults to the build's output path, and "
+            "falls back to parsing the working tree when no build has run."
+        ),
+    )
+    author.add_argument(
+        "--allow-branch",
+        action="store_true",
+        help=(
+            "Start even on a protected branch (main, master, release/*). Governance "
+            "content reaches those through a pull request with a fingerprint-bound "
+            "approval."
+        ),
+    )
+    author.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "Run the startup guards and read the corpus, then exit without binding "
+            "a socket. Says what the surface would serve."
+        ),
+    )
+    author.add_argument("--json", action="store_true")
+    author.set_defaults(handler=_handle_author)
+
+
+def _handle_author(args: argparse.Namespace) -> Dict[str, Any]:
+    # Imported here rather than at module scope so that a publish run, which is
+    # the thing that holds a credential, never imports an HTTP server.
+    from .authoring import AuthoringOptions, serve
+
+    return serve(
+        AuthoringOptions(
+            repo_root=Path.cwd(),
+            port=args.port,
+            config_path=args.config,
+            model_path=args.model,
+            allow_branch=args.allow_branch,
+            check_only=args.check,
+        )
+    )
 
 
 def _add_check_credential_parser(subparsers: Any) -> None:
@@ -741,6 +825,17 @@ def _print_result(result: Dict[str, Any], *, json_output: bool) -> None:
         for key in ("message", "reason"):
             if expiry.get(key):
                 print(f"  {expiry[key]}")
+        return
+
+    if "corpus_source" in result:
+        if result.get("checked"):
+            print(
+                f"Authoring surface would start: {result['entry_count']} readable file(s) "
+                f"across {result['root_count']} root(s), corpus from "
+                f"{result['corpus_source_detail']}."
+            )
+        else:
+            print("Authoring surface stopped. Nothing was written.")
         return
 
     if "error_count" in result:
