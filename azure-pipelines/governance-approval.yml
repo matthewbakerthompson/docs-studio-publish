@@ -10,34 +10,434 @@ pr:
 
 variables:
   pythonVersion: "3.11"
-  packageDir: "$(Build.SourcesDirectory)/artifacts/doc_system/sharepoint_package"
+  artifactRoot: "$(Build.SourcesDirectory)/artifacts/doc_system"
+  packageDir: "$(artifactRoot)/sharepoint_package"
+  modelPath: "$(artifactRoot)/catalog/model.v1.json"
+  qualityReport: "$(artifactRoot)/quality_report.v1.json"
+  siteDir: "$(artifactRoot)/site_published"
+  backstageDir: "$(artifactRoot)/backstage_generated"
+  auditboardDir: "$(artifactRoot)/auditboard_export"
   changedPathsFile: "$(Pipeline.Workspace)/changed_paths.txt"
   detectionFile: "$(Pipeline.Workspace)/governance_detection.json"
+  headFingerprintFile: "$(Pipeline.Workspace)/publication_fingerprint.head.json"
+  baseFingerprintFile: "$(Pipeline.Workspace)/publication_fingerprint.base.json"
+  baselineWorktree: "$(Agent.TempDirectory)/baseline"
   approvalRequestFile: "$(Pipeline.Workspace)/approval_request.json"
   approvalHistoryDir: "$(Pipeline.Workspace)/approval_evidence"
   dryRunEvidenceFile: "$(packageDir)/publish_evidence/dry_run.json"
   docSystemConfig: "$(Build.SourcesDirectory)/docs/single_source/doc_system_config.v1.json"
 
+  # The governance decision is an Azure DevOps Environment approval check, and
+  # these three names have to agree with what is configured in the project:
+  #
+  #   * governanceApprovalStage names the stage the check protects. The approval
+  #     id is found by walking the build timeline to the Checkpoint.Approval
+  #     record under this stage, so a rename here without a rename of the stage
+  #     leaves the recording step unable to find the decision. Guarded by
+  #     scripts/testing/approval/test_environment_approval.py.
+  #   * governanceApprovalEnvironment is where the Approvals check lives, and is
+  #     therefore where the approver group is configured. This pipeline cannot
+  #     enumerate that group; Azure DevOps enforces it.
+  #   * productionEnvironment scopes the tenant secret and carries branch
+  #     control. It deliberately has NO approvals check on it -- the human
+  #     decision was made on the pull request, and asking again on main would be
+  #     a second governance cycle for a change that already cleared one.
+  governanceApprovalStage: GovernanceApproval
+  governanceApprovalEnvironment: docs-studio-governance-approval
+  productionEnvironment: docs-studio-production
+
+  governanceEvidenceDir: "$(Pipeline.Workspace)/governance_approval"
+  governanceEvidenceFile: "$(Pipeline.Workspace)/governance_approval/governance_approval.v1.json"
+  approvedEvidenceDir: "$(Pipeline.Workspace)/approved_governance"
+  runUrl: "$(System.TeamFoundationCollectionUri)$(System.TeamProject)/_build/results?buildId=$(Build.BuildId)"
+
+  # Evidence that has to outlive the run that produced it.
+  #
+  # Two horizons, answered separately because they fail differently. The lease
+  # below is operational: it stops a slow pull request's approval artifact
+  # expiring before the merge that consumes it, and it lives inside Azure DevOps.
+  # The register and its archive are the records answer, and deliberately do not:
+  # they are readable with a spreadsheet, and the archived copy sits under an
+  # M365 retention label that nobody in this pipeline can shorten. See
+  # docs/publication_register.md.
+  publishEvidenceDir: "$(Pipeline.Workspace)/publish_evidence"
+  publishEvidenceFile: "$(Pipeline.Workspace)/publish_evidence/publish.json"
+  # The model as it was published, taken from inside the approved bundle rather
+  # than rebuilt in the Publish stage. The register has to describe the content
+  # that went out, and a rebuild here would describe a build nobody approved.
+  publishedModelPath: "$(Pipeline.Workspace)/sharepoint-package/model.v1.json"
+  registerDir: "$(Pipeline.Workspace)/publication_register"
+  priorRegisterDir: "$(Pipeline.Workspace)/publication_register_prior"
+
+  # Six months. Long enough that a pull request open across a quarter close, or a
+  # re-run of an older main build, still finds its evidence; short enough that
+  # nobody mistakes it for the records-retention period, which is CardWorks' to
+  # set and is measured in years.
+  evidenceLeaseDays: 180
+
+  # CardWorks' policy switch, defaulted to the state that is honest before the
+  # archive exists. While false, a publish whose register cannot be copied to
+  # durable storage fails the run and says so, but does not withhold the publish.
+  # Set it to true once the library in docs/publication_register.md is live and
+  # the tenant has decided that unevidenced publishing is worse than late
+  # publishing. The preflight step in Publish is what makes that switch bite
+  # before anything is uploaded rather than after.
+  requireEvidenceArchive: "false"
+
+  # The engine versions are pinned rather than floating, because they select the
+  # browser that paginates every published PDF and the pandoc that writes every
+  # published DOCX. pagedjs-cli 0.4.3 depends on puppeteer 20.9.0, which
+  # downloads Chrome for Testing 115.0.5790.98 -- the pairing the branded output
+  # is validated against. `npm install -g pagedjs-cli` would silently move to
+  # 0.5.0 (puppeteer 22) the day it leaves pre-release, changing the renderer
+  # underneath a governance pipeline with no review.
+  #
+  # The pins themselves are NOT here. They are authored in the declaration named
+  # by exportToolchainFile, which docs_studio_publish.fingerprint covers with
+  # presentation_sha256: bumping a renderer therefore requires governance
+  # approval, while editing anything else in this pipeline does not. This file
+  # reads the pins at runtime (see "Read pinned export toolchain"), so the two
+  # cannot drift apart.
+  exportToolchainFile: "$(Build.SourcesDirectory)/docs/single_source/export_templates/export_toolchain.v1.json"
+  # Puppeteer defaults to ~/.cache/puppeteer. Relocating it under the pipeline
+  # workspace gives Cache@2 a stable absolute path to key on. Pipeline
+  # variables are exported as environment variables, so the same directory is
+  # used by the npm install that downloads the browser and by pagedjs-cli when
+  # it later looks the browser up.
+  PUPPETEER_CACHE_DIR: "$(Pipeline.Workspace)/.cache/puppeteer"
+
 stages:
   - stage: Validate
     displayName: Validate Docs Studio Package
+    #
+    # Nothing in this stage may finish as SucceededWithIssues.
+    #
+    # This is a hard constraint on every step below, and it is invisible unless
+    # stated: on a pull request this stage's run is the *only* carrier of the
+    # approval evidence to the merge build, which downloads it with
+    # `allowPartiallySucceededBuilds: false` (see the Publish stage). One task
+    # marked SucceededWithIssues makes the run PartiallySucceeded, and there is no
+    # recovery once the pull request has merged -- refs/pull/N/merge is not rebuilt.
+    #
+    # Two things set that state, and both are therefore banned here for conditions
+    # the design treats as normal:
+    #
+    #   * `##vso[task.logissue type=warning]`
+    #   * a `continueOnError: true` task that fails
+    #
+    # A condition worth noticing is still noticed. It is printed in the step log
+    # and attached to the run summary with `##vso[task.uploadsummary]`, which is
+    # visible on the build page and sets no task result. A genuinely unexpected
+    # failure should still fail the stage: `allowPartiallySucceededBuilds: false`
+    # keeps its intended meaning, which is to reject runs where something went
+    # wrong that nobody planned for.
+    #
+    # scripts/testing/approval/test_validate_stage_result.py fails if a new
+    # warning or continueOnError appears anywhere on this stage's path without a
+    # deliberate acknowledgement.
+    #
+    # Declared here rather than as pipeline-level variables so a missing group is
+    # a linking error the operator can see, not a set of names that silently stay
+    # unexpanded and travel into an approval record as literal text.
+    variables:
+      # Non-secret governance configuration. Holds APPROVER_GROUP, which names the
+      # group configured as approvers on the governance approval environment.
+      - group: docs-studio-governance
+      # Key Vault-linked to kv-docs-studio-governance. Secret names use dashes
+      # because Key Vault rejects underscores, so they are mapped onto
+      # underscore names at the point of use.
+      #
+      # This stage needs it for exactly one value: TEAMS-NOTIFICATION-FLOW-URL,
+      # which is a signed webhook URL and therefore a secret. It does NOT need the
+      # tenant credential -- the `sharepoint` dry-run is offline: it validates the
+      # package on disk, and neither resolves a transport nor reads
+      # credential_env_var. So the group cannot simply be dropped here, even
+      # though the least-privilege argument at the Publish stage would prefer it.
+      # Splitting the flow URL into its own group is the change that would satisfy
+      # both; removing the link would silently stop approver notification.
+      - group: docs-studio-governance-secrets
     jobs:
       - job: GovernanceApprovalGate
-        displayName: Build, Detect, And Gate Governed Changes
+        displayName: Test, Build, Detect, And Gate Governed Changes
         pool:
           vmImage: windows-latest
         steps:
           - checkout: self
             fetchDepth: 0
 
+          - template: templates/require-variables.yml
+            parameters:
+              context: Validate
+              required:
+                - APPROVER_GROUP
+              optional:
+                - TEAMS-NOTIFICATION-FLOW-URL
+              degradedWhenMissing: "no Teams card is posted and approvers have to find the waiting run themselves"
+
+          # Reads the authored pins and republishes them as pipeline variables, so
+          # every later step installs and caches exactly what the declaration
+          # says. ConvertFrom-Json is built into PowerShell, so this costs no
+          # dependency on the agent; a YAML variable template would be read for
+          # free at compile time but the build script would then need a YAML
+          # parser to see the same pins, and a source of truth two files can
+          # disagree about is not one.
+          #
+          # The install commands below name their packages literally, so the
+          # declaration is checked against what this pipeline can actually
+          # install rather than trusted. Declaring a different engine or manager
+          # is a legitimate change -- it just has to update those steps too, and
+          # failing here says so instead of installing the wrong renderer.
+          - powershell: |
+              $ErrorActionPreference = "Stop"
+              if (-not (Test-Path "$(exportToolchainFile)")) {
+                Write-Host "##vso[task.logissue type=error]Export toolchain declaration not found at $(exportToolchainFile). The pinned renderers are what make a published document reproducible, so this pipeline will not guess them."
+                exit 1
+              }
+              $declared = Get-Content -Path "$(exportToolchainFile)" -Raw | ConvertFrom-Json
+              $pdf = $declared.engines.pdf
+              $doc = $declared.engines.document
+
+              $problems = @()
+              foreach ($pin in @(@{ role = "pdf"; value = $pdf }, @{ role = "document"; value = $doc })) {
+                if (-not $pin.value) { $problems += "engines.$($pin.role) is missing"; continue }
+                if (-not $pin.value.version) { $problems += "engines.$($pin.role).version is missing" }
+                if ($pin.value.version -match '[^0-9.]') { $problems += "engines.$($pin.role).version '$($pin.value.version)' is not an exact version" }
+              }
+              if ($pdf.package_manager -ne "npm" -or $pdf.package_id -ne "pagedjs-cli") {
+                $problems += "engines.pdf declares $($pdf.package_manager)/$($pdf.package_id) but the 'Install CSS PDF engine' step installs npm/pagedjs-cli"
+              }
+              if ($doc.package_manager -ne "chocolatey" -or $doc.package_id -ne "pandoc") {
+                $problems += "engines.document declares $($doc.package_manager)/$($doc.package_id) but the 'Install Pandoc' step installs chocolatey/pandoc"
+              }
+              if ($problems.Count -gt 0) {
+                Write-Host "##vso[task.logissue type=error]Export toolchain declaration unusable: $($problems -join ' | ')"
+                exit 1
+              }
+
+              Write-Host "Pinned PDF engine: $($pdf.name) $($pdf.version) via $($pdf.package_manager)"
+              Write-Host "Pinned document engine: $($doc.name) $($doc.version) via $($doc.package_manager)"
+              Write-Host "##vso[task.setvariable variable=pdfEngineName]$($pdf.name)"
+              Write-Host "##vso[task.setvariable variable=pdfEngineVersion]$($pdf.version)"
+              Write-Host "##vso[task.setvariable variable=documentEngineVersion]$($doc.version)"
+            displayName: Read pinned export toolchain
+
           - task: UsePythonVersion@0
             inputs:
               versionSpec: "$(pythonVersion)"
 
+          # Three lines, deterministic, and repeated verbatim in every stage that
+          # runs Python. Nothing here resolves a version at run time.
+          #
+          #   1. build.txt pins pip, setuptools and wheel with hashes. It is first
+          #      because it decides how the next two lines behave: the resolver is
+          #      part of reproducibility, and `pip install --upgrade pip` -- which
+          #      this used to be -- takes whatever shipped that week.
+          #   2. dev.txt pins the runtime dependencies, the certificate-auth extra
+          #      the test suite imports unconditionally, and the test tooling.
+          #      --require-hashes means pip refuses anything whose bytes are not
+          #      one of the digests in the file, so a compromised or merely
+          #      changed artefact fails the install rather than the audit.
+          #   3. The project itself, --no-deps because the dependencies are
+          #      already installed from the lock and a resolver run here could
+          #      pull something the lock never named, and --no-build-isolation
+          #      because the isolated build environment is populated by an
+          #      unpinned, unhashed download of the backend. Line 1 put a pinned
+          #      setuptools in place precisely so this line does not need it.
+          #
+          # `pip check` is the guard that keeps pyproject.toml and the lock files
+          # honest with each other. Adding a dependency to pyproject.toml without
+          # regenerating the locks installs a project whose requirements are not
+          # met; without this the first symptom is an ImportError in an unrelated
+          # step. Regenerate with scripts/tools/lock_dependencies.py --compile.
           - powershell: |
-              python -m pip install --upgrade pip
-              python -m pip install -e .
-            displayName: Install Python dependencies
+              python -m pip install --disable-pip-version-check --require-hashes -r requirements/build.txt
+              python -m pip install --require-hashes -r requirements/dev.txt
+              python -m pip install --no-deps --no-build-isolation -e .
+              python -m pip check
+            displayName: Install pinned Python dependencies
+
+          # Pandoc drives the branded DOCX/PDF/HTML exports. This step used to be
+          # continueOnError, which made sense while a missing pandoc merely
+          # produced thinner documents. It no longer does: the build below runs
+          # with --strict-exports, so the same failure now stops the pipeline
+          # regardless -- four steps later, and reported as "an export route
+          # degraded" rather than "chocolatey could not install pandoc".
+          # Tolerating the error only relocates and disguises it. Transient
+          # registry failures, the real reason to be lenient here, are handled by
+          # retrying the install instead of by ignoring it.
+          #
+          # Installed at the declared version, not at latest, for the same reason
+          # the PDF engine is: pandoc writes the published DOCX and the
+          # intermediate HTML the PDF is paginated from, so its version is part of
+          # what a document looks like. --allow-downgrade is there because the
+          # hosted image may already carry a newer pandoc of its own; the pin has
+          # to win over whatever the image happens to ship this month.
+          #
+          # The version pandoc reports is shorter than the chocolatey package
+          # version (3.9 for package 3.9.0.2), so verification compares them
+          # component-wise in the "Verify export toolchain" step rather than by
+          # string equality here.
+          - powershell: |
+              choco install pandoc --version=$(documentEngineVersion) --no-progress -y --allow-downgrade
+              pandoc --version
+            displayName: Install Pandoc
+            retryCountOnTaskFailure: 2
+
+          # Chrome for Testing is ~150 MB and puppeteer fetches it during the npm
+          # install below, so without a cache every run re-downloads it. Caching
+          # the browser rather than the npm package keeps the install itself
+          # honest -- it still resolves and links the CLI, and puppeteer skips
+          # only the download when the browser is already present.
+          #
+          # Reusing the image's preinstalled Chrome via PUPPETEER_EXECUTABLE_PATH
+          # would also remove the download, and would work today: puppeteer
+          # 20.9.0 emits a bare `--headless`, which current Chrome maps to new
+          # headless, so the Chrome 132 removal of `--headless=old` does not bite.
+          # It is rejected for a different reason. The hosted image's Chrome
+          # rotates every few weeks with no version pin available to us, which
+          # would make the renderer behind every published PDF unpinned and a
+          # past build unreproducible. That is the wrong property for a pipeline
+          # whose output is governance evidence, and the failure would land in
+          # the approval gate rather than in a test.
+          #
+          # The cache key is the CLI version because that is what determines
+          # which Chrome build puppeteer wants; bumping the pin in the export
+          # toolchain declaration invalidates it automatically. The version now
+          # arrives as a runtime variable set by "Read pinned export toolchain",
+          # which task inputs resolve at execution time, so the key still tracks
+          # the pin and nothing else.
+          # Two browsers land in this directory now, not one: pagedjs-cli's
+          # puppeteer downloads the build that paginates the PDF, and the
+          # repository's own puppeteer downloads the build that draws the
+          # diagrams. The key carries both inputs so either moving invalidates it
+          # -- the PDF engine pin as a variable, and the lockfile by content,
+          # because a key segment naming a file resolves to that file's hash.
+          # The mermaid-cli and puppeteer versions are deliberately not written
+          # here: they are named in package.json and nowhere else (ADR 0006), and
+          # `npm ci` needs no version on a command line.
+          - task: Cache@2
+            displayName: Cache Chrome for Testing
+            inputs:
+              key: 'puppeteer | "$(Agent.OS)" | "pagedjs-cli-$(pdfEngineVersion)" | package-lock.json'
+              path: "$(PUPPETEER_CACHE_DIR)"
+              cacheHitVar: PDF_ENGINE_BROWSER_CACHED
+
+          # Pandoc renders PDF through a CSS paged-media engine so the PDF uses
+          # the same export.css as the HTML export. pagedjs-cli is a Node package
+          # and this image already ships Node, which is why it is preferred over
+          # the alternatives: windows-latest has neither MiKTeX nor wkhtmltopdf,
+          # and WeasyPrint installs from pip but cannot import on Windows because
+          # pip does not supply its GTK libraries.
+          #
+          # Budget: a few minutes on a cache miss, dominated by the browser
+          # download and unpack; well under a minute on a hit. The timeout bounds
+          # a hung download rather than a slow one.
+          #
+          # The installed version is read back with `npm ls` rather than
+          # `pagedjs-cli --version`: the CLI has no --version flag, and exits 1
+          # with "error: unknown option", which would fail this step even on a
+          # perfectly good install.
+          - powershell: |
+              npm install -g pagedjs-cli@$(pdfEngineVersion)
+              npm ls -g pagedjs-cli --depth=0
+            displayName: Install CSS PDF engine
+            timeoutInMinutes: 15
+            retryCountOnTaskFailure: 2
+
+          # The diagram renderer. ADR 0004 established that CI never rendered a
+          # diagram and therefore needed no Node tooling of its own; ADR 0006
+          # reverses that, because the published pattern DOCX and PDF now carry
+          # rendered mermaid rather than fenced diagram source, and a build that
+          # cannot render them fails under --strict-exports rather than shipping
+          # a reader twenty lines of `flowchart LR`.
+          #
+          # `npm ci`, never `npm install`: ci installs exactly the tree
+          # package-lock.json resolved and fails if the lock disagrees with the
+          # manifest, where install may rewrite the lock. Both files are covered
+          # by presentation_sha256, so the version installed here is the version
+          # governance approved -- which is why no version appears on this line.
+          #
+          # Same budget shape as the engine install above: minutes on a cache
+          # miss, dominated by the Chrome for Testing download that puppeteer's
+          # postinstall performs into PUPPETEER_CACHE_DIR; seconds on a hit.
+          - powershell: |
+              npm ci --no-audit --no-fund
+              npm ls @mermaid-js/mermaid-cli puppeteer --depth=0
+            displayName: Install diagram renderer
+            timeoutInMinutes: 15
+            retryCountOnTaskFailure: 2
+
+          # Both installs can exit 0 and still leave the build unable to render.
+          # Chocolatey reports success for a package whose shim is not yet on
+          # this session's PATH, and npm links pagedjs-cli as a Windows `.cmd`
+          # shim rather than an executable -- which is why the build resolves the
+          # engine through resolve_pdf_engine, then unwraps that shim to the node
+          # entry point it wraps and invokes the engine itself, rather than
+          # asking pandoc to spawn it. This gate calls that same function rather
+          # than a lookalike check, so what it proves is what the build needs.
+          # Without it the first evidence of a broken toolchain is a
+          # --strict-exports failure several steps downstream that names the
+          # symptom, not the cause.
+          - powershell: |
+              $pandoc = python -c "import shutil; print(shutil.which('pandoc') or '')"
+              $engine = python -c "import sys; sys.path.insert(0, 'scripts'); import build_single_source_doc_system as b; print(b.resolve_pdf_engine()[1] or '')"
+              # Reported by the same code the build renders with, so a pass here
+              # means the build can render rather than that npm exited 0.
+              $renderer = python -c "from pathlib import Path; from docs_studio_publish.diagrams import installed_version; print(installed_version(Path('.')))"
+
+              $missing = @()
+              if ($pandoc) {
+                Write-Host "pandoc: $pandoc"
+              } else {
+                $missing += "pandoc -- fix the 'Install Pandoc' step (choco install pandoc)"
+              }
+              if ($engine) {
+                Write-Host "CSS PDF engine: $engine"
+              } else {
+                $missing += "CSS PDF engine -- fix the 'Install CSS PDF engine' step (npm install -g pagedjs-cli@$(pdfEngineVersion))"
+              }
+              if ($renderer) {
+                Write-Host "Diagram renderer: mermaid-cli $renderer"
+              } else {
+                $missing += "diagram renderer -- fix the 'Install diagram renderer' step (npm ci)"
+              }
+
+              if ($missing.Count -gt 0) {
+                Write-Host "##vso[task.logissue type=error]Export toolchain incomplete: $($missing -join ' | ')"
+                Write-Host "##vso[task.logissue type=error]The build runs with --strict-exports, so every affected document would either downgrade to unbranded plain text or ship its diagrams as source, and fail the build later. Failing here instead, at the cause."
+                exit 1
+              }
+              Write-Host "Export toolchain complete. Branded DOCX, HTML and PDF can all be produced, with diagrams rendered rather than printed as source."
+
+              # Present is not the same as pinned. This compares the installed
+              # versions against the declaration using the same code the build
+              # uses, so a stale global npm package cannot render governance PDFs
+              # with an engine nobody reviewed. --require-pdf-engine exits 2 on
+              # PDF-engine drift; a pandoc difference is reported and not fatal,
+              # because the hosted image ships its own pandoc and an image
+              # rotation must not read as a governance failure.
+              python -m docs_studio_publish.toolchain `
+                --repo-root "$(Build.SourcesDirectory)" `
+                --verify `
+                --require-pdf-engine `
+                --json
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "##vso[task.logissue type=error]The installed PDF engine is not the version pinned in docs/single_source/export_templates/export_toolchain.v1.json. Published PDF appearance is a function of that version, so the build would publish an unreviewed look."
+                exit $LASTEXITCODE
+              }
+            displayName: Verify export toolchain
+
+          # Discovery-based so a new test file is picked up automatically. An
+          # explicit module list silently skips tests that were never added to it.
+          #
+          # pytest is not installed here any more. It arrived unpinned, which made
+          # the test runner the one tool in this pipeline that could change
+          # behaviour between two runs of the same commit; it is now pinned with a
+          # hash in requirements/dev.txt like everything else.
+          - powershell: |
+              python -m pytest scripts\testing -q
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            displayName: Run unit tests
 
           - powershell: |
               if ("$(Build.Reason)" -ne "PullRequest") {
@@ -53,25 +453,22 @@ stages:
                 -SourceCommit "$(Build.SourceVersion)"
             displayName: Collect changed paths
 
+          # The build runs its own schema and content quality gate and exits
+          # non-zero on any error, so an empty statement can never reach a
+          # downstream catalog or risk system. --strict-exports extends the same
+          # rule to rendering: if pandoc or the PDF engine is missing, the
+          # documents downgrade to plain unbranded text, and publishing those is
+          # a quality regression that a green build must not hide.
           - powershell: |
-              python -m docs_studio_publish.approval_cli detect `
-                --paths-file "$(changedPathsFile)" `
-                --output "$(detectionFile)" `
-                --json
-            displayName: Detect governed content changes
-
-          - powershell: |
-              $detection = Get-Content -Path "$(detectionFile)" -Raw | ConvertFrom-Json
-              if ($detection.approval_required) {
-                Write-Host "##vso[task.setvariable variable=ApprovalRequired]true"
-              } else {
-                Write-Host "##vso[task.setvariable variable=ApprovalRequired]false"
-              }
-            displayName: Set approval requirement flag
-
-          - powershell: |
-              python .\scripts\build_single_source_doc_system.py
+              python .\scripts\build_single_source_doc_system.py --with-pandoc --strict-exports
             displayName: Build docs system package
+
+          - powershell: |
+              python -m docs_studio_publish.cli quality `
+                --model "$(modelPath)" `
+                --report "$(qualityReport)" `
+                --json
+            displayName: Report content quality gate
 
           - powershell: |
               python -m docs_studio_publish.cli validate `
@@ -79,8 +476,247 @@ stages:
                 --json
             displayName: Validate publish package
 
+          # Approval has to bind to what gets published, not to which files the
+          # pull request touched. A build-script or shared-chunk change can
+          # rewrite every standard without touching a governed path, so the
+          # decision is driven by comparing reproducible fingerprints.
+          - powershell: |
+              python -m docs_studio_publish.approval_cli fingerprint `
+                --model "$(modelPath)" `
+                --repo-root "$(Build.SourcesDirectory)" `
+                --package-dir "$(packageDir)" `
+                --output "$(headFingerprintFile)" `
+                --json
+            displayName: Compute publication fingerprint
+
+          # The baseline is built from the merge target in a worktree so it uses
+          # that branch's build code as well as its content. A missing baseline is
+          # tolerated: detection treats it as requiring approval, which is the
+          # safe direction.
+          #
+          # Tolerated by an explicit exit-zero path, not by continueOnError, and
+          # the difference is the whole reason a granted approval can be spent. A
+          # continueOnError task that fails is SucceededWithIssues, which makes the
+          # run PartiallySucceeded, and the Publish stage downloads this run's
+          # `governance-approval` artifact with allowPartiallySucceededBuilds:
+          # false. Baseline build failure is anticipated -- the retry below exists
+          # because of it -- so the first pull request of a series would go orange,
+          # correctly require approval, be approved, merge, and then find no
+          # acceptable evidence on refs/pull/N/merge, with no recovery after the
+          # merge. So this step distinguishes "the baseline could not be built,
+          # which is handled" from "this step failed in a way it does not
+          # anticipate", and only the second is a failure. Locked by
+          # scripts/testing/approval/test_validate_stage_result.py.
+          #
+          # Deliberately not run with --strict-exports, and it must stay that
+          # way: the flag does not exist on target branches that predate it, so
+          # passing it would make argparse reject the whole command line and
+          # turn every such comparison into a missing baseline. The tolerance is
+          # sound because a downgraded baseline export is still a valid
+          # comparison point -- but it is not free of consequence. A baseline
+          # whose exports downgraded produces different HTML export text, which
+          # render_sha256 does cover, so the comparison reads as a render change
+          # and requires approval. That is the safe direction, and it stops being
+          # a difference once the target branch also has the toolchain.
+          #
+          # What no longer contributes: PDF and DOCX file sizes. They were once
+          # printed into the package's README.html, which render_sha256 covers,
+          # so binary byte jitter alone could report a render change. The sizes
+          # now live only in the excluded manifest.
+          - powershell: |
+              if ("$(Build.Reason)" -ne "PullRequest") {
+                Write-Host "Non-PR build. No merge target to compare against."
+                exit 0
+              }
+
+              $target = "$(System.PullRequest.TargetBranch)" -replace '^refs/heads/', ''
+
+              # Three anticipated ways for the baseline not to exist. Each is a
+              # fact about the merge target, not about this run, and each leaves
+              # detection to require approval:
+              #
+              #   * the target branch cannot be checked out into a worktree;
+              #   * the target branch's own build fails, even after the retry;
+              #   * the fingerprint cannot be computed from what it built.
+              #
+              # $handled names which one. $unexpected is anything else -- a failure
+              # outside those three operations, which is a defect in this step --
+              # and exits non-zero, because tolerating that is how a real defect
+              # reaches the approval record as "no baseline".
+              #
+              # $attempting carries which of the three is in progress, so an error
+              # raised by one of them is classified as that operation failing
+              # however it was expressed, rather than by exit code alone.
+              $handled = ""
+              $unexpected = ""
+              $attempting = ""
+
+              try {
+                $attempting = "the merge target origin/$target could not be checked out"
+                git worktree add --detach "$(baselineWorktree)" "origin/$target"
+                if ($LASTEXITCODE -ne 0) {
+                  $handled = "$attempting (git exited $LASTEXITCODE)"
+                }
+                $attempting = ""
+
+                if (-not $handled) {
+                  # Built with the target branch's own build code, so the baseline
+                  # reflects that branch's content and its rendering.
+                  Push-Location "$(baselineWorktree)"
+                  try {
+                    $attempting = "the merge target's own build failed"
+                    python .\scripts\build_single_source_doc_system.py --with-pandoc --skip-quality-gate
+                    if ($LASTEXITCODE -ne 0) {
+                      # The flag postdates some branches; a baseline that fails its
+                      # own quality gate is still a valid comparison point.
+                      Write-Host "Retrying baseline build without --skip-quality-gate."
+                      python .\scripts\build_single_source_doc_system.py --with-pandoc
+                    }
+                    if ($LASTEXITCODE -ne 0) {
+                      $handled = "$attempting (exit $LASTEXITCODE)"
+                    }
+                    $attempting = ""
+                  } finally {
+                    Pop-Location
+                  }
+                }
+
+                if (-not $handled) {
+                  # Fingerprinted from this checkout, never from the worktree. Two
+                  # fingerprints are only comparable when one algorithm produced
+                  # both, otherwise an algorithm change reads as a content change.
+                  $attempting = "the baseline fingerprint could not be computed"
+                  python -m docs_studio_publish.approval_cli fingerprint `
+                    --model "$(baselineWorktree)/artifacts/doc_system/catalog/model.v1.json" `
+                    --repo-root "$(baselineWorktree)" `
+                    --package-dir "$(baselineWorktree)/artifacts/doc_system/sharepoint_package" `
+                    --output "$(baseFingerprintFile)"
+                  if ($LASTEXITCODE -ne 0) {
+                    $handled = "$attempting (exit $LASTEXITCODE)"
+                  }
+                  $attempting = ""
+                }
+              } catch {
+                if ($attempting) {
+                  $handled = "$attempting ($($_.Exception.Message))"
+                } else {
+                  $unexpected = $_.Exception.Message
+                }
+              } finally {
+                git worktree remove --force "$(baselineWorktree)" 2>$null
+              }
+
+              if ($unexpected) {
+                Write-Host "##vso[task.logissue type=error]The baseline comparison failed in a way this step does not anticipate: $unexpected. A baseline that cannot be built is handled and requires approval; this is not that. Fix the cause rather than tolerating it, because a tolerated failure here would mark this run PartiallySucceeded and the merge build would then refuse this run's approval evidence."
+                exit 1
+              }
+
+              if ($handled) {
+                if (Test-Path "$(baseFingerprintFile)") { Remove-Item "$(baseFingerprintFile)" -Force }
+
+                # Said in the log and in the run summary, and deliberately not as
+                # a build warning: a warning would set this task to
+                # SucceededWithIssues and cost the approval its carrier.
+                $note = "No baseline was available to compare this pull request against, because $handled. Governance approval will therefore be required, which is the safe direction. The run itself is healthy."
+                Write-Host "GOVERNANCE NOTE: $note"
+                $summaryPath = Join-Path "$(Agent.TempDirectory)" "governance-notes-baseline.md"
+                Set-Content -Path $summaryPath -Encoding UTF8 -Value @(
+                  "### Baseline comparison -- Validate",
+                  "",
+                  "- $note",
+                  "",
+                  "Approval is required for this pull request because no comparison could be made, not because anything failed."
+                )
+                Write-Host "##vso[task.uploadsummary]$summaryPath"
+                exit 0
+              }
+
+              Write-Host "Baseline publication fingerprint computed from origin/$target."
+            displayName: Compute baseline publication fingerprint
+
+          # Detection is a pull request question, and only a pull request question.
+          #
+          # It used to run on every build, which is what broke publishing
+          # entirely. On a merge to main there is no merge target to compare
+          # against, so no baseline was computed, detection reported
+          # `baseline_unavailable`, and ApprovalRequired became true. The approval
+          # steps then ran against empty System.PullRequest.* variables and exited
+          # 2 on a required --pull-request-id, so Publish never ran. There was no
+          # working automated path to production at all.
+          #
+          # Failing safe was the right instinct in the wrong place. A main build
+          # is not an unreviewed change: it is the *result* of a reviewed one, and
+          # the decision about it was already made on the pull request. Demanding
+          # a fresh approval here would have been a second governance cycle for
+          # one change, which is the design error underneath the bug. Main
+          # consumes the pull request's approval in the Publish stage instead, and
+          # refuses to publish if it cannot find one -- which is where a direct
+          # push to main is caught.
+          #
+          # ApprovalRequired is also emitted as an output variable, because the
+          # stage that holds the Environment approval check is conditioned on it
+          # and a stage condition can only read outputs.
+          - powershell: |
+              if ("$(Build.Reason)" -ne "PullRequest") {
+                Write-Host "Not a pull request build. The governance decision for this content was made on the pull request that produced it; the Publish stage consumes that decision rather than opening a new one."
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired]false"
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired;isOutput=true]false"
+                exit 0
+              }
+
+              $cliArgs = @(
+                "-m", "docs_studio_publish.approval_cli", "detect",
+                "--paths-file", "$(changedPathsFile)",
+                "--head-fingerprint", "$(headFingerprintFile)",
+                "--output", "$(detectionFile)",
+                "--json"
+              )
+              if (Test-Path "$(baseFingerprintFile)") {
+                $cliArgs += @("--baseline-fingerprint", "$(baseFingerprintFile)")
+              }
+
+              python $cliArgs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              $detection = Get-Content -Path "$(detectionFile)" -Raw | ConvertFrom-Json
+              if ($detection.approval_required) {
+                Write-Host "Approval required. Reasons: $($detection.reasons -join ', ')"
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired]true"
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired;isOutput=true]true"
+              } else {
+                Write-Host "Published output is unchanged. No governance approval required."
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired]false"
+                Write-Host "##vso[task.setvariable variable=ApprovalRequired;isOutput=true]false"
+              }
+            displayName: Detect publication changes
+            name: detect
+
+          - powershell: |
+              python -m docs_studio_publish.cli publish `
+                --target site `
+                --config "$(docSystemConfig)" `
+                --model "$(modelPath)" `
+                --output-dir "$(siteDir)" `
+                --json
+
+              python -m docs_studio_publish.cli publish `
+                --target backstage `
+                --config "$(docSystemConfig)" `
+                --model "$(modelPath)" `
+                --output-dir "$(backstageDir)" `
+                --json
+
+              python -m docs_studio_publish.cli publish `
+                --target auditboard `
+                --config "$(docSystemConfig)" `
+                --model "$(modelPath)" `
+                --output-dir "$(auditboardDir)" `
+                --json
+            displayName: Generate downstream target outputs
+
           - powershell: |
               python -m docs_studio_publish.cli dry-run `
+                --target sharepoint `
                 --config "$(docSystemConfig)" `
                 --package-dir "$(packageDir)" `
                 --evidence "$(dryRunEvidenceFile)" `
@@ -88,68 +724,608 @@ stages:
             displayName: Dry-run publish package
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
+          # The request is what the approver is shown and what the decision is
+          # later amended onto. It is built here, on the pull request, because
+          # this is the only build that can compute a baseline to compare against.
+          #
+          # --callback-token is gone. The token was sent to Power Automate and
+          # never verified on the way back, so it authenticated nothing; now that
+          # the decision is an Azure DevOps Environment approval there is no
+          # callback at all, and a field implying a shared secret still guards
+          # something would be worse than no field.
+          #
+          # --requested-by is the author side of the duties check, so it has to
+          # arrive in the same identity form as the approver. Azure DevOps reports
+          # the approver as a UPN in the approval record, so the author is taken
+          # from Build.RequestedForEmail rather than Build.RequestedFor, which is
+          # a display name. A display name against an unrelated UPN is
+          # `unresolved`, and the gate rejects `unresolved` -- so the wrong
+          # variable here does not weaken the control, it just fails the publish
+          # much later with a confusing reason. Failing here says what to fix.
           - powershell: |
               $collectionUri = "$(System.TeamFoundationCollectionUri)".TrimEnd('/')
               $project = "$(System.TeamProject)"
               $repo = "$(Build.Repository.Name)"
               $prId = "$(System.PullRequest.PullRequestId)"
-              $pullRequestUrl = "$collectionUri$project/_git/$repo/pullrequest/$prId"
-              $approvalEvidenceFile = .\scripts\approval\Resolve-ApprovalEvidencePath.ps1 `
-                -HistoryDir "$(approvalHistoryDir)" `
-                -PullRequestId $prId `
-                -CommitSha "$(Build.SourceVersion)"
+              $pullRequestUrl = "$collectionUri/$project/_git/$repo/pullrequest/$prId"
 
-              python -m docs_studio_publish.approval_cli build-request `
-                --paths-file "$(changedPathsFile)" `
-                --package-dir "$(packageDir)" `
-                --organization "$collectionUri" `
-                --project "$project" `
-                --repository-id "$(Build.Repository.ID)" `
-                --pull-request-id $prId `
-                --pull-request-url "$pullRequestUrl" `
-                --source-branch "$(System.PullRequest.SourceBranch)" `
-                --commit-sha "$(Build.SourceVersion)" `
-                --dry-run-evidence "$(dryRunEvidenceFile)" `
-                --requested-by "$(Build.RequestedFor)" `
-                --approver-group "$(APPROVER_GROUP)" `
-                --callback-token "$(APPROVAL_CALLBACK_TOKEN)" `
-                --history-dir "$(approvalHistoryDir)" `
-                --output "$(approvalRequestFile)" `
-                --json
+              $author = "$(Build.RequestedForEmail)".Trim()
+              if (-not $author) {
+                Write-Host "##vso[task.logissue type=error]Build.RequestedForEmail is empty, so the author of this change cannot be recorded in a form the approver identity can be compared against. The author-versus-approver check would be undecidable and the gate would reject the publish. Fix the identity's email in Azure DevOps rather than substituting the display name."
+                exit 1
+              }
 
-              Write-Host "##vso[task.setvariable variable=ApprovalEvidenceFile]$approvalEvidenceFile"
+              $cliArgs = @(
+                "-m", "docs_studio_publish.approval_cli", "build-request",
+                "--paths-file", "$(changedPathsFile)",
+                "--head-fingerprint", "$(headFingerprintFile)",
+                "--package-dir", "$(packageDir)",
+                "--organization", "$collectionUri",
+                "--project", "$project",
+                "--repository-id", "$(Build.Repository.ID)",
+                "--pull-request-id", "$prId",
+                "--pull-request-url", "$pullRequestUrl",
+                "--source-branch", "$(System.PullRequest.SourceBranch)",
+                "--commit-sha", "$(Build.SourceVersion)",
+                "--dry-run-evidence", "$(dryRunEvidenceFile)",
+                "--requested-by", "$author",
+                "--approver-group", "$(APPROVER_GROUP)",
+                "--history-dir", "$(approvalHistoryDir)",
+                "--output", "$(approvalRequestFile)",
+                "--json"
+              )
+              if (Test-Path "$(baseFingerprintFile)") {
+                $cliArgs += @("--baseline-fingerprint", "$(baseFingerprintFile)")
+              }
+
+              python $cliArgs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: Build approval request payload
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
+          # A pointer, not a control. The decision is the Environment approval on
+          # the GovernanceApproval stage; this only tells people it is waiting.
+          # The script reports rather than fails when the URL is absent or the post
+          # is refused, and it reports as information rather than as a build
+          # warning. It also does not run under continueOnError. Both would mark
+          # the task "succeeded with issues", and a run in that state is rejected
+          # as an evidence source by the publishing build.
           - powershell: |
-              .\scripts\approval\Invoke-ApprovalRequest.ps1 `
+              .\scripts\approval\Send-ApprovalNotification.ps1 `
                 -RequestFile "$(approvalRequestFile)" `
-                -FlowUrl "$(POWER_AUTOMATE_FLOW_URL)" `
-                -CallbackToken "$(APPROVAL_CALLBACK_TOKEN)"
-            displayName: Submit Teams approval request
+                -FlowUrl "$env:TEAMS_NOTIFICATION_FLOW_URL" `
+                -ApprovalUrl "$(runUrl)" `
+                -Environment "$(governanceApprovalEnvironment)"
+            displayName: Notify approvers in Teams
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+            env:
+              TEAMS_NOTIFICATION_FLOW_URL: $(TEAMS-NOTIFICATION-FLOW-URL)
 
+          # An unchanged build still has to say so, and say it about a specific
+          # fingerprint. Without this the publishing build cannot distinguish "no
+          # approval was needed for this content" from "the approval is missing",
+          # and the only safe reading of a gap is a refusal -- which would block
+          # every republish that changed nothing. The attestation is checked on
+          # main exactly like an approval is: the recomputed fingerprint has to
+          # match, so it cannot vouch for content it was not made about.
           - powershell: |
-              .\scripts\approval\Wait-ApprovalEvidence.ps1 `
-                -EvidenceFile "$(ApprovalEvidenceFile)" `
-                -TimeoutMinutes 240 `
-                -PollSeconds 30
-            displayName: Wait for approval evidence
-            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
-
-          - powershell: |
-              .\scripts\approval\Record-ApprovalDecision.ps1 `
-                -DecisionFile "$(ApprovalEvidenceFile)" `
-                -HistoryDir "$(approvalHistoryDir)"
-            displayName: Record approval decision history
-            condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
-
-          - powershell: |
-              $manifest = Get-Content -Path "$(packageDir)/sharepoint_manifest.v1.json" -Raw | ConvertFrom-Json
-              python -m docs_studio_publish.approval_cli check-gate `
-                --evidence "$(ApprovalEvidenceFile)" `
+              python -m docs_studio_publish.ado_approval_cli attest-no-approval `
+                --head-fingerprint "$(headFingerprintFile)" `
+                --pull-request-id "$(System.PullRequest.PullRequestId)" `
                 --commit-sha "$(Build.SourceVersion)" `
-                --bundle-hash-sha256 $($manifest.bundle_hash_sha256) `
+                --source-commit "$(System.PullRequest.SourceCommitId)" `
+                --reason no_publication_changes `
+                --run-id "$(Build.BuildId)" `
+                --run-url "$(runUrl)" `
+                --output "$(governanceEvidenceFile)" `
                 --json
-            displayName: Enforce approval gate
+            displayName: Attest that no governance approval is required
+            condition: >-
+              and(
+                succeeded(),
+                eq(variables['Build.Reason'], 'PullRequest'),
+                ne(variables['ApprovalRequired'], 'true')
+              )
+
+          # Fingerprints travel with the approval record so an auditor can later
+          # recompute them and confirm what was approved.
+          - powershell: |
+              New-Item -ItemType Directory -Path "$(approvalHistoryDir)" -Force | Out-Null
+              foreach ($f in @("$(headFingerprintFile)", "$(baseFingerprintFile)", "$(detectionFile)")) {
+                if (Test-Path $f) { Copy-Item $f "$(approvalHistoryDir)" -Force }
+              }
+            displayName: Collect fingerprint evidence
+            condition: always()
+
+          # Approval evidence is written to the agent workspace, which is
+          # discarded when the job ends. Governance feeding a risk system needs
+          # the decision record to outlive the build, so it is published as a
+          # retained pipeline artifact. Always runs, so a rejection is captured too.
+          - task: PublishPipelineArtifact@1
+            displayName: Publish approval and quality evidence
+            condition: always()
+            inputs:
+              targetPath: "$(approvalHistoryDir)"
+              artifact: "approval-evidence"
+              publishLocation: "pipeline"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish quality report
+            condition: always()
+            inputs:
+              targetPath: "$(qualityReport)"
+              artifact: "quality-report"
+              publishLocation: "pipeline"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish SharePoint package
+            inputs:
+              targetPath: "$(packageDir)"
+              artifact: "sharepoint-package"
+              publishLocation: "pipeline"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish governance site
+            inputs:
+              targetPath: "$(siteDir)"
+              artifact: "governance-site"
+              publishLocation: "pipeline"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish Backstage catalog
+            inputs:
+              targetPath: "$(backstageDir)"
+              artifact: "backstage-catalog"
+              publishLocation: "pipeline"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish AuditBoard control export
+            inputs:
+              targetPath: "$(auditboardDir)"
+              artifact: "auditboard-export"
+              publishLocation: "pipeline"
+
+          # The fingerprint is the one value that can travel between builds: it
+          # is reproducible, where the bundle hash is not. Publishing it is what
+          # lets the Publish stage prove it is shipping the content that was
+          # approved, without rebuilding and without trusting the evidence's own
+          # copy of the digest.
+          - task: PublishPipelineArtifact@1
+            displayName: Publish publication fingerprint
+            inputs:
+              targetPath: "$(headFingerprintFile)"
+              artifact: "publication-fingerprint"
+              publishLocation: "pipeline"
+
+          # Handed to the GovernanceApproval stage, which amends the approver's
+          # identity onto it rather than assembling a fresh decision object. A
+          # rebuilt object was the most common way the old flow produced evidence
+          # the gate rejected: the fingerprint and the requester went missing.
+          - task: PublishPipelineArtifact@1
+            displayName: Publish pending approval request
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
+            inputs:
+              targetPath: "$(approvalRequestFile)"
+              artifact: "approval-request"
+              publishLocation: "pipeline"
+
+          # Same artifact name the GovernanceApproval stage publishes an approved
+          # decision under, and only one of the two ever runs. The Publish stage
+          # therefore has exactly one place to look, whichever way the pull
+          # request went.
+          - task: PublishPipelineArtifact@1
+            displayName: Publish no-approval-required attestation
+            condition: >-
+              and(
+                succeeded(),
+                eq(variables['Build.Reason'], 'PullRequest'),
+                ne(variables['ApprovalRequired'], 'true')
+              )
+            inputs:
+              targetPath: "$(governanceEvidenceDir)"
+              artifact: "governance-approval"
+              publishLocation: "pipeline"
+
+          # Last, and always, because everything worth keeping has now been
+          # published as an artifact. On a pull request this is the run whose
+          # `governance-approval` artifact the merge to main will later download,
+          # and the default retention would let that expire under a pull request
+          # that stayed open a few weeks. Reports rather than fails, and reports
+          # without a task warning: see the template for why a durability
+          # improvement should neither block a change nor discolour the run.
+          - template: templates/retain-run.yml
+            parameters:
+              context: Validate
+              daysValid: ${{ variables.evidenceLeaseDays }}
+
+  # The governance decision, made once, on the pull request.
+  #
+  # The authority is the Approvals check on the docs-studio-governance-approval
+  # environment. Azure DevOps decides who may act on it and refuses everyone
+  # else, so the steps below do not run until an authorized human has approved --
+  # which makes "was the approver entitled to approve" a question answered before
+  # any code here executes, by the party that can actually answer it. That is
+  # strictly stronger than the design it replaces, where the gate believed a JSON
+  # file that anyone able to write to the agent workspace could have forged.
+  #
+  # What an Environment check cannot do is say *what* was approved. It attests
+  # that a human clicked approve on this run, and nothing about the content. The
+  # binding is added here: the decision is amended onto the pending request built
+  # in Validate, so the publication fingerprint travels with it untouched, and
+  # every later consumer compares its own recomputed fingerprint against it.
+  - stage: GovernanceApproval
+    displayName: Governance Approval (Azure DevOps Environment Check)
+    dependsOn: Validate
+    # Pull requests only. Main does not open an approval cycle; it consumes the
+    # one that ran here. A stage condition can only read output variables, which
+    # is why the detect step emits ApprovalRequired twice.
+    condition: >-
+      and(
+        succeeded(),
+        eq(variables['Build.Reason'], 'PullRequest'),
+        eq(dependencies.Validate.outputs['GovernanceApprovalGate.detect.ApprovalRequired'], 'true')
+      )
+    variables:
+      - group: docs-studio-governance
+    jobs:
+      - deployment: RecordGovernanceApproval
+        displayName: Record The Approval And Bind It To This Build
+        environment: docs-studio-governance-approval
+        pool:
+          vmImage: windows-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # Deployment jobs do not check out by default, and the approval
+                # scripts and the package both live in the repository.
+                - checkout: self
+                  fetchDepth: 1
+
+                - template: templates/require-variables.yml
+                  parameters:
+                    context: GovernanceApproval
+                    required:
+                      - APPROVER_GROUP
+
+                - task: UsePythonVersion@0
+                  inputs:
+                    versionSpec: "$(pythonVersion)"
+
+                # The same deterministic install as Validate, against runtime.txt
+                # rather than dev.txt: this stage runs the approval CLI and no
+                # tests, so the test tooling is surface it does not need.
+                #
+                # Strictly this stage needs no third-party package at all -- the
+                # approval CLIs are standard library only, and the Azure DevOps
+                # REST calls below are made by PowerShell. runtime.txt is used
+                # anyway so `pip check` can still run, which is what catches
+                # pyproject.toml drifting away from the locks. See ADR 0002.
+                - powershell: |
+                    python -m pip install --disable-pip-version-check --require-hashes -r requirements/build.txt
+                    python -m pip install --require-hashes -r requirements/runtime.txt
+                    python -m pip install --no-deps --no-build-isolation -e .
+                    python -m pip check
+                  displayName: Install pinned Python dependencies
+
+                - download: current
+                  artifact: approval-request
+                  displayName: Download pending approval request
+
+                - download: current
+                  artifact: sharepoint-package
+                  displayName: Download the package that was approved
+
+                - download: current
+                  artifact: publication-fingerprint
+                  displayName: Download the approved publication fingerprint
+
+                # There is no predefined variable naming the approver. Two
+                # documented REST calls are required -- the build timeline to find
+                # the approval id for this stage, then the approvals API with
+                # $expand=steps to read actualApprover off it -- and both are made
+                # with the job's own OAuth token. See the script for why each step
+                # fails closed.
+                - powershell: |
+                    .\scripts\approval\Get-EnvironmentApproval.ps1 `
+                      -CollectionUri "$(System.TeamFoundationCollectionUri)" `
+                      -Project "$(System.TeamProject)" `
+                      -BuildId "$(Build.BuildId)" `
+                      -StageName "$(governanceApprovalStage)" `
+                      -Environment "$(governanceApprovalEnvironment)" `
+                      -RequestFile "$(Pipeline.Workspace)/approval-request/approval_request.json" `
+                      -OutputFile "$(governanceEvidenceFile)" `
+                      -WorkDir "$(Agent.TempDirectory)/approval" `
+                      -RunUrl "$(runUrl)" `
+                      -SourceCommit "$(System.PullRequest.SourceCommitId)" `
+                      -HistoryDir "$(approvalHistoryDir)"
+                  displayName: Record the Azure DevOps approval as evidence
+                  env:
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                # Run the real gate against the decision that was just written,
+                # here, while the approver is still in the room. Azure DevOps has
+                # already established that the approver was entitled to approve;
+                # what it cannot see is that they are also the author of the
+                # change. That comparison is in code, has no off switch, and
+                # failing it now costs a pull request run instead of surfacing on
+                # main days later with the reviewer long gone.
+                #
+                # --approver-group is deliberately not passed. Supplying it turns
+                # on in-code membership resolution, and this pipeline holds no
+                # credential that can enumerate an Entra group. The gate then
+                # records `approver_group: not_verified_in_code`, which is the
+                # truth: the membership was verified, by Azure DevOps, one layer up.
+                - powershell: |
+                    $manifest = Get-Content -Path "$(Pipeline.Workspace)/sharepoint-package/sharepoint_manifest.v1.json" -Raw | ConvertFrom-Json
+                    $fingerprint = Get-Content -Path "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json" -Raw | ConvertFrom-Json
+                    python -m docs_studio_publish.approval_cli check-gate `
+                      --evidence "$(governanceEvidenceFile)" `
+                      --commit-sha "$(Build.SourceVersion)" `
+                      --bundle-hash-sha256 $($manifest.bundle_hash_sha256) `
+                      --publication-fingerprint-sha256 $($fingerprint.combined_sha256) `
+                      --json
+                  displayName: Enforce approval gate on the pull request
+
+                # Not always(): a rejection never reaches these steps, because a
+                # rejected Environment check skips the stage entirely. Azure
+                # DevOps holds that record itself, on the run and on the approval
+                # id, which is the whole reason the decision was moved there.
+                # Publishing an empty directory to imply otherwise would be worse
+                # than publishing nothing.
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish governance approval evidence
+                  inputs:
+                    targetPath: "$(governanceEvidenceDir)"
+                    artifact: "governance-approval"
+                    publishLocation: "pipeline"
+
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish approval decision history
+                  inputs:
+                    targetPath: "$(approvalHistoryDir)"
+                    artifact: "approval-history"
+                    publishLocation: "pipeline"
+
+  # Live publish, from main only, spending the approval the pull request earned.
+  #
+  # docs-studio-production scopes the tenant secret and carries branch control.
+  # It deliberately has no Approvals check: the human decision was made on the
+  # pull request, and a second prompt here would be a second governance cycle for
+  # one change -- which is what reviewers learn to click through.
+  #
+  # Three bindings have to hold before anything is uploaded, and together they
+  # are what preserves the fingerprint guarantee across the hand-off from one run
+  # to another:
+  #
+  #   1. This commit resolves to a completed pull request. A commit pushed
+  #      straight to main resolves to nothing and the stage stops there.
+  #   2. The evidence names that pull request, and the head commit that actually
+  #      merged -- so an approval granted for revision 1 cannot be spent on the
+  #      revision 2 that landed.
+  #   3. The fingerprint this build recomputed equals the one the approval was
+  #      granted for. This is the content binding, and it is the only one that
+  #      can cross a build boundary: the commit is ephemeral on a pull request
+  #      ref, and DOCX and PDF timestamps make the bundle hash differ per build.
+  - stage: Publish
+    displayName: Publish To Downstream Targets
+    dependsOn: Validate
+    condition: >-
+      and(
+        succeeded(),
+        eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+        ne(variables['Build.Reason'], 'PullRequest')
+      )
+    variables:
+      - group: docs-studio-governance
+      - group: docs-studio-governance-secrets
+    jobs:
+      - deployment: PublishGovernance
+        displayName: Publish Approved Governance Content
+        environment: docs-studio-production
+        pool:
+          vmImage: windows-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - template: templates/require-variables.yml
+                  parameters:
+                    context: Publish
+                    required:
+                      - APPROVER_GROUP
+                      - SHAREPOINT-CLIENT-SECRET
+
+                - task: UsePythonVersion@0
+                  inputs:
+                    versionSpec: "$(pythonVersion)"
+
+                # The stage that holds the tenant credential, so the argument for
+                # a hash-checked install is at its strongest here: every byte of
+                # Python that runs against production is one this repository
+                # named in a file a reviewer read.
+                #
+                # It is also the shortest list, deliberately. runtime.txt carries
+                # the transport, the target registry's YAML, and the certificate
+                # authentication path. The document exporters live in the
+                # build-docs extra and are absent here, which keeps lxml and
+                # Pillow out of the stage that authenticates to the tenant: this
+                # stage uploads a package it did not build, so an XML parser and
+                # an image library would be surface with no matching capability.
+                - powershell: |
+                    python -m pip install --disable-pip-version-check --require-hashes -r requirements/build.txt
+                    python -m pip install --require-hashes -r requirements/runtime.txt
+                    python -m pip install --no-deps --no-build-isolation -e .
+                    python -m pip check
+                  displayName: Install pinned Python dependencies
+
+                - download: current
+                  artifact: sharepoint-package
+                  displayName: Download approved package
+
+                # The `governance-site` artifact is deliberately not downloaded.
+                # This stage publishes the document bundle to SharePoint and
+                # nothing here reads the static site, so fetching it only moved
+                # bytes onto the agent that authenticates to the tenant. It is
+                # still published by Validate for whoever hosts it.
+                - download: current
+                  artifact: publication-fingerprint
+                  displayName: Download this build's publication fingerprint
+
+                # Fails closed on a direct push: a commit no pull request
+                # completed has no approval to consume.
+                - powershell: |
+                    .\scripts\approval\Resolve-ApprovedPullRequest.ps1 `
+                      -CollectionUri "$(System.TeamFoundationCollectionUri)" `
+                      -Project "$(System.TeamProject)" `
+                      -RepositoryId "$(Build.Repository.ID)" `
+                      -MergeCommit "$(Build.SourceVersion)" `
+                      -WorkDir "$(Agent.TempDirectory)/promotion"
+                  displayName: Resolve the pull request that produced this commit
+                  env:
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                # A pipeline artifact, not a tag and not a file in the repository.
+                # Artifacts on a completed run can only have been written by that
+                # run, so the evidence cannot be forged by anyone who merely has
+                # push access -- which was the flaw in the decision-file design
+                # this replaces. Task inputs resolve at execution time, so the
+                # branch can carry the pull request id the previous step found.
+                #
+                # allowPartiallySucceededBuilds: false is a constraint on the
+                # Validate stage, not only a setting here. A single warning
+                # anywhere on that stage's path makes its run PartiallySucceeded
+                # and this download finds nothing acceptable -- after the merge,
+                # with the pull request ref no longer being rebuilt. The rule that
+                # keeps the two in agreement is stated on the Validate stage and
+                # enforced by
+                # scripts/testing/approval/test_validate_stage_result.py. Both
+                # flags stay false: their job is to reject a run where something
+                # genuinely unexpected happened.
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download the approval granted on that pull request
+                  inputs:
+                    buildType: specific
+                    project: "$(System.TeamProjectId)"
+                    definition: "$(System.DefinitionId)"
+                    buildVersionToDownload: latestFromBranch
+                    branchName: "refs/pull/$(approvedPullRequestId)/merge"
+                    artifactName: governance-approval
+                    targetPath: "$(approvedEvidenceDir)"
+                    allowPartiallySucceededBuilds: false
+                    allowFailedBuilds: false
+
+                # The gate. --head-fingerprint is this build's own recomputation,
+                # never the copy inside the evidence: comparing the approval to
+                # itself would pass for any content at all.
+                - powershell: |
+                    python -m docs_studio_publish.ado_approval_cli evaluate-promotion `
+                      --evidence "$(approvedEvidenceDir)/governance_approval.v1.json" `
+                      --head-fingerprint "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json" `
+                      --pull-request-id "$(approvedPullRequestId)" `
+                      --last-merge-source-commit "$(approvedMergeSourceCommit)" `
+                      --json
+                    if ($LASTEXITCODE -ne 0) {
+                      Write-Host "##vso[task.logissue type=error]This build is not the content that was approved on pull request $(approvedPullRequestId), or the approval does not hold. Nothing has been published."
+                      exit $LASTEXITCODE
+                    }
+                  displayName: Enforce the approval this build is publishing under
+
+                # Republishing the manifest-validated bundle guarantees the bytes
+                # uploaded are the exact bytes this build validated.
+                - powershell: |
+                    python -m docs_studio_publish.cli validate `
+                      --package-dir "$(Pipeline.Workspace)/sharepoint-package" `
+                      --json
+                  displayName: Re-validate approved package
+
+                # Asked before the upload, because this is the only moment at
+                # which the fail-closed choice exists. Afterwards the bytes are in
+                # SharePoint and refusing would produce the worst of the three
+                # outcomes: content published, no durable record that it was, and
+                # a red build implying neither happened.
+                #
+                # It reports and passes by default. The reasoning is in
+                # docs/publication_register.md: an approved, correct change that
+                # is already in the register as a pipeline artifact is not made
+                # safer by being withheld, and a hard block here hands an
+                # unrelated M365 outage the power to stop governance publishing.
+                # Flipping requireEvidenceArchive to true reverses that trade,
+                # and is the setting a records-retention obligation argues for
+                # once the archive is live enough to be relied on.
+                - powershell: |
+                    $preflightArgs = @(
+                      "-m", "docs_studio_publish.register_cli", "preflight",
+                      "--config", "$(docSystemConfig)",
+                      "--probe",
+                      "--json"
+                    )
+                    if ("$(requireEvidenceArchive)" -eq "true") { $preflightArgs += "--require" }
+
+                    python $preflightArgs
+                    if ($LASTEXITCODE -ne 0) {
+                      Write-Host "##vso[task.logissue type=error]The durable evidence archive is not usable, and requireEvidenceArchive is set, so this publish is being withheld rather than published without a record that will outlive pipeline retention. Nothing has been uploaded."
+                      exit $LASTEXITCODE
+                    }
+                  displayName: Check the evidence archive before publishing
+                  env:
+                    SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
+
+                - powershell: |
+                    python -m docs_studio_publish.cli publish `
+                      --target sharepoint `
+                      --config "$(docSystemConfig)" `
+                      --package-dir "$(Pipeline.Workspace)/sharepoint-package" `
+                      --evidence "$(publishEvidenceFile)" `
+                      --json
+                  displayName: Publish document bundle to SharePoint
+                  env:
+                    SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
+
+                # The approval that authorized this publish, republished alongside
+                # the publish record, so one artifact set answers "what went out
+                # and who let it".
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish the consumed approval evidence
+                  inputs:
+                    targetPath: "$(approvedEvidenceDir)"
+                    artifact: "consumed-approval"
+                    publishLocation: "pipeline"
+
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish live publish evidence
+                  condition: always()
+                  inputs:
+                    targetPath: "$(publishEvidenceDir)"
+                    artifact: "publish-evidence"
+                    publishLocation: "pipeline"
+
+                # What was published, when, under whose approval, and which
+                # standards were being asserted as controls at that moment --
+                # written after the upload, so it can describe what happened
+                # rather than what was intended, and so it can never become an
+                # input to the gate that let it happen.
+                - template: templates/record-publication.yml
+                  parameters:
+                    registerDir: "$(registerDir)"
+                    priorRegisterDir: "$(priorRegisterDir)"
+                    configPath: "$(docSystemConfig)"
+                    modelPath: "$(publishedModelPath)"
+                    fingerprintFile: "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json"
+                    approvalEvidenceFile: "$(approvedEvidenceDir)/governance_approval.v1.json"
+                    publishEvidenceFile: "$(publishEvidenceFile)"
+                    pullRequestId: "$(approvedPullRequestId)"
+                    mergeSourceCommit: "$(approvedMergeSourceCommit)"
+                    runUrl: "$(runUrl)"
+                    requireArchive: ${{ variables.requireEvidenceArchive }}
+
+                # The register artifact is the fallback copy of the record while
+                # the durable archive is still a documented setup step rather
+                # than a live one, so this run is worth holding on to for the
+                # same reason a pull request run is.
+                - template: templates/retain-run.yml
+                  parameters:
+                    context: Publish
+                    daysValid: ${{ variables.evidenceLeaseDays }}

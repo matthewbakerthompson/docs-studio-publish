@@ -1,0 +1,153 @@
+# Keep a run's artifacts past the project's default retention, by asking Azure
+# DevOps for a lease on the run.
+#
+# Why this exists
+# ---------------
+# Governance evidence now travels between builds. The approval granted on a pull
+# request is published as the `governance-approval` artifact, and the build of
+# `main` that publishes downloads it from the pull request's run. If that run's
+# artifacts have expired -- the project default is typically 30 days -- the
+# download fails and the publish is refused.
+#
+# That refusal is the correct behaviour and it is still an operational failure:
+# a pull request that sat for six weeks, or a `main` build re-run months later,
+# stops for a reason that has nothing to do with governance. A lease is the
+# cheapest thing that fixes it. It is one REST call, it needs no infrastructure,
+# and it changes nothing about how the evidence is trusted -- an artifact on a
+# completed run can still only have been written by that run.
+#
+# What a lease is not
+# -------------------
+# It is not the long-term record. A lease lives inside Azure DevOps, which means
+# it dies with the project, the organization, or a retention policy change made
+# by somebody who has never read this file. Records retention at a card-services
+# company is measured in years and has to outlive all three. That is the job of
+# the publication register and the evidence archive; see
+# docs/publication_register.md. This template covers the operational horizon
+# only, and is deliberately configured in months rather than years.
+#
+# Why a lease failure reports rather than fails
+# ---------------------------------------------
+# The lease protects a hand-off, not the audit record. If the call is refused,
+# the artifacts still exist for the project's default retention, the pull request
+# still merges, and the durable copy of the evidence is unaffected -- so failing
+# the build would block a change for a durability improvement that has not yet
+# been needed. Pass `failOnError: true` where that trade is wrong for you.
+#
+# It reports as information rather than as a build warning, and that distinction
+# is load-bearing rather than cosmetic. `##vso[task.logissue type=warning]` sets
+# the task to SucceededWithIssues, which makes the run PartiallySucceeded, and
+# the Publish stage downloads this run's approval evidence with
+# `allowPartiallySucceededBuilds: false`. The permission this template needs is a
+# one-time grant most projects will not have on day one, so warning about its
+# absence turned every pull request orange and left a granted approval that could
+# never be spent. The message is instead printed in the log and attached to the
+# run summary, which is where an operator actually reads it. Locked by
+# scripts/testing/approval/test_validate_stage_result.py.
+#
+# One-time setup: the build service identity needs permission to manage
+# retention leases on this pipeline. See docs/publication_register.md, "What a
+# human has to do first".
+
+parameters:
+  # Named in the log so a reader can tell which stage asked for the lease.
+  - name: context
+    type: string
+
+  # Months, not years, on purpose. Long enough to outlive a slow pull request and
+  # a re-run of an old `main` build; short enough that it is not mistaken for the
+  # records-retention answer.
+  #
+  # Typed as a string and cast in PowerShell rather than typed as a number, so
+  # the caller can hand this over from a pipeline variable. A number parameter
+  # only accepts a literal, which would put the retention period in two files.
+  - name: daysValid
+    type: string
+    default: "180"
+
+  - name: failOnError
+    type: boolean
+    default: false
+
+steps:
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+
+      $collection = "$(System.TeamFoundationCollectionUri)".TrimEnd('/')
+      $project = "$(System.TeamProject)"
+      $headers = @{
+          Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN"
+          "Content-Type" = "application/json"
+      }
+
+      # The API takes an array even for one lease. ConvertTo-Json collapses a
+      # single-element array into an object on Windows PowerShell, and -AsArray
+      # does not exist there, so the brackets are added around the object rather
+      # than trusted to the serializer.
+      $lease = @{
+          daysValid       = [int]"${{ parameters.daysValid }}"
+          definitionId    = [int]"$(System.DefinitionId)"
+          ownerId         = "User:$(Build.RequestedForId)"
+          protectPipeline = $false
+          runId           = [int]"$(Build.BuildId)"
+      }
+      $body = "[" + ($lease | ConvertTo-Json -Depth 4 -Compress) + "]"
+
+      $failOnError = [System.Convert]::ToBoolean("${{ parameters.failOnError }}")
+
+      function Report-Problem {
+          param([string]$Message)
+          if ($failOnError) {
+              Write-Host "##vso[task.logissue type=error]$Message"
+              exit 1
+          }
+          # Log line plus run summary, and deliberately no task.logissue: see the
+          # header for why a warning here cost a granted approval its only carrier.
+          Write-Host "GOVERNANCE NOTE: $Message"
+          $summaryPath = Join-Path "$(Agent.TempDirectory)" "governance-notes-${{ parameters.context }}-retention.md"
+          Set-Content -Path $summaryPath -Encoding UTF8 -Value @(
+              "### Evidence retention -- ${{ parameters.context }}",
+              "",
+              "- $Message",
+              "",
+              "The run itself is unaffected. This is a durability shortfall, not a governance failure."
+          )
+          Write-Host "##vso[task.uploadsummary]$summaryPath"
+      }
+
+      try {
+          $created = Invoke-RestMethod `
+              -Uri "$collection/$project/_apis/build/retention/leases?api-version=7.1" `
+              -Method Post `
+              -Headers $headers `
+              -Body $body
+      } catch {
+          Report-Problem "Could not place a retention lease on this run (${{ parameters.context }}): $($_.Exception.Message). The evidence artifacts on this run will expire with the project default, which is typically 30 days. Grant the build service identity permission to manage retention leases on this pipeline -- see docs/publication_register.md."
+          exit 0
+      }
+
+      # Read it back rather than trusting the create response. A lease that was
+      # accepted and then immediately overridden by a project policy is the
+      # failure worth catching, and it does not show up in the POST result.
+      try {
+          $leases = Invoke-RestMethod `
+              -Uri "$collection/$project/_apis/build/builds/$(Build.BuildId)/leases?api-version=7.1" `
+              -Method Get `
+              -Headers $headers
+      } catch {
+          Report-Problem "The retention lease was created but could not be read back (${{ parameters.context }}): $($_.Exception.Message)."
+          exit 0
+      }
+
+      $held = @($leases.value | Where-Object { $_ })
+      if ($held.Count -eq 0) {
+          Report-Problem "Azure DevOps accepted the retention lease for ${{ parameters.context }} but reports no lease on run $(Build.BuildId). The evidence on this run is not protected."
+          exit 0
+      }
+
+      $until = ($held | ForEach-Object { $_.validUntil } | Sort-Object -Descending | Select-Object -First 1)
+      Write-Host "Retention lease held on run $(Build.BuildId) for ${{ parameters.context }}. $($held.Count) lease(s), latest valid until $until."
+      Write-Host "This protects the pull-request-to-main evidence hand-off. It is not the records-retention answer: that is the publication register and the evidence archive."
+    displayName: Retain this run's evidence (${{ parameters.context }})
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
