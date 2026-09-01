@@ -15,6 +15,53 @@
     "sharepoint_package_dir": "sharepoint_package",
     "documents_dir": "documents"
   },
+  "governance": {
+    "notes": "Lifecycle and placeholder policy for the content quality gate and every publish target. Only content whose status resolves to lifecycle.adopted_status is exported to AuditBoard as a control row, so this section is what decides what CardWorks asserts. See docs/publish_targets.md.",
+    "lifecycle": {
+      "statuses": ["Adopted", "Proposed", "Draft", "Deferred", "Retired"],
+      "adopted_status": "Adopted",
+      "default_status": "Draft",
+      "status_aliases": {
+        "Active": "Proposed",
+        "Approved": "Proposed",
+        "Deprecated": "Retired"
+      },
+      "replace_status_aliases": false,
+      "alias_notes": "Active and Approved are the values the copied source method left on every standard and pattern. They resolve to Proposed, not Adopted, because they record another organization's assertion rather than a CardWorks adoption decision. If CardWorks decides Active is its own word for adopted, set adopted_status to Active and remove the alias - but then every entity still carrying the inherited value becomes an asserted control, so re-read the adoption report in quality_report.v1.json first.",
+      "default_notes": "Unstated status defaults to Draft rather than failing the build. Draft is inert in every target, so the default is safe, and the gate raises a status_not_declared warning per entity so the omission is still visible and countable."
+    },
+    "placeholders": {
+      "block_adoption": true,
+      "owner_groups": [
+        "EA",
+        "Enterprise Architecture",
+        "Architecture Governance",
+        "Architecture Operations",
+        "ArchPort",
+        "ArchPort Docs Studio",
+        "TBD",
+        "TBC",
+        "None",
+        "Unassigned",
+        "Unowned",
+        "Unknown",
+        "Owner"
+      ],
+      "text_patterns": [
+        "\\bArchPort\\b",
+        "\\bTBD\\b",
+        "\\bTBC\\b",
+        "\\bXXX+\\b",
+        "\\bFIXME\\b",
+        "\\bTODO\\b",
+        "\\bLorem ipsum\\b",
+        "\\[Insert[^\\]]*\\]",
+        "<Insert[^>]*>",
+        "\\bPOL-XXX\\b"
+      ],
+      "notes": "An Adopted standard whose owner_group is in owner_groups, or whose title, statement or verification_summary matches text_patterns, is a quality-gate error. These are the values the copied source method left behind, and this is the check that actually stops a placeholder reaching a control record. Remove an entry once it names a real CardWorks group: 'Enterprise Architecture' is on the list because it is a placeholder here, not because the name is forbidden. Set block_adoption to false to downgrade the whole check, which is not recommended."
+    }
+  },
   "document_templates": {
     "policy": {
       "title_prefix": "Policy",

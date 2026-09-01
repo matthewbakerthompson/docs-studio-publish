@@ -175,6 +175,11 @@ def parse_individual_principles(glob_pattern: str) -> List[Dict[str, str]]:
             "id": pid,
             "domain": meta.get("domain", ""),
             "title": meta.get("title", ""),
+            # Principle front-matter has always carried a status; the build used
+            # to drop it, so a principle's declared lifecycle state never
+            # reached the model or any reader. Carried through now so all three
+            # collections speak the same vocabulary.
+            "status": meta.get("status", ""),
             "statement": statement,
             "source_path": str(path.relative_to(ROOT)).replace("\\", "/"),
         })
@@ -512,6 +517,13 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
             standards = _standards_from_csv(standards_csv_path)
     else:
         standards = _standards_from_csv(standards_csv_path)
+
+    # Normalized before anything reads the model, so every downstream consumer
+    # sees one vocabulary and no target has to know that the inherited content
+    # says `Active`. The authored value is kept in `status_declared`.
+    policy = GovernancePolicy.from_mapping(cfg.get("governance"))
+    for entity in (*principles, *standards, *patterns):
+        apply_status(entity, policy)
 
     principle_by_id = {p["id"]: p for p in principles}
     standard_by_id = {s["id"]: s for s in standards}

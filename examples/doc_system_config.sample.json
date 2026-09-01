@@ -1,4 +1,21 @@
 {
+  "governance": {
+    "lifecycle": {
+      "statuses": ["Adopted", "Proposed", "Draft", "Deferred", "Retired"],
+      "adopted_status": "Adopted",
+      "default_status": "Draft",
+      "status_aliases": {
+        "Active": "Proposed",
+        "Approved": "Proposed",
+        "Deprecated": "Retired"
+      }
+    },
+    "placeholders": {
+      "block_adoption": true,
+      "owner_groups": ["TBD", "TBC", "Unassigned", "Unknown"],
+      "text_patterns": ["\\bTBD\\b", "\\bTBC\\b", "\\bFIXME\\b", "\\[Insert[^\\]]*\\]"]
+    }
+  },
   "publishing": {
     "sharepoint": {
       "environment": "production",
