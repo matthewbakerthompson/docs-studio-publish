@@ -59,7 +59,17 @@ APPROVAL_STATUS_REJECTED = "rejected"
 TERMINAL_APPROVAL_STATUSES = frozenset({APPROVAL_STATUS_APPROVED, APPROVAL_STATUS_REJECTED})
 APPROVAL_HISTORY_FILENAME = "approval_history.json"
 
+# Used when no governance repository manifest is given. The first four are the
+# layout a governance repository keeps (principles/, standards/...); the rest
+# are where the same content sat before it had a repository of its own. With
+# --governance-root the prefixes come from governance.yaml instead
+# (GovernanceManifest.governed_prefixes), which also covers chunks, fragments,
+# templates and branding.
 DEFAULT_GOVERNANCE_PREFIXES: Tuple[str, ...] = (
+    "principles/",
+    "standards/",
+    "patterns/",
+    "documents/",
     "docs/EAFoundations/Principles/",
     "docs/EAFoundations/Standards/",
     "docs/EAFoundations/Patterns/",

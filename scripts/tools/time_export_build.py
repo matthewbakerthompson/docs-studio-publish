@@ -36,13 +36,24 @@ from typing import Any, Dict, List, Sequence
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from governance_checkout import build_config, locate, missing_message  # noqa: E402
+
+#: The governance repository whose content this measures (governance_checkout).
+GOVERNANCE_ROOT = locate()
+if GOVERNANCE_ROOT is None:
+    raise SystemExit(missing_message())
 
 from docs_studio_publish.process import run_hidden  # noqa: E402
 
 BUILD_SCRIPT = REPO_ROOT / "scripts/build_single_source_doc_system.py"
-CONFIG_PATH = REPO_ROOT / "docs/single_source/doc_system_config.v1.json"
-BUILD_SUMMARY = REPO_ROOT / "artifacts/doc_system/build_summary.v1.json"
-DIAGRAM_CACHE = REPO_ROOT / "artifacts/doc_system/diagrams"
+CONFIG_PATH = __import__("docs_studio_publish.governance_repo", fromlist=["load_manifest"]).load_manifest(
+    GOVERNANCE_ROOT
+).publish_config
+BUILD_SUMMARY = GOVERNANCE_ROOT / "artifacts/doc_system/build_summary.v1.json"
+DIAGRAM_CACHE = GOVERNANCE_ROOT / "artifacts/doc_system/diagrams"
 
 RUNS = ("before", "after", "warm")
 
@@ -59,8 +70,9 @@ def variant_config(directory: Path, collections: List[str]) -> Path:
 def run_build(config: Path, *, timeout: int = 1800) -> Dict[str, Any]:
     started = time.time()
     completed = run_hidden(
-        [sys.executable, str(BUILD_SCRIPT), "--with-pandoc", "--config", str(config)],
-        cwd=str(REPO_ROOT),
+        [sys.executable, str(BUILD_SCRIPT), "--with-pandoc", "--config", str(config),
+         "--governance-root", str(GOVERNANCE_ROOT)],
+        cwd=str(GOVERNANCE_ROOT),
         capture_output=True,
         text=True,
         timeout=timeout,

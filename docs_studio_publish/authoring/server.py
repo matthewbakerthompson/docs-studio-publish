@@ -64,6 +64,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from ..errors import PublishError
 from ..lifecycle import GovernancePolicy
+from ..governance_repo import MANIFEST_NAME, load_manifest
+from .roots import configure_roots
 from .corpus import load_config, load_corpus_model, load_projection, repository_state
 from .documents import read_document
 from .writes import MAX_FILE_BYTES, save_document
@@ -463,11 +465,9 @@ def _json(status: int, payload: Dict[str, Any]) -> Response:
 # -- guards --------------------------------------------------------------
 
 
-REQUIRED_MARKERS: Tuple[str, ...] = (
-    "docs_studio_publish",
-    "DocsStudio/EAFoundations",
-    "docs/single_source/doc_system_config.v1.json",
-)
+# A governance repository says what it is in governance.yaml; nothing else is
+# assumed about its layout, which the manifest declares (configure_roots).
+REQUIRED_MARKERS: Tuple[str, ...] = (MANIFEST_NAME,)
 
 
 def check_repository_root(repo_root: Path) -> None:
@@ -481,8 +481,8 @@ def check_repository_root(repo_root: Path) -> None:
     missing = [marker for marker in REQUIRED_MARKERS if not (repo_root / marker).exists()]
     if missing:
         raise RepositoryRootError(
-            "Run this from the repository root: the authoring surface resolves "
-            "every path relative to it.",
+            "Run this from the governance repository's root (the folder with "
+            "governance.yaml): the authoring surface resolves every path relative to it.",
             details={"working_directory": str(repo_root), "missing": missing},
         )
 
@@ -603,6 +603,7 @@ def serve(options: AuthoringOptions) -> Dict[str, Any]:
     """Start the surface, or say why it will not start."""
     repo_root = options.repo_root.resolve()
     check_repository_root(repo_root)
+    configure_roots(load_manifest(repo_root))
 
     state = repository_state(repo_root)
     check_branch(state, allow_branch=options.allow_branch)

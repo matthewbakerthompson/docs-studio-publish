@@ -43,6 +43,15 @@ from typing import Any, Dict, List, Sequence, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from governance_checkout import build_config, locate, missing_message  # noqa: E402
+
+#: The governance repository whose content this measures (governance_checkout).
+GOVERNANCE_ROOT = locate()
+if GOVERNANCE_ROOT is None:
+    raise SystemExit(missing_message())
 
 from docs_studio_publish.diagrams import (  # noqa: E402
     DiagramBlock,
@@ -57,7 +66,7 @@ from docs_studio_publish.diagrams import (  # noqa: E402
 
 # The diagram corpus this change exists for: the pattern documents, which carry
 # every fence that reaches a published export.
-DEFAULT_SOURCE_GLOB = "DocsStudio/EAFoundations/Patterns/PAT-*.md"
+DEFAULT_SOURCE_GLOB = build_config(GOVERNANCE_ROOT)["source_of_truth"]["patterns_glob"]
 
 FORMATS = ("svg", "png")
 
@@ -69,8 +78,8 @@ ALTERNATE_FONT = "Times New Roman, Georgia, serif"
 
 def collect_blocks(limit: int | None) -> List[DiagramBlock]:
     blocks: List[DiagramBlock] = []
-    for path in sorted(REPO_ROOT.glob(DEFAULT_SOURCE_GLOB)):
-        relative = path.relative_to(REPO_ROOT).as_posix()
+    for path in sorted(GOVERNANCE_ROOT.glob(DEFAULT_SOURCE_GLOB)):
+        relative = path.relative_to(GOVERNANCE_ROOT).as_posix()
         blocks.extend(find_diagrams(path.read_text(encoding="utf-8"), document=relative))
     return blocks[:limit] if limit else blocks
 

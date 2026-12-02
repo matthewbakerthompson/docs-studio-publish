@@ -13,6 +13,7 @@ residue here would reach the build.
 """
 
 import hashlib
+import sys
 import unittest
 from pathlib import Path
 
@@ -32,11 +33,16 @@ from docs_studio_publish.quality import (
     entity_adoption_gaps,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-APP_01 = (
-    "DocsStudio/EAFoundations/Standards/application/"
-    "APP-01_application_ownership_must_be_defined.v1.md"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from governance_corpus import corpus_root, missing_root, require_corpus  # noqa: E402
+
+# The governance repository's content, on a private copy (governance_corpus).
+REPO_ROOT = corpus_root() or missing_root()
+
+
+def setUpModule():
+    require_corpus()
+APP_01 = "standards/application/APP-01_application_ownership_must_be_defined.v1.md"
 
 # A real CardWorks-shaped owner and a real evidence type, taken from what the
 # corpus already uses so the fix under test is the fix an author would make.
@@ -277,8 +283,8 @@ class ScopeTest(WriteTestCase):
     def test_paths_outside_the_write_roots_are_refused(self):
         for relative in (
             "README.md",
-            "docs/single_source/chunks/ea_titles.v1.md",
-            "DocsStudio/EAFoundations/Standards/../../../README.md",
+            "chunks/ea_titles.v1.md",
+            "standards/../README.md",
             "/etc/passwd",
             "C:/Windows/win.ini",
         ):

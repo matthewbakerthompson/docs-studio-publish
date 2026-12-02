@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Tuple
 import yaml
 
 from ..parsing import _parse_frontmatter
+from ..governance_repo import TOOLCHAIN_ROOT
 from .fields import (
     ID_KEY_BY_COLLECTION,
     UNREAD_KEYS,
@@ -243,7 +244,7 @@ def _expand_for_display(
             body,
             [],
             False,
-            "Directives are shown unexpanded: scripts/template_engine.py could not be loaded.",
+            "Directives are shown unexpanded: the toolchain's scripts/template_engine.py could not be loaded.",
         )
 
     def _path(key: str) -> Path | None:
@@ -284,7 +285,11 @@ _ENGINE_CACHE: Dict[str, Any] = {}
 
 
 def _template_engine_class(repo_root: Path) -> Any:
-    """Load `scripts/template_engine.py` from the repository being browsed.
+    """Load the toolchain's `scripts/template_engine.py`.
+
+    The engine is the toolchain's, not the governance repository's: the
+    repository being browsed holds content and no code. `repo_root` is kept
+    for callers and is not where the engine is read from.
 
     Loaded by path rather than imported by name for the reason
     `docs_studio_publish.parsing` takes its root as a parameter: `scripts/` is
@@ -293,7 +298,7 @@ def _template_engine_class(repo_root: Path) -> Any:
     `scripts/verify.py` and silently degrades under the CLI would mean the
     surface expanded directives in the test suite and not for the user.
     """
-    source = repo_root / "scripts" / "template_engine.py"
+    source = TOOLCHAIN_ROOT / "scripts" / "template_engine.py"
     key = str(source)
     if key in _ENGINE_CACHE:
         return _ENGINE_CACHE[key]

@@ -11,6 +11,7 @@ so a second opinion cannot appear here without a test failing.
 import hashlib
 import json
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -28,7 +29,15 @@ from docs_studio_publish.authoring.roots import ROOTS, resolve_repo_path
 from docs_studio_publish.lifecycle import GovernancePolicy
 from docs_studio_publish.quality import entity_adoption_gaps
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from governance_corpus import corpus_root, missing_root, require_corpus  # noqa: E402
+
+# The governance repository's content, on a private copy (governance_corpus).
+REPO_ROOT = corpus_root() or missing_root()
+
+
+def setUpModule():
+    require_corpus()
 
 # Keys the plan's section 2.2 dropped or deferred. Named here so that adding one
 # back is a decision someone takes against a failing test rather than a line in
@@ -90,7 +99,7 @@ class ContainmentTest(unittest.TestCase):
 
     def setUp(self):
         self.inside = next(
-            (REPO_ROOT / "DocsStudio/EAFoundations/Standards/application").glob("APP-01*.md")
+            (REPO_ROOT / "standards/application").glob("APP-01*.md")
         )
         self.relative = str(self.inside.relative_to(REPO_ROOT)).replace("\\", "/")
 
@@ -104,7 +113,7 @@ class ContainmentTest(unittest.TestCase):
         )
 
     def test_refuses_traversal_out_of_a_root(self):
-        escape = "DocsStudio/EAFoundations/Standards/../../../README.md"
+        escape = "standards/../README.md"
         self.assertTrue((REPO_ROOT / "README.md").is_file())
         self.assertIsNone(resolve_repo_path(REPO_ROOT, escape))
 
@@ -114,16 +123,16 @@ class ContainmentTest(unittest.TestCase):
             "C:\\Windows\\System32\\note.md",
             "//server/share/note.md",
             "\\\\server\\share\\note.md",
-            "file:DocsStudio/x.md",
+            "file:standards/x.md",
         ):
             with self.subTest(candidate=candidate):
                 self.assertIsNone(resolve_repo_path(REPO_ROOT, candidate))
 
     def test_refuses_a_root_directory_itself(self):
-        self.assertIsNone(resolve_repo_path(REPO_ROOT, "DocsStudio/EAFoundations/Standards"))
+        self.assertIsNone(resolve_repo_path(REPO_ROOT, "standards"))
 
     def test_refuses_a_non_markdown_file_inside_a_root(self):
-        registry = "docs/single_source/chunks/registry/chunk_registry.v1.json"
+        registry = "chunks/registry/chunk_registry.v1.json"
         self.assertTrue((REPO_ROOT / registry).is_file())
         self.assertIsNone(resolve_repo_path(REPO_ROOT, registry))
 
@@ -136,7 +145,7 @@ class ContainmentTest(unittest.TestCase):
         """Resolution happens before containment, which is what catches this."""
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp)
-            root = fake / "DocsStudio/EAFoundations/Standards"
+            root = fake / "standards"
             root.mkdir(parents=True)
             secret = fake / "outside.md"
             secret.write_text("outside the roots", encoding="utf-8")
@@ -146,7 +155,7 @@ class ContainmentTest(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("this platform did not permit creating a symlink")
             self.assertIsNone(
-                resolve_repo_path(fake, "DocsStudio/EAFoundations/Standards/link.md")
+                resolve_repo_path(fake, "standards/link.md")
             )
 
 
@@ -337,7 +346,7 @@ class DocumentReadTest(unittest.TestCase):
         cls.config = load_config(REPO_ROOT)
         cls.path = str(
             next(
-                (REPO_ROOT / "DocsStudio/EAFoundations/Standards/application").glob("APP-01*.md")
+                (REPO_ROOT / "standards/application").glob("APP-01*.md")
             ).relative_to(REPO_ROOT)
         ).replace("\\", "/")
         cls.document = read_document(REPO_ROOT, cls.path, config=cls.config)
@@ -371,7 +380,7 @@ class DocumentReadTest(unittest.TestCase):
     def test_a_non_markdown_file_inside_a_root_is_not_readable(self):
         view = read_document(
             REPO_ROOT,
-            "docs/single_source/chunks/registry/chunk_registry.v1.json",
+            "chunks/registry/chunk_registry.v1.json",
             config=self.config,
         )
         self.assertIsNone(view, "a non-markdown file must not be readable")

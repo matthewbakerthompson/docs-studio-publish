@@ -159,6 +159,9 @@ def content_fingerprint(model: Mapping[str, Any]) -> str:
 def presentation_fingerprint(
     repo_root: Path,
     paths: Sequence[str] = DEFAULT_PRESENTATION_PATHS,
+    *,
+    governance_root: Path | None = None,
+    governance_paths: Sequence[str] = (),
 ) -> Tuple[str, Tuple[str, ...]]:
     """Hash the authored render inputs, returning the digest and what was found.
 
@@ -182,6 +185,18 @@ def presentation_fingerprint(
             continue
         entries.append(f"{relative_path}:{_sha256_hex(candidate.read_bytes())}")
         found.append(relative_path)
+    # The governance repository's own render inputs -- its branded templates --
+    # labelled apart from the toolchain's so the two can never be confused, and
+    # hashed only when a governance root is given, so a fingerprint computed
+    # the old way is byte-for-byte what it was.
+    if governance_root is not None:
+        for relative_path in sorted(governance_paths):
+            candidate = governance_root / relative_path
+            if not candidate.is_file():
+                continue
+            label = f"governance:{relative_path}"
+            entries.append(f"{label}:{_sha256_hex(candidate.read_bytes())}")
+            found.append(label)
     return _sha256_hex("\n".join(entries).encode("utf-8")), tuple(found)
 
 
@@ -288,6 +303,8 @@ def compute_publication_fingerprint(
     repo_root: Path,
     package_dir: Path | None = None,
     presentation_paths: Sequence[str] = DEFAULT_PRESENTATION_PATHS,
+    governance_root: Path | None = None,
+    governance_presentation_paths: Sequence[str] = (),
 ) -> PublicationFingerprint:
     """Build the fingerprint for one model, its render output, and its templates.
 
@@ -296,7 +313,12 @@ def compute_publication_fingerprint(
     rather than silent.
     """
     content = content_fingerprint(model)
-    presentation, inputs = presentation_fingerprint(repo_root, presentation_paths)
+    presentation, inputs = presentation_fingerprint(
+        repo_root,
+        presentation_paths,
+        governance_root=governance_root,
+        governance_paths=governance_presentation_paths,
+    )
     render, render_count = (
         render_fingerprint(package_dir, generated_at=str(model.get("generated_at", "")))
         if package_dir is not None

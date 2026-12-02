@@ -45,7 +45,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Tuple
 
 # Markdown and nothing else. The EA foundation roots hold `.md` exclusively, and
 # the chunk tree holds `.md` plus a registry JSON that is machinery rather than
@@ -86,122 +86,159 @@ class Root:
         return bool(self.collection)
 
 
-_PRINCIPLES = "DocsStudio/EAFoundations/Principles"
-_STANDARDS = "DocsStudio/EAFoundations/Standards"
+#: The layout a governance repository keeps unless its governance.yaml says
+#: otherwise: plain folders by kind. Read by build_roots and configure_roots.
+DEFAULT_LAYOUT: Dict[str, str] = {
+    "principles": "principles",
+    "standards": "standards",
+    "patterns": "patterns",
+    "chunks": "chunks",
+}
 
-ROOTS: Tuple[Root, ...] = (
-    Root("ea_principles", "Principles", "EA foundations", _PRINCIPLES, "principles"),
-    Root("ea_standards", "Standards", "EA foundations", _STANDARDS, "standards"),
-    Root(
-        "ea_patterns",
-        "Patterns",
-        "EA foundations",
-        "DocsStudio/EAFoundations/Patterns",
-        "patterns",
-    ),
-    Root(
-        "ea_pri_business",
-        "Business & strategy",
-        "Principles by domain",
-        f"{_PRINCIPLES}/business_strategy",
-        "principles",
-    ),
-    Root(
-        "ea_pri_simplicity",
-        "Simplicity & reuse",
-        "Principles by domain",
-        f"{_PRINCIPLES}/simplicity_reuse",
-        "principles",
-    ),
-    Root(
-        "ea_pri_security",
-        "Security & risk",
-        "Principles by domain",
-        f"{_PRINCIPLES}/security_risk",
-        "principles",
-    ),
-    Root(
-        "ea_pri_data",
-        "Data as enterprise asset",
-        "Principles by domain",
-        f"{_PRINCIPLES}/data_enterprise",
-        "principles",
-    ),
-    Root(
-        "ea_pri_scalability",
-        "Scalability & resilience",
-        "Principles by domain",
-        f"{_PRINCIPLES}/scalability_resilience",
-        "principles",
-    ),
-    Root(
-        "ea_std_data",
-        "Data architecture",
-        "Standards by domain",
-        f"{_STANDARDS}/data",
-        "standards",
-    ),
-    Root(
-        "ea_std_application",
-        "Application architecture",
-        "Standards by domain",
-        f"{_STANDARDS}/application",
-        "standards",
-    ),
-    Root(
-        "ea_std_integration",
-        "Integration & interface",
-        "Standards by domain",
-        f"{_STANDARDS}/integration",
-        "standards",
-    ),
-    Root(
-        "ea_std_operability",
-        "Operability & lifecycle",
-        "Standards by domain",
-        f"{_STANDARDS}/operability",
-        "standards",
-    ),
-    Root(
-        "ea_std_platform",
-        "Platform & infrastructure",
-        "Standards by domain",
-        f"{_STANDARDS}/platform",
-        "standards",
-    ),
-    Root(
-        "ea_std_security",
-        "Security & risk",
-        "Standards by domain",
-        f"{_STANDARDS}/security",
-        "standards",
-    ),
-    Root(
-        "ea_std_vendor",
-        "Vendor & external",
-        "Standards by domain",
-        f"{_STANDARDS}/vendor",
-        "standards",
-    ),
-    Root(
-        "ea_std_governance",
-        "Governance & risk",
-        "Standards by domain",
-        f"{_STANDARDS}/governance",
-        "standards",
-    ),
-    Root(
-        "single_source_chunks",
-        "Chunks",
-        "Single source",
-        "docs/single_source/chunks",
-    ),
-)
+
+def build_roots(layout: Mapping[str, str]) -> List[Root]:
+    """The roots for a repository whose content folders are `layout`'s."""
+    _PRINCIPLES = layout["principles"]
+    _STANDARDS = layout["standards"]
+    _PATTERNS = layout["patterns"]
+    _CHUNKS = layout["chunks"]
+    return [
+        Root("ea_principles", "Principles", "EA foundations", _PRINCIPLES, "principles"),
+        Root("ea_standards", "Standards", "EA foundations", _STANDARDS, "standards"),
+        Root(
+            "ea_patterns",
+            "Patterns",
+            "EA foundations",
+            _PATTERNS,
+            "patterns",
+        ),
+        Root(
+            "ea_pri_business",
+            "Business & strategy",
+            "Principles by domain",
+            f"{_PRINCIPLES}/business_strategy",
+            "principles",
+        ),
+        Root(
+            "ea_pri_simplicity",
+            "Simplicity & reuse",
+            "Principles by domain",
+            f"{_PRINCIPLES}/simplicity_reuse",
+            "principles",
+        ),
+        Root(
+            "ea_pri_security",
+            "Security & risk",
+            "Principles by domain",
+            f"{_PRINCIPLES}/security_risk",
+            "principles",
+        ),
+        Root(
+            "ea_pri_data",
+            "Data as enterprise asset",
+            "Principles by domain",
+            f"{_PRINCIPLES}/data_enterprise",
+            "principles",
+        ),
+        Root(
+            "ea_pri_scalability",
+            "Scalability & resilience",
+            "Principles by domain",
+            f"{_PRINCIPLES}/scalability_resilience",
+            "principles",
+        ),
+        Root(
+            "ea_std_data",
+            "Data architecture",
+            "Standards by domain",
+            f"{_STANDARDS}/data",
+            "standards",
+        ),
+        Root(
+            "ea_std_application",
+            "Application architecture",
+            "Standards by domain",
+            f"{_STANDARDS}/application",
+            "standards",
+        ),
+        Root(
+            "ea_std_integration",
+            "Integration & interface",
+            "Standards by domain",
+            f"{_STANDARDS}/integration",
+            "standards",
+        ),
+        Root(
+            "ea_std_operability",
+            "Operability & lifecycle",
+            "Standards by domain",
+            f"{_STANDARDS}/operability",
+            "standards",
+        ),
+        Root(
+            "ea_std_platform",
+            "Platform & infrastructure",
+            "Standards by domain",
+            f"{_STANDARDS}/platform",
+            "standards",
+        ),
+        Root(
+            "ea_std_security",
+            "Security & risk",
+            "Standards by domain",
+            f"{_STANDARDS}/security",
+            "standards",
+        ),
+        Root(
+            "ea_std_vendor",
+            "Vendor & external",
+            "Standards by domain",
+            f"{_STANDARDS}/vendor",
+            "standards",
+        ),
+        Root(
+            "ea_std_governance",
+            "Governance & risk",
+            "Standards by domain",
+            f"{_STANDARDS}/governance",
+            "standards",
+        ),
+        Root(
+            "single_source_chunks",
+            "Chunks",
+            "Single source",
+            _CHUNKS,
+        ),
+    ]
+
+
+#: Declared once and served to the front end from `/api/model`. A list, and
+#: rebuilt in place by configure_roots, so every module that imported it sees
+#: the governance repository's folders without importing it again.
+ROOTS: List[Root] = build_roots(DEFAULT_LAYOUT)
+
 
 DEFAULT_ROOT_KEY = "ea_standards"
 
 
 _BY_KEY: Dict[str, Root] = {root.key: root for root in ROOTS}
+
+
+def configure_roots(manifest: Any) -> List[Root]:
+    """Point the roots at a governance repository's folders, from its manifest.
+
+    A folder the manifest does not name keeps its default. Updates ROOTS and
+    the key index in place and returns the roots.
+    """
+    layout = dict(DEFAULT_LAYOUT)
+    for key in layout:
+        rel = manifest.rel(key) if manifest is not None else None
+        if rel:
+            layout[key] = rel
+    ROOTS[:] = build_roots(layout)
+    _BY_KEY.clear()
+    _BY_KEY.update({root.key: root for root in ROOTS})
+    return list(ROOTS)
 
 
 def root_by_key(key: str) -> Root | None:

@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
+from .governance_repo import TOOLCHAIN_ROOT, find_governance_root
 from .builder import build_publish_package
 from .config import PublishConfig, load_publish_config, load_target_config, read_config_file
 from .credentials import (
@@ -77,6 +78,15 @@ def _build_parser() -> argparse.ArgumentParser:
 
     build = subparsers.add_parser("build", help="Build the Docs Studio publish package.")
     build.add_argument("--config", required=True, type=Path)
+    build.add_argument(
+        "--governance-root",
+        type=Path,
+        default=None,
+        help=(
+            "The governance repository to build (a folder with governance.yaml). "
+            "Default: DOCS_STUDIO_GOVERNANCE_ROOT, else the one around --config."
+        ),
+    )
     build.add_argument("--timeout", default=300, type=int)
     build.add_argument(
         "--no-pandoc",
@@ -190,9 +200,9 @@ def _add_author_parser(subparsers: Any) -> None:
         type=Path,
         default=None,
         help=(
-            "Build config supplying the lifecycle vocabulary, the source globs and "
-            "the template engine roots (default: "
-            "docs/single_source/doc_system_config.v1.json)."
+            "Publish config supplying the lifecycle vocabulary (default: the one "
+            "the governance repository's governance.yaml names). Content paths and "
+            "template engine roots come from governance.yaml."
         ),
     )
     author.add_argument(
@@ -457,12 +467,23 @@ def _add_target_arguments(subparser: argparse.ArgumentParser) -> None:
 
 
 def _handle_build(args: argparse.Namespace) -> Dict[str, Any]:
+    # With a governance repository, the toolchain's build script runs inside
+    # it. Without one, the working directory is both, as it always was.
+    governance_root = find_governance_root(
+        getattr(args, "governance_root", None), start=Path(args.config).resolve().parent
+    )
+    split = (
+        {"toolchain_root": TOOLCHAIN_ROOT, "governance_root": governance_root}
+        if governance_root is not None
+        else {}
+    )
     return build_publish_package(
         repo_root=Path.cwd(),
         config_path=Path(args.config),
         timeout=args.timeout,
         with_pandoc=not args.no_pandoc,
         strict_exports=args.strict_exports,
+        **split,
     ).to_dict()
 
 

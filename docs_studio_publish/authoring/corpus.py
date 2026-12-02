@@ -62,6 +62,7 @@ from ..parsing import (
 from ..process import run_hidden
 from ..quality import adoption_summary, entity_adoption_gaps
 from .fields import spec_to_dict, vocabularies
+from ..governance_repo import MANIFEST_NAME, GovernanceRepoError, apply_manifest, load_manifest
 from .roots import DEFAULT_ROOT_KEY, READABLE_SUFFIXES, ROOTS, root_groups
 
 DEFAULT_CONFIG_PATH = "docs/single_source/doc_system_config.v1.json"
@@ -150,12 +151,25 @@ def load_config(repo_root: Path, config_path: Path | None = None) -> Dict[str, A
     to the built-in defaults is the safe position, and a surface that refused to
     start over a config typo would send someone looking in the wrong place.
     """
-    path = config_path or (repo_root / DEFAULT_CONFIG_PATH)
+    manifest = _manifest(repo_root)
+    default = manifest.publish_config if manifest is not None else (repo_root / DEFAULT_CONFIG_PATH)
+    path = config_path or default
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    return raw if isinstance(raw, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    # A governance repository's publish config holds publishing settings only;
+    # its content paths and template engine roots come from governance.yaml.
+    return apply_manifest(raw, manifest) if manifest is not None else raw
+
+
+def _manifest(repo_root: Path) -> Any:
+    try:
+        return load_manifest(repo_root) if (repo_root / MANIFEST_NAME).is_file() else None
+    except GovernanceRepoError:
+        return None
 
 
 def model_artifact_path(repo_root: Path, config: Dict[str, Any]) -> Path:

@@ -1,13 +1,16 @@
 {
   "version": "1",
   "approver_group": "Enterprise Architecture Leadership",
+  "_governance_prefixes_comment": "Folders of the governance repository whose changes need approval whatever they do to the output. With --governance-root the approval CLI reads them from governance.yaml instead; these are the same folders for the standard layout.",
   "governance_prefixes": [
-    "docs/EAFoundations/Principles/",
-    "docs/EAFoundations/Standards/",
-    "docs/EAFoundations/Patterns/",
-    "DocsStudio/EAFoundations/Principles/",
-    "DocsStudio/EAFoundations/Standards/",
-    "DocsStudio/EAFoundations/Patterns/"
+    "branding/",
+    "chunks/",
+    "documents/",
+    "fragments/",
+    "patterns/",
+    "principles/",
+    "standards/",
+    "templates/"
   ],
   "azure_devops": {
     "organization": "https://dev.azure.com/your-org",

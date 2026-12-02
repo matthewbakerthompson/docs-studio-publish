@@ -58,6 +58,21 @@ def build_module():
 
 BUILD = build_module()
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from governance_corpus import corpus_root  # noqa: E402
+
+# The governance repository, on a private copy; None when there is none.
+GOVERNANCE_ROOT = corpus_root()
+
+
+def governance_config():
+    """The governance repository's publish config, with its manifest's paths."""
+    from docs_studio_publish.governance_repo import apply_manifest, load_manifest
+
+    manifest = load_manifest(GOVERNANCE_ROOT)
+    return apply_manifest(json.loads(manifest.publish_config.read_text(encoding="utf-8")), manifest)
+
+
 DOCUMENT = """\
 # Pattern
 
@@ -403,20 +418,19 @@ class PublishedSourceDocumentsTest(unittest.TestCase):
 
     def config(self, collections):
         return {
-            "source_of_truth": {"patterns_glob": "DocsStudio/EAFoundations/Patterns/PAT-*.md"},
+            "source_of_truth": {"patterns_glob": "patterns/PAT-*.md"},
             "export_profiles": {"include_source_documents": collections},
         }
 
+    @unittest.skipIf(GOVERNANCE_ROOT is None, "no governance repository; see scripts/testing/governance_corpus.py")
     def test_the_patterns_are_published_by_the_real_configuration(self):
-        cfg = json.loads(
-            (REPO_ROOT / "docs/single_source/doc_system_config.v1.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        cfg = governance_config()
         self.assertIn("patterns", cfg["export_profiles"]["include_source_documents"])
-        found = BUILD.collect_source_documents(cfg)
-        self.assertEqual(len(found), 12)
-        self.assertTrue(all(path.name.startswith("PAT-") for path in found))
+        with mock.patch.object(BUILD, "ROOT", GOVERNANCE_ROOT):
+            found = BUILD.collect_source_documents(cfg)
+        every_pattern = sorted((GOVERNANCE_ROOT / "patterns").glob("PAT-*.md"))
+        self.assertTrue(every_pattern)
+        self.assertEqual(sorted(found), every_pattern)
 
     def test_nothing_is_published_when_nothing_is_requested(self):
         self.assertEqual(BUILD.collect_source_documents(self.config([])), [])
@@ -425,8 +439,9 @@ class PublishedSourceDocumentsTest(unittest.TestCase):
         with mock.patch.object(BUILD.sys, "stderr"):
             self.assertEqual(BUILD.collect_source_documents(self.config(["nonsense"])), [])
 
+    @unittest.skipIf(GOVERNANCE_ROOT is None, "no governance repository; see scripts/testing/governance_corpus.py")
     def test_the_published_copy_is_a_copy_and_the_source_is_untouched(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(BUILD, "ROOT", GOVERNANCE_ROOT):
             ctx = BUILD.BuildContext(
                 config={},
                 out_root=Path(tmp),
@@ -435,16 +450,12 @@ class PublishedSourceDocumentsTest(unittest.TestCase):
                 docs_dir=Path(tmp) / "documents",
                 sharepoint_dir=Path(tmp) / "package",
             )
-            cfg = json.loads(
-                (REPO_ROOT / "docs/single_source/doc_system_config.v1.json").read_text(
-                    encoding="utf-8"
-                )
-            )
+            cfg = governance_config()
             published = BUILD.publish_source_documents(ctx, cfg)
-            self.assertEqual(len(published), 12)
+            self.assertEqual(len(published), len(list((GOVERNANCE_ROOT / "patterns").glob("PAT-*.md"))))
             for copy in published:
                 with self.subTest(document=copy.name):
-                    original = REPO_ROOT / "DocsStudio/EAFoundations/Patterns" / copy.name
+                    original = GOVERNANCE_ROOT / "patterns" / copy.name
                     self.assertEqual(
                         copy.read_text(encoding="utf-8"),
                         original.read_text(encoding="utf-8"),

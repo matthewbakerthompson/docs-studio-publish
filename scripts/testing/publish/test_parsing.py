@@ -13,7 +13,7 @@ that, and it is the assertion that fails loudly if the single-file and batch
 paths ever drift apart.
 """
 
-import json
+import sys
 import unittest
 from pathlib import Path
 
@@ -28,12 +28,18 @@ from docs_studio_publish.parsing import (
     parse_standard_file,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SOURCE_OF_TRUTH = json.loads(
-    (REPO_ROOT / "docs" / "single_source" / "doc_system_config.v1.json").read_text(
-        encoding="utf-8"
-    )
-)["source_of_truth"]
+from docs_studio_publish.governance_repo import apply_manifest, load_manifest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from governance_corpus import corpus_root  # noqa: E402
+
+# The governance repository's content, on a private copy, and the globs its
+# manifest gives the build. None when no governance repository is available,
+# in which case only the corpus test below is skipped.
+REPO_ROOT = corpus_root()
+SOURCE_OF_TRUTH = (
+    apply_manifest({}, load_manifest(REPO_ROOT))["source_of_truth"] if REPO_ROOT else {}
+)
 
 
 class StatementExtractionRegressionTest(unittest.TestCase):
@@ -106,6 +112,7 @@ class StatementExtractionRegressionTest(unittest.TestCase):
         )
 
 
+@unittest.skipIf(REPO_ROOT is None, "no governance repository to parse; see scripts/testing/governance_corpus.py")
 class SingleFileMatchesBatchTest(unittest.TestCase):
     """Parsing one file must equal what the batch parse produced for that file.
 

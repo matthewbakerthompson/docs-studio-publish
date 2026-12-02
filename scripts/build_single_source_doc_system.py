@@ -59,13 +59,21 @@ except Exception:  # pragma: no cover
     LETTER = None  # type: ignore
     canvas = None  # type: ignore
 
-ROOT = Path(__file__).resolve().parent.parent
+#: This toolchain's own checkout: the package, the pinned export toolchain,
+#: the diagram renderer and the default export templates.
+TOOL_ROOT = Path(__file__).resolve().parent.parent
+
+#: The governance repository being built. Every content, config and output
+#: path resolves against it. It starts as the toolchain's checkout, which is
+#: what a test importing this module sees; main() repoints it at the
+#: governance repository it finds (see docs_studio_publish/governance_repo.py).
+ROOT = TOOL_ROOT
 
 # Importable without installing the package, so a bare checkout can still build.
 # Done before the first first-party import because `template_engine` reads
 # frontmatter through the package too, and one frontmatter parser is the point.
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if str(TOOL_ROOT) not in sys.path:
+    sys.path.insert(0, str(TOOL_ROOT))
 
 from template_engine import TemplateEngine  # noqa: E402
 
@@ -78,6 +86,13 @@ from docs_studio_publish.diagrams import (  # noqa: E402
     rewrite_markdown,
 )
 from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
+from docs_studio_publish.governance_repo import (  # noqa: E402
+    GovernanceRepoError,
+    apply_manifest,
+    describe as describe_governance_repo,
+    find_governance_root,
+    load_manifest,
+)
 from docs_studio_publish.lifecycle import GovernancePolicy, apply_status  # noqa: E402
 from docs_studio_publish.model import MODEL_SCHEMA_VERSION, validate_model_schema  # noqa: E402
 from docs_studio_publish.parsing import (  # noqa: E402
@@ -102,13 +117,19 @@ from docs_studio_publish.toolchain import (  # noqa: E402
     resolve_launch_argv,
 )
 
-CONFIG_PATH = ROOT / "docs" / "single_source" / "doc_system_config.v1.json"
-
-EXPORT_TEMPLATES_DIR = ROOT / "docs" / "single_source" / "export_templates"
-FRAGMENTS_DIR = ROOT / "docs" / "single_source" / "fragments"
+# The toolchain's default export templates. A governance repository that names
+# its own (`paths.export_templates` in governance.yaml) replaces them for its
+# build; see configure_export_templates.
+EXPORT_TEMPLATES_DIR = TOOL_ROOT / "docs" / "single_source" / "export_templates"
+FRAGMENTS_DIR = TOOL_ROOT / "docs" / "single_source" / "fragments"
 REFERENCE_DOCX = EXPORT_TEMPLATES_DIR / "reference.docx"
 EXPORT_CSS = EXPORT_TEMPLATES_DIR / "export.css"
 EXPORT_HTML_TEMPLATE = EXPORT_TEMPLATES_DIR / "export_template.html"
+
+# Where the build writes the standards table it regenerates from the documents,
+# relative to the outputs root. Under the outputs because it is generated: a
+# governance repository does not commit it.
+REGENERATED_CATALOG_CSV = "catalog/standards_catalog.enterprise.v1.csv"
 
 
 @dataclass
@@ -168,14 +189,6 @@ def _standards_from_csv(csv_path: Path) -> List[Dict[str, Any]]:
     return standards
 
 
-def _resolve_source_with_fallback(primary_rel: str, fallback_rel: str) -> Path:
-    primary = ROOT / primary_rel
-    if primary.exists():
-        return primary
-    fallback = ROOT / fallback_rel
-    return fallback
-
-
 def ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
@@ -190,11 +203,12 @@ def write_json(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def get_source_commit() -> str:
+def get_source_commit(root: Path | None = None) -> str:
+    """The commit a checkout is at: the governance repository's by default."""
     try:
         proc = run_hidden(
             ["git", "rev-parse", "HEAD"],
-            cwd=str(ROOT),
+            cwd=str(root or ROOT),
             capture_output=True,
             text=True,
             timeout=10,
@@ -226,38 +240,33 @@ def compute_bundle_hash(paths: Iterable[Path]) -> str:
 
 def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
     src = cfg["source_of_truth"]
-    standards_csv_path = _resolve_source_with_fallback(
-        src["standards_catalog_csv"],
-        "docs/EAFoundations/Standards/standards_catalog.enterprise.v1.csv",
-    )
-    patterns_glob = src["patterns_glob"]
-    if not (ROOT / patterns_glob).parent.exists():
-        patterns_glob = "DocsStudio/EAFoundations/Patterns/PAT-*.md"
+    # The consolidated principles file and the standards CSV are fallbacks for a
+    # repository with no individual documents. A governance repository read
+    # through its manifest has the documents and configures neither.
+    patterns_glob = src.get("patterns_glob", "")
+    if not patterns_glob or not (ROOT / patterns_glob).parent.exists():
+        raise SystemExit(f"[build] No patterns folder at {ROOT / (patterns_glob or '<unset>')}")
 
     principles_individual_glob = src.get("principles_individual_glob", "")
     if principles_individual_glob and list(ROOT.glob(principles_individual_glob)):
         principles = parse_individual_principles(principles_individual_glob, root=ROOT)
         print(f"[build] Loaded {len(principles)} principles from individual files")
-    else:
-        principles_path = _resolve_source_with_fallback(
-            src.get("principles_markdown", ""),
-            "docs/EAFoundations/Principles/standards_principles.md",
-        )
-        principles = parse_principles_md(principles_path)
+    elif src.get("principles_markdown"):
+        principles = parse_principles_md(ROOT / src["principles_markdown"])
         print(f"[build] Loaded {len(principles)} principles from consolidated markdown")
+    else:
+        raise SystemExit(f"[build] No principle documents match {principles_individual_glob!r} under {ROOT}")
 
     patterns = parse_patterns(patterns_glob, root=ROOT)
 
     individual_glob = src.get("standards_individual_glob", "")
-    if individual_glob:
-        found = list(ROOT.glob(individual_glob))
-        if found:
-            standards = parse_individual_standards(individual_glob, root=ROOT)
-            print(f"[build] Loaded {len(standards)} standards from individual files")
-        else:
-            standards = _standards_from_csv(standards_csv_path)
+    if individual_glob and list(ROOT.glob(individual_glob)):
+        standards = parse_individual_standards(individual_glob, root=ROOT)
+        print(f"[build] Loaded {len(standards)} standards from individual files")
+    elif src.get("standards_catalog_csv"):
+        standards = _standards_from_csv(ROOT / src["standards_catalog_csv"])
     else:
-        standards = _standards_from_csv(standards_csv_path)
+        raise SystemExit(f"[build] No standard documents match {individual_glob!r} under {ROOT}")
 
     # Normalized before anything reads the model, so every downstream consumer
     # sees one vocabulary and no target has to know that the inherited content
@@ -664,7 +673,7 @@ def declared_pdf_engine_name() -> str | None:
     toolchain check -- fail with the wrong diagnosis.
     """
     try:
-        return load_export_toolchain(ROOT).pdf_engine.name
+        return load_export_toolchain(TOOL_ROOT).pdf_engine.name
     except ExportToolchainError:
         return None
 
@@ -1067,7 +1076,7 @@ def prepare_diagrams(
     )
     try:
         stage.report = render_diagrams(
-            every_block, out_dir=asset_dir, formats=asset_formats, repo_root=ROOT
+            every_block, out_dir=asset_dir, formats=asset_formats, repo_root=TOOL_ROOT
         )
     except DiagramRenderUnavailable as exc:
         stage.unavailable = exc.message
@@ -1307,7 +1316,7 @@ def describe_export_toolchain(
     and "the wrong renderer is installed" are different findings.
     """
     try:
-        toolchain = load_export_toolchain(ROOT)
+        toolchain = load_export_toolchain(TOOL_ROOT)
     except ExportToolchainError as exc:
         return {"ok": False, "verified": False, "error": exc.to_dict()}, ["declaration"]
 
@@ -1498,9 +1507,11 @@ def build_context(cfg: Dict[str, Any]) -> BuildContext:
 
     global_tpl_cfg = cfg.get("template_engine", {}).get("global_variables", {})
     tpl_cfg = cfg.get("template_engine", {})
-    fragments_root = FRAGMENTS_DIR if FRAGMENTS_DIR.exists() else None
-    chunks_root_cfg = str(tpl_cfg.get("chunks_root") or "docs/single_source/chunks")
-    chunk_registry_cfg = str(tpl_cfg.get("chunk_registry_path") or "docs/single_source/chunks/registry/chunk_registry.v1.json")
+    fragments_cfg = tpl_cfg.get("fragments_root")
+    fragments_dir = (ROOT / fragments_cfg).resolve() if fragments_cfg else FRAGMENTS_DIR
+    fragments_root = fragments_dir if fragments_dir.exists() else None
+    chunks_root_cfg = str(tpl_cfg.get("chunks_root") or "chunks")
+    chunk_registry_cfg = str(tpl_cfg.get("chunk_registry_path") or "chunks/registry/chunk_registry.v1.json")
     chunks_root = (ROOT / chunks_root_cfg).resolve()
     chunk_registry_path = (ROOT / chunk_registry_cfg).resolve()
     engine = TemplateEngine(
@@ -1542,9 +1553,77 @@ def _process_template_sources(ctx: BuildContext, md_targets: List[Path]) -> List
     return processed
 
 
+def configure_export_templates(cfg: Dict[str, Any]) -> List[str]:
+    """Point the exporters at the governance repository's branded templates.
+
+    Each template the build config names, and that exists, replaces the
+    toolchain's default; one it does not name keeps the default. Returns a line
+    per template saying which was used, for the build log.
+    """
+    global REFERENCE_DOCX, EXPORT_CSS, EXPORT_HTML_TEMPLATE
+    configured = (cfg.get("export_profiles") or {}).get("templates") or {}
+    chosen = {
+        "reference_docx": REFERENCE_DOCX,
+        "export_css": EXPORT_CSS,
+        "export_html_template": EXPORT_HTML_TEMPLATE,
+    }
+    lines = []
+    for key in chosen:
+        rel = configured.get(key)
+        candidate = (ROOT / rel) if rel else None
+        if candidate is not None and candidate.is_file():
+            chosen[key] = candidate
+            lines.append(f"{key}: {rel} (governance repository)")
+        else:
+            lines.append(f"{key}: toolchain default")
+    REFERENCE_DOCX = chosen["reference_docx"]
+    EXPORT_CSS = chosen["export_css"]
+    EXPORT_HTML_TEMPLATE = chosen["export_html_template"]
+    return lines
+
+
+def resolve_build_config(config_arg: str | None, governance_root_arg: str | None) -> Dict[str, Any]:
+    """Find the governance repository, point ROOT at it, and return its config.
+
+    The publish config holds publishing settings; the manifest supplies the
+    content paths, export templates and document variables (apply_manifest).
+    A config with no governance repository around it is read as written, with
+    its paths relative to this toolchain's checkout.
+    """
+    global ROOT
+    start = Path(config_arg).resolve().parent if config_arg else None
+    gov_root = find_governance_root(governance_root_arg, start=start)
+    if gov_root is None:
+        if not config_arg:
+            raise GovernanceRepoError(
+                "no governance repository found: pass --governance-root, set "
+                "DOCS_STUDIO_GOVERNANCE_ROOT, or run from inside one (a folder with governance.yaml)"
+            )
+        return read_json(Path(config_arg))
+    manifest = load_manifest(gov_root)
+    ROOT = gov_root
+    config_path = Path(config_arg) if config_arg else manifest.publish_config
+    print(f"[build] Governance repository: {describe_governance_repo(manifest)}")
+    return apply_manifest(read_json(config_path), manifest)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build single source documentation outputs")
-    ap.add_argument("--config", type=str, default=str(CONFIG_PATH))
+    ap.add_argument(
+        "--governance-root",
+        type=str,
+        default=None,
+        help=(
+            "The governance repository to build (a folder with governance.yaml). "
+            "Default: DOCS_STUDIO_GOVERNANCE_ROOT, else the one around --config or the working directory"
+        ),
+    )
+    ap.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="The publish config. Default: the one governance.yaml names (paths.publish_config)",
+    )
     ap.add_argument("--with-pandoc", action="store_true", help="Attempt DOCX/PDF/HTML exports with pandoc + branded templates")
     ap.add_argument(
         "--skip-quality-gate",
@@ -1570,7 +1649,13 @@ def main() -> int:
     )
     args = ap.parse_args()
 
-    cfg = read_json(Path(args.config))
+    try:
+        cfg = resolve_build_config(args.config, args.governance_root)
+    except GovernanceRepoError as exc:
+        print(f"[build] {exc}", file=sys.stderr)
+        return 4
+    for line in configure_export_templates(cfg):
+        print(f"[build] Export template {line}")
     ctx = build_context(cfg)
     ensure_dir(ctx.out_root)
     ensure_dir(ctx.docs_dir)
@@ -1607,9 +1692,10 @@ def main() -> int:
     src = cfg["source_of_truth"]
     individual_glob = src.get("standards_individual_glob", "")
     if individual_glob and model.get("standards"):
-        csv_regen_path = ROOT / src.get("standards_catalog_csv_regen",
-            src.get("standards_catalog_csv",
-                     "docs/EAFoundations/Standards/standards_catalog.enterprise.v1.csv"))
+        # Written beside the model unless a config still names a committed
+        # location for it, which only a repository that keeps one does.
+        regen_rel = src.get("standards_catalog_csv_regen") or src.get("standards_catalog_csv")
+        csv_regen_path = (ROOT / regen_rel) if regen_rel else (ctx.out_root / REGENERATED_CATALOG_CSV)
         regenerate_csv_index(model["standards"], csv_regen_path)
 
     print("[build] Rendering HTML site...")
@@ -1706,6 +1792,9 @@ def main() -> int:
         "ok": not (strict_export_failure or strict_toolchain_failure),
         "generated_at": model.get("generated_at"),
         "source_commit": get_source_commit(),
+        # The toolchain that built it. The governance repository pins it; the
+        # two commits together say exactly what produced the outputs.
+        "toolchain_commit": get_source_commit(TOOL_ROOT),
         "counts": model.get("counts"),
         "paths": {
             "model_json": str(ctx.model_path.relative_to(ROOT)).replace("\\", "/"),

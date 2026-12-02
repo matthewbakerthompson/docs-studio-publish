@@ -13,6 +13,7 @@ path is reached at all.
 
 import re
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -32,7 +33,15 @@ from docs_studio_publish.authoring.server import (
     write_permission,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from governance_corpus import corpus_root, missing_root, require_corpus  # noqa: E402
+
+# The governance repository's content, on a private copy (governance_corpus).
+REPO_ROOT = corpus_root() or missing_root()
+
+
+def setUpModule():
+    require_corpus()
 PORT = 54321
 TOKEN = "a-token-for-this-run"
 # Verbs this surface has never implemented. POST is not among them: it is the
@@ -109,7 +118,7 @@ class RoutingTest(unittest.TestCase):
     def test_a_traversal_attempt_is_refused(self):
         response = get(
             self.session,
-            "/api/file?path=DocsStudio/EAFoundations/Standards/../../../README.md",
+            "/api/file?path=standards/../README.md",
         )
         self.assertEqual(response.status, 404)
 
@@ -289,7 +298,7 @@ class OneWayToWriteTest(unittest.TestCase):
         grew a `write_text` somewhere convenient fails the suite.
         """
         markers = ("write_text(", "write_bytes(", "os.replace", ".mkdir(", "shutil.")
-        package = REPO_ROOT / "docs_studio_publish" / "authoring"
+        package = Path(__file__).resolve().parents[3] / "docs_studio_publish" / "authoring"
         for path in sorted(package.rglob("*.py")):
             if path.name == "writes.py":
                 continue

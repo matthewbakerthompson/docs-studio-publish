@@ -45,19 +45,33 @@ from typing import Any, Dict, Sequence, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from governance_checkout import build_config, locate, missing_message  # noqa: E402
+
+#: The governance repository whose content this measures (governance_checkout).
+GOVERNANCE_ROOT = locate()
+if GOVERNANCE_ROOT is None:
+    raise SystemExit(missing_message())
 
 from docs_studio_publish.fingerprint import compute_publication_fingerprint  # noqa: E402
 from docs_studio_publish.model import load_model  # noqa: E402
 from docs_studio_publish.process import run_hidden  # noqa: E402
 
 BUILD_SCRIPT = REPO_ROOT / "scripts/build_single_source_doc_system.py"
-CONFIG_PATH = REPO_ROOT / "docs/single_source/doc_system_config.v1.json"
-SCRATCH = REPO_ROOT / "artifacts/digest_proof"
+# The governance repository's publish config, as written: the build applies the
+# manifest itself, so a variant of it is still a governance repository's config.
+CONFIG_PATH = __import__("docs_studio_publish.governance_repo", fromlist=["load_manifest"]).load_manifest(
+    GOVERNANCE_ROOT
+).publish_config
+# Under the governance repository, because the build resolves globs against it.
+SCRATCH = GOVERNANCE_ROOT / "artifacts/digest_proof"
 
 # Read from the config rather than restated, so a renamed output directory breaks the
 # build's own path resolution and not this script's copy of it.
 _OUTPUTS = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))["outputs"]
-OUT_ROOT = REPO_ROOT / _OUTPUTS["root"]
+OUT_ROOT = GOVERNANCE_ROOT / _OUTPUTS["root"]
 MODEL_PATH = OUT_ROOT / _OUTPUTS["model_json"]
 PACKAGE_DIR = OUT_ROOT / _OUTPUTS["sharepoint_package_dir"]
 DOCUMENTS_DIR = OUT_ROOT / _OUTPUTS["documents_dir"]
@@ -71,13 +85,12 @@ EDIT_LINE = "    proof_node[Digest proof node]"
 
 
 def copy_patterns(destination: Path) -> list[Path]:
-    source_glob = (json.loads(CONFIG_PATH.read_text(encoding="utf-8"))["source_of_truth"]
-                   ["patterns_glob"])
+    source_glob = build_config(GOVERNANCE_ROOT)["source_of_truth"]["patterns_glob"]
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
     copied = []
-    for path in sorted(REPO_ROOT.glob(source_glob)):
+    for path in sorted(GOVERNANCE_ROOT.glob(source_glob)):
         target = destination / path.name
         shutil.copy2(path, target)
         copied.append(target)
@@ -88,7 +101,7 @@ def variant_config(
     directory: Path, patterns_glob: str, *, name: str = "config", source_documents: Any = None
 ) -> Path:
     payload = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    payload["source_of_truth"]["patterns_glob"] = patterns_glob
+    payload.setdefault("source_of_truth", {})["patterns_glob"] = patterns_glob
     if source_documents is not None:
         payload.setdefault("export_profiles", {})["include_source_documents"] = source_documents
     target = directory / f"{name}.json"
@@ -121,8 +134,9 @@ def build(config: Path, *, cold: bool) -> float:
             shutil.rmtree(stale)
     started = time.time()
     completed = run_hidden(
-        [sys.executable, str(BUILD_SCRIPT), "--with-pandoc", "--config", str(config)],
-        cwd=str(REPO_ROOT),
+        [sys.executable, str(BUILD_SCRIPT), "--with-pandoc", "--config", str(config),
+         "--governance-root", str(GOVERNANCE_ROOT)],
+        cwd=str(GOVERNANCE_ROOT),
         capture_output=True,
         text=True,
         timeout=1800,
@@ -159,7 +173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="docs-studio-digest-") as tmp:
         copied = copy_patterns(SCRATCH)
-        scratch_glob = f"{SCRATCH.relative_to(REPO_ROOT).as_posix()}/PAT-*.md"
+        scratch_glob = f"{SCRATCH.relative_to(GOVERNANCE_ROOT).as_posix()}/PAT-*.md"
         config = variant_config(Path(tmp), scratch_glob)
         before_config = variant_config(Path(tmp), scratch_glob, name="pre", source_documents=[])
 

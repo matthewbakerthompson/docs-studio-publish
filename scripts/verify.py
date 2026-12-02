@@ -63,10 +63,17 @@ for _extra in (str(REPO_ROOT), str(REPO_ROOT / "scripts"), str(REPO_ROOT / "scri
         sys.path.insert(0, _extra)
 
 from docs_studio_publish.process import run_hidden  # noqa: E402
+from governance_checkout import build_config, locate, missing_message  # noqa: E402
 
 BUILD_SCRIPT = REPO_ROOT / "scripts/build_single_source_doc_system.py"
-DOCUMENTS_DIR = REPO_ROOT / "artifacts/doc_system/documents"
-BUILD_SUMMARY = REPO_ROOT / "artifacts/doc_system/build_summary.v1.json"
+
+#: The governance repository this run builds and checks, set by main(). The
+#: build writes its outputs there, so the PDF phase reads them there too.
+GOVERNANCE_ROOT: Path | None = None
+
+
+def documents_dir() -> Path:
+    return (GOVERNANCE_ROOT or REPO_ROOT) / "artifacts/doc_system/documents"
 
 STATUS_OK = "ok"
 STATUS_FAILED = "failed"
@@ -158,11 +165,20 @@ class PhaseResult:
         }
 
 
-DOC_SYSTEM_CONFIG = REPO_ROOT / "docs/single_source/doc_system_config.v1.json"
+def governance_config() -> Dict[str, Any]:
+    """The governance repository's build config, or empty without one."""
+    if GOVERNANCE_ROOT is None:
+        return {}
+    try:
+        return build_config(GOVERNANCE_ROOT)
+    except (OSError, ValueError):
+        return {}
 
 
 def markdown_files() -> List[Path]:
-    """Every authored markdown file, which is what the static checks cover."""
+    """Every markdown file in this repository: its own documentation, which is
+    what the link check covers. Governance content is checked in its own
+    repository."""
     files = sorted(REPO_ROOT.glob("*.md"))
     files += sorted(p for p in (REPO_ROOT / "docs").rglob("*.md") if p.is_file())
     return files
@@ -172,7 +188,7 @@ def published_source_documents() -> List[Path]:
     """Authored documents the build publishes and exports as documents themselves.
 
     Separate from `markdown_files` because the two are checked for different
-    things. These are governance content under `DocsStudio/`, and their links are
+    things. These are governance content in the governance repository, and their links are
     written for a document library rather than for a repository browser, so the
     link phase would report breakage that is not there. Their diagrams, though, are
     now rendered into published PDFs -- so the mermaid parse check has to see them,
@@ -181,9 +197,8 @@ def published_source_documents() -> List[Path]:
     Read from the build config, so this follows the same declaration the build
     follows instead of a second copy of the glob.
     """
-    try:
-        config = json.loads(DOC_SYSTEM_CONFIG.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    config = governance_config()
+    if not config:
         return []
     source = config.get("source_of_truth") or {}
     profiles = config.get("export_profiles") or {}
@@ -193,7 +208,7 @@ def published_source_documents() -> List[Path]:
     for collection in profiles.get("include_source_documents") or []:
         pattern = source.get(keys.get(str(collection), ""))
         if pattern:
-            files.extend(sorted(REPO_ROOT.glob(pattern)))
+            files.extend(sorted(GOVERNANCE_ROOT.glob(pattern)))
     return files
 
 
@@ -206,15 +221,11 @@ def composed_roots() -> List[Path]:
     that are not paths at all. Read from the build config rather than hardcoded,
     so moving a root moves the exclusion with it.
     """
-    roots = ["docs/single_source/fragments", "docs/single_source/chunks"]
-    try:
-        engine = json.loads(DOC_SYSTEM_CONFIG.read_text(encoding="utf-8")).get(
-            "template_engine", {}
-        )
-    except (OSError, json.JSONDecodeError):
-        engine = {}
+    if GOVERNANCE_ROOT is None:
+        return []
+    engine = governance_config().get("template_engine", {})
     declared = [engine.get("fragments_root"), engine.get("chunks_root")]
-    return [REPO_ROOT / root for root in (declared if all(declared) else roots)]
+    return [GOVERNANCE_ROOT / root for root in declared if root]
 
 
 def slugify_heading(text: str) -> str:
@@ -491,13 +502,15 @@ def phase_build(args: argparse.Namespace) -> PhaseResult:
     module-level state, writes to `sys.path`, and exits by raising, so a failure
     inside it would take this reporter down with it.
     """
-    command = [sys.executable, str(BUILD_SCRIPT), "--with-pandoc"]
+    if GOVERNANCE_ROOT is None:
+        return PhaseResult(name="build", status=STATUS_UNAVAILABLE, summary=missing_message())
+    command = [sys.executable, str(BUILD_SCRIPT), "--with-pandoc", "--governance-root", str(GOVERNANCE_ROOT)]
     if args.strict_exports:
         command.append("--strict-exports")
     try:
         completed = run_hidden(
             command,
-            cwd=str(REPO_ROOT),
+            cwd=str(GOVERNANCE_ROOT),
             capture_output=True,
             text=True,
             timeout=args.build_timeout,
@@ -541,18 +554,42 @@ def phase_build(args: argparse.Namespace) -> PhaseResult:
     )
 
 
+def brand_markers_for(governance_root: Path | None) -> Tuple[str, ...]:
+    """The text every branded PDF must contain.
+
+    The toolchain's default markers, with its own brand replaced by the
+    organization the governance repository names in governance.yaml when it
+    brands its exports itself (`paths.export_templates`).
+    """
+    import check_pdf_quality
+    from docs_studio_publish.governance_repo import load_manifest
+
+    markers = tuple(check_pdf_quality.DEFAULT_MARKERS)
+    if governance_root is None:
+        return markers
+    manifest = load_manifest(governance_root)
+    if not manifest.rel("export_templates") or not manifest.organization:
+        return markers
+    return tuple(manifest.organization if m == "ArchPort" else m for m in markers)
+
+
 def phase_pdf(args: argparse.Namespace) -> PhaseResult:
     """Extract text from every published PDF and check it is a branded document."""
     import check_pdf_quality
 
-    pdfs = sorted(DOCUMENTS_DIR.glob("*.pdf"))
+    if GOVERNANCE_ROOT is None:
+        return PhaseResult(name="pdf", status=STATUS_UNAVAILABLE, summary=missing_message())
+    pdfs = sorted(documents_dir().glob("*.pdf"))
     if not pdfs:
         return PhaseResult(
             name="pdf",
             status=STATUS_UNAVAILABLE,
-            summary=f"no PDFs in {DOCUMENTS_DIR.relative_to(REPO_ROOT)}; run without --skip-build",
+            summary=f"no PDFs in {documents_dir()}; run without --skip-build",
         )
-    markers = check_pdf_quality.DEFAULT_MARKERS + check_pdf_quality.DEFAULT_CORPUS_MARKERS
+    # The brand a branded PDF must carry is the governance repository's own,
+    # not the toolchain's: its templates name its organization.
+    brand_markers = brand_markers_for(GOVERNANCE_ROOT)
+    markers = brand_markers + check_pdf_quality.DEFAULT_CORPUS_MARKERS
     try:
         records = [check_pdf_quality.inspect(path, markers) for path in pdfs]
     except ImportError as exc:
@@ -561,7 +598,7 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
     problems: List[str] = []
     lines: List[str] = []
     for record in records:
-        missing = [m for m in check_pdf_quality.DEFAULT_MARKERS if not record["markers"].get(m)]
+        missing = [m for m in brand_markers if not record["markers"].get(m)]
         lines.append(
             f"{record['name']:44s} {record['kb']:>8.1f} KB {record['pages']:>3d} pages "
             f"furniture={'yes' if record['page_furniture'] else 'NO'}"
@@ -703,6 +740,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument(
+        "--governance-root",
+        type=Path,
+        default=None,
+        help=(
+            "The governance repository to build and check. Default: DOCS_STUDIO_GOVERNANCE_ROOT, "
+            "the working directory if it is one, else a sibling checkout named architecture-governance-method"
+        ),
+    )
     parser.add_argument("--skip-build", action="store_true", help="Skip the document build and the PDF check")
     parser.add_argument("--skip-diagrams", action="store_true", help="Skip diagram rendering entirely")
     parser.add_argument("--skip-tests", action="store_true", help="Skip the test suite")
@@ -732,6 +778,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--json", type=Path, default=None, help="Write the record here as JSON")
     args = parser.parse_args(argv)
+
+    global GOVERNANCE_ROOT
+    GOVERNANCE_ROOT = locate(args.governance_root)
+    print(f"Governance repository: {GOVERNANCE_ROOT or missing_message()}")
 
     requested = selected_phases(args)
     results: List[PhaseResult] = []

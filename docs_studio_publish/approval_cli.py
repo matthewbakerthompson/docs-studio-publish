@@ -4,10 +4,11 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from .approval import (
     AUTHORITY_CONFIGURED_LIST,
+    DEFAULT_GOVERNANCE_PREFIXES,
     GroupAuthorization,
     approval_evidence_path,
     approval_history_path,
@@ -22,11 +23,13 @@ from .approval import (
 )
 from .errors import ApprovalAuthorizationError, PublishError
 from .fingerprint import (
+    DEFAULT_PRESENTATION_PATHS,
     PublicationFingerprint,
     compute_publication_fingerprint,
     load_publication_fingerprint,
     write_publication_fingerprint,
 )
+from .governance_repo import EXPORT_TEMPLATE_FILES, TOOLCHAIN_ROOT, find_governance_root, load_manifest
 from .manifest import load_package_manifest
 from .model import load_model
 
@@ -57,11 +60,46 @@ def _emit(payload: Dict[str, Any], *, as_json: bool) -> int:
     return 0
 
 
+def _presentation_inputs(args: argparse.Namespace) -> Dict[str, Any]:
+    """Where the render inputs are, for a fingerprint.
+
+    Without --governance-root, everything is under --repo-root, as before.
+    With it, the toolchain's pins (the export toolchain declaration and the
+    diagram renderer's lockfile) are read from the toolchain's checkout, and
+    the branded templates from the governance repository when it names its
+    own -- in which case the toolchain's default templates are not inputs.
+    """
+    if getattr(args, "governance_root", None) is None:
+        return {"repo_root": args.repo_root.resolve()}
+    manifest = load_manifest(find_governance_root(args.governance_root))
+    toolchain_root = (args.repo_root or TOOLCHAIN_ROOT).resolve()
+    templates_rel = manifest.rel("export_templates")
+    governance_paths: Tuple[str, ...] = ()
+    paths: Tuple[str, ...] = DEFAULT_PRESENTATION_PATHS
+    if templates_rel:
+        governance_paths = tuple(f"{templates_rel}/{name}" for _, name in EXPORT_TEMPLATE_FILES)
+        defaults = {f"docs/single_source/export_templates/{name}" for _, name in EXPORT_TEMPLATE_FILES}
+        paths = tuple(p for p in DEFAULT_PRESENTATION_PATHS if p not in defaults)
+    return {
+        "repo_root": toolchain_root,
+        "presentation_paths": paths,
+        "governance_root": manifest.root,
+        "governance_presentation_paths": governance_paths,
+    }
+
+
+def _governed_prefixes(args: argparse.Namespace) -> Tuple[str, ...]:
+    root = getattr(args, "governance_root", None)
+    if root is None:
+        return DEFAULT_GOVERNANCE_PREFIXES
+    return load_manifest(find_governance_root(root)).governed_prefixes()
+
+
 def _cmd_fingerprint(args: argparse.Namespace) -> int:
     fingerprint = compute_publication_fingerprint(
         model=load_model(args.model),
-        repo_root=args.repo_root.resolve(),
         package_dir=args.package_dir.resolve() if args.package_dir else None,
+        **_presentation_inputs(args),
     )
     if args.output:
         write_publication_fingerprint(fingerprint, args.output)
@@ -74,14 +112,16 @@ def _cmd_detect(args: argparse.Namespace) -> int:
     # Path-only detection remains the fallback so the command still works before
     # a fingerprint exists, but it cannot see a change that rewrites content
     # without touching a governed path.
+    prefixes = _governed_prefixes(args)
     if args.head_fingerprint is None:
-        detection = detect_governance_changes(changed_paths)
+        detection = detect_governance_changes(changed_paths, prefixes=prefixes)
         payload = detection.to_dict()
     else:
         payload = detect_publication_changes(
             head=load_publication_fingerprint(args.head_fingerprint),
             baseline=_optional_fingerprint(args.baseline_fingerprint),
             changed_paths=changed_paths,
+            prefixes=prefixes,
         ).to_dict()
 
     if args.output:
@@ -128,8 +168,9 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
     changed_paths = _read_paths_file(args.paths_file)
 
     head_fingerprint = _optional_fingerprint(args.head_fingerprint)
+    prefixes = _governed_prefixes(args)
     if head_fingerprint is None:
-        detection = detect_governance_changes(changed_paths)
+        detection = detect_governance_changes(changed_paths, prefixes=prefixes)
         reasons: List[str] = []
         fingerprint_payload: Dict[str, Any] = {}
     else:
@@ -137,6 +178,7 @@ def _cmd_build_request(args: argparse.Namespace) -> int:
             head=head_fingerprint,
             baseline=_optional_fingerprint(args.baseline_fingerprint),
             changed_paths=changed_paths,
+            prefixes=prefixes,
         )
         detection = publication
         reasons = list(publication.reasons)
@@ -271,8 +313,17 @@ def build_parser() -> argparse.ArgumentParser:
     fingerprint.add_argument(
         "--repo-root",
         type=Path,
-        default=Path.cwd(),
-        help="Repository root used to locate authored render inputs.",
+        default=None,
+        help=(
+            "Checkout holding the render inputs. Default: the working directory, or, "
+            "with --governance-root, this toolchain's checkout (its pins and default templates)."
+        ),
+    )
+    fingerprint.add_argument(
+        "--governance-root",
+        type=Path,
+        default=None,
+        help="Governance repository whose branded export templates are render inputs.",
     )
     fingerprint.add_argument(
         "--package-dir",
@@ -289,6 +340,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     detect.add_argument("--paths-file", type=Path, required=True)
     detect.add_argument(
+        "--governance-root",
+        type=Path,
+        default=None,
+        help="Governance repository whose governance.yaml says which folders are governed.",
+    )
+    detect.add_argument(
         "--head-fingerprint",
         type=Path,
         help="Fingerprint of this build. Enables output-driven detection.",
@@ -304,6 +361,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     build_request = subparsers.add_parser("build-request", help="Build a Teams approval request payload")
     build_request.add_argument("--paths-file", type=Path, required=True)
+    build_request.add_argument(
+        "--governance-root",
+        type=Path,
+        default=None,
+        help="Governance repository whose governance.yaml says which folders are governed.",
+    )
     build_request.add_argument("--head-fingerprint", type=Path)
     build_request.add_argument("--baseline-fingerprint", type=Path)
     build_request.add_argument("--package-dir", type=Path, required=True)

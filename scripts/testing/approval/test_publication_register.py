@@ -35,6 +35,7 @@ import io
 import json
 import re
 import tempfile
+import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -86,6 +87,21 @@ from docs_studio_publish.register_cli import main as register_main
 from docs_studio_publish.targets import PublishContext, get_target
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from governance_corpus import corpus_root  # noqa: E402
+
+# The governance repository, on a private copy; None when there is none.
+GOVERNANCE_ROOT = corpus_root()
+
+
+def governance_config():
+    """The governance repository's publish config, with its manifest's paths."""
+    from docs_studio_publish.governance_repo import apply_manifest, load_manifest
+
+    manifest = load_manifest(GOVERNANCE_ROOT)
+    return apply_manifest(json.loads(manifest.publish_config.read_text(encoding="utf-8")), manifest)
+
 PIPELINE_PATH = REPO_ROOT / "azure-pipelines/governance-approval.yml"
 RECORD_TEMPLATE_PATH = REPO_ROOT / "azure-pipelines/templates/record-publication.yml"
 RETAIN_TEMPLATE_PATH = REPO_ROOT / "azure-pipelines/templates/retain-run.yml"
@@ -614,11 +630,13 @@ class EvidenceArchiveConfigurationTest(unittest.TestCase):
         self.assertIn("only proven by --probe", described["detail"])
         self.assertEqual(described["retention_years"], 7)
 
+    @unittest.skipIf(GOVERNANCE_ROOT is None, "no governance repository; see scripts/testing/governance_corpus.py")
     def test_the_shipped_configuration_declares_the_archive_without_pretending_it_is_live(self):
-        """The section exists so the pipeline can report it; the site is a setup step."""
-        config = json.loads(
-            (REPO_ROOT / "docs/single_source/doc_system_config.v1.json").read_text(encoding="utf-8")
-        )
+        """The section exists so the pipeline can report it; the site is a setup step.
+
+        The shipped configuration is the governance repository's publish config,
+        which is where a deployment's settings now live."""
+        config = governance_config()
         section = config["publishing"]["evidence_archive"]
         self.assertEqual(describe_archive(section)["state"], ARCHIVE_NOT_CONFIGURED)
         self.assertTrue(section["retention_label"])

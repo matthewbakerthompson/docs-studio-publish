@@ -32,6 +32,8 @@ def build_publish_package(
     timeout: int = 300,
     with_pandoc: bool = True,
     strict_exports: bool = False,
+    toolchain_root: Path | None = None,
+    governance_root: Path | None = None,
 ) -> BuildResult:
     """Run the repository build script.
 
@@ -54,8 +56,13 @@ def build_publish_package(
             stderr=f"Invalid timeout value: {timeout}. Timeout must be greater than zero.",
         )
 
-    script = repo_root / "scripts" / "build_single_source_doc_system.py"
+    # The build script is the toolchain's; it runs in the governance
+    # repository it builds. Both default to `repo_root`, for a checkout that is
+    # both at once.
+    script = (toolchain_root or repo_root) / "scripts" / "build_single_source_doc_system.py"
     command = [sys.executable, str(script), "--config", str(config_path)]
+    if governance_root is not None:
+        command += ["--governance-root", str(governance_root)]
     if with_pandoc:
         command.append("--with-pandoc")
     if strict_exports:
@@ -63,7 +70,7 @@ def build_publish_package(
     try:
         proc = run_hidden(
             command,
-            cwd=str(repo_root),
+            cwd=str(governance_root or repo_root),
             capture_output=True,
             text=True,
             timeout=timeout,
