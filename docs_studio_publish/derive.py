@@ -22,6 +22,7 @@ What is derived, and from where:
 | --- | --- |
 | Standard §2.1 principle bullets, §5.2.1 table | the standard's `derived_principles` |
 | Standard §2.1 pattern bullets, §5.2.3 | each pattern's "Satisfies standards" list |
+| Standard §5.1 framework references | the reference catalog (`paths.references`), by the standard's `reference_ids` |
 | Standard §5.2.2 | the standard's `related_standards` |
 | Principle §5 Related Standards, §6 Related Patterns | the standards' `derived_principles`, the patterns' "Derived from principles" lists |
 | Pattern "Satisfies standards" and "Derived from principles" labels | the records' own titles |
@@ -34,6 +35,7 @@ side and was read by nothing; it is removed.
 
 from __future__ import annotations
 
+import csv
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +52,7 @@ from .parsing import (
 NO_PATTERN = "No approved pattern linked yet."
 PRINCIPLES_LEAD = "This standard exists to operationalize the following architectural principles:"
 PATTERNS_LEAD = "Teams can accelerate compliance by adopting approved patterns:"
+REFERENCES_LEAD = "External frameworks and standards this requirement is derived from."
 
 
 @dataclass
@@ -61,6 +64,8 @@ class Facts:
     pattern_names: Dict[str, str] = field(default_factory=dict)
     patterns_for_standard: Dict[str, List[str]] = field(default_factory=dict)
     principle_paths: Dict[str, str] = field(default_factory=dict)
+    #: reference id -> catalog row, when the repository keeps a reference catalog
+    references: Optional[Dict[str, Dict[str, str]]] = None
     standards_for_principle: Dict[str, List[str]] = field(default_factory=dict)
     patterns_for_principle: Dict[str, List[str]] = field(default_factory=dict)
 
@@ -91,6 +96,14 @@ def load_facts(manifest: GovernanceManifest) -> Facts:
             facts.patterns_for_standard.setdefault(sid, []).append(pat["id"])
         for pid in pat.get("derived_principle_ids") or []:
             facts.patterns_for_principle.setdefault(pid, []).append(pat["id"])
+    catalog = manifest.path("references")
+    if catalog is not None and catalog.is_file():
+        with catalog.open(newline="", encoding="utf-8-sig") as handle:
+            facts.references = {
+                (row.get("reference_id") or "").strip(): row
+                for row in csv.DictReader(handle)
+                if (row.get("reference_id") or "").strip()
+            }
     for index in (facts.patterns_for_standard, facts.standards_for_principle, facts.patterns_for_principle):
         for key in index:
             index[key] = sorted(set(index[key]), key=_id_order)
@@ -145,6 +158,10 @@ def derive_standard(text: str, facts: Facts) -> Tuple[str, List[str]]:
             sections.append(name)
             out = new
 
+    if facts.references is not None:
+        refs = _listed(meta.get("reference_ids"))
+        step("5.1 references", _replace_bullets_after(out, REFERENCES_LEAD, [_reference_line(r, facts) for r in refs]))
+
     step("frontmatter supported_by_patterns",
          re.sub(r"^supported_by_patterns:[^\n]*\n", "", out, count=1, flags=re.M))
 
@@ -167,6 +184,30 @@ def derive_standard(text: str, facts: Facts) -> Tuple[str, List[str]]:
     pats = "\n".join(f"- {pid} — {facts.pattern_names.get(pid, '')}".rstrip(" —") for pid in patterns) or NO_PATTERN
     step("5.2.3", _replace_section(out, "#### 5.2.3 Satisfied by Patterns", pats + "\n", r"---|#### |## |\Z"))
     return out, sections
+
+
+def _reference_line(rid: str, facts: Facts) -> str:
+    row = (facts.references or {}).get(rid)
+    if row is None:
+        return f"**{rid}** -- not in the reference catalog"
+    framework = (row.get("framework") or "").strip()
+    title = (row.get("section_or_control") or "").strip()
+    summary = (row.get("summary") or "").strip()
+    return f"**{rid}** ({framework}) -- {title} -- {summary}"
+
+
+def reference_problems(manifest: GovernanceManifest) -> List[str]:
+    """Reference ids a standard cites that the reference catalog does not hold."""
+    facts = load_facts(manifest)
+    if facts.references is None:
+        return []
+    problems = []
+    for sid, rel in sorted(facts.standard_paths.items()):
+        meta, _ = _parse_frontmatter((manifest.root / rel).read_text(encoding="utf-8"))
+        for rid in _listed(meta.get("reference_ids")):
+            if rid not in facts.references:
+                problems.append(f"{sid} cites {rid}, which is not in the reference catalog")
+    return problems
 
 
 # -- principles -----------------------------------------------------------------

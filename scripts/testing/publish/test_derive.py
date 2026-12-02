@@ -198,6 +198,40 @@ class DeriveTest(unittest.TestCase):
         self.assertIn("- PAT-901 — Example Pattern", text)
         self.assertNotIn("will be linked here", text)
 
+    def _with_references(self, cited, catalog_rows):
+        (self.root / "governance.yaml").write_text(
+            MANIFEST + "  references: reference/catalog.csv\n", encoding="utf-8")
+        (self.root / "reference").mkdir()
+        (self.root / "reference/catalog.csv").write_text(
+            "reference_id,framework,section_or_control,summary\n" + "".join(catalog_rows), encoding="utf-8")
+        for name in ("SEC-01_identity.v1.md", "SEC-02_least_privilege.v1.md"):
+            path = self.root / "standards/security" / name
+            text = path.read_text(encoding="utf-8").replace(
+                "derived_principles:", f"reference_ids: [{cited}]\nderived_principles:", 1).replace(
+                "## 5. References\n", "## 5. References\n\n### 5.1 Governance Framework References\n\n"
+                "External frameworks and standards this requirement is derived from.\n\n- **OLD** -- stale\n\n", 1)
+            path.write_text(text, encoding="utf-8")
+        return load_manifest(self.root)
+
+    def test_framework_references_render_from_the_catalog(self):
+        manifest = self._with_references("NIST-IA-5", [
+            'NIST-IA-5,NIST,IA-5 Authenticator Management,"Defines authenticators (initialization, revocation)."\n'])
+        derive_repository(manifest, write=True)
+        text = self.read("standards/security/SEC-01_identity.v1.md")
+        self.assertIn("- **NIST-IA-5** (NIST) -- IA-5 Authenticator Management -- "
+                      "Defines authenticators (initialization, revocation).", text)
+        self.assertNotIn("**OLD**", text)
+
+    def test_a_reference_the_catalog_lacks_is_a_problem(self):
+        from docs_studio_publish.derive import reference_problems
+
+        manifest = self._with_references("NIST-IA-5, ISO-NOPE", [
+            'NIST-IA-5,NIST,IA-5,"Defines authenticators."\n'])
+        problems = reference_problems(manifest)
+        self.assertIn("SEC-01 cites ISO-NOPE, which is not in the reference catalog", problems)
+        derive_repository(manifest, write=True)
+        self.assertIn("**ISO-NOPE** -- not in the reference catalog", self.read("standards/security/SEC-01_identity.v1.md"))
+
     def test_derive_is_idempotent(self):
         derive_repository(self.manifest, write=True)
         self.assertEqual(derive_repository(self.manifest, write=False), [])

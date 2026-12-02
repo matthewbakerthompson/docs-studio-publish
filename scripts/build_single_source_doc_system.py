@@ -1595,9 +1595,10 @@ def derived_text_problems() -> List[str]:
     """
     if MANIFEST is None:
         return []
-    from docs_studio_publish.derive import derive_repository
+    from docs_studio_publish.derive import derive_repository, reference_problems
 
-    return [f"{c.path} ({', '.join(c.sections)})" for c in derive_repository(MANIFEST, write=False)]
+    stale = [f"{c.path} ({', '.join(c.sections)})" for c in derive_repository(MANIFEST, write=False)]
+    return stale + reference_problems(MANIFEST)
 
 
 def resolve_build_config(config_arg: str | None, governance_root_arg: str | None) -> Dict[str, Any]:
