@@ -149,6 +149,20 @@ class BackstageTarget(PublishTarget):
         cfg = context.target_config
         docs_base_url = _clean(cfg.get("docs_base_url"))
         owner_fallback = _clean(cfg.get("default_owner")) or "ea"
+        # One prefix for every governance annotation, on a domain the
+        # organization controls; the default is only a default.
+        self._prefix = _clean(cfg.get("annotation_prefix")) or _ANNOTATION_PREFIX
+        self._docs_url_template = _clean(cfg.get("docs_url_template"))
+        self._docs_base_url = docs_base_url
+        self._source_url_template = _clean(cfg.get("source_url_template"))
+        self._edit_url_template = _clean(cfg.get("edit_url_template"))
+        # Owners map to the organization's own groups, which Backstage loads
+        # from the identity provider; generating Groups here would compete with
+        # them. Generation stays the default so a bare catalog still resolves.
+        self._owner_map = {
+            _clean(k): _clean(v) for k, v in (cfg.get("owner_map") or {}).items() if _clean(k) and _clean(v)
+        }
+        generate_groups = cfg.get("generate_groups", True) is not False
         policy = GovernancePolicy.from_mapping(self.governance_policy_config(context))
 
         def catalogued(collection: str) -> List[Mapping[str, Any]]:
@@ -163,20 +177,18 @@ class BackstageTarget(PublishTarget):
         patterns = catalogued("patterns")
 
         # Withholding an entity has to withhold the edges into it too. Backstage
-        # rejects an entity whose `dependsOn` names something the catalog does
-        # not contain, so dropping a retired standard without pruning the
-        # patterns that satisfy it would fail the whole import rather than the
-        # one entity.
+        # accepts a `dependsOn` naming an entity it does not have, and shows a
+        # relation that leads nowhere; pruning keeps the graph to what exists.
         emitted = {
             "principle": {_clean(e.get("id")) for e in principles},
             "standard": {_clean(e.get("id")) for e in standards},
             "pattern": {_clean(e.get("id")) for e in patterns},
         }
 
-        files: Dict[str, str] = {
-            "entities/groups.yaml": _dump_entities(
-                self._groups(standards, owner_fallback)
-            ),
+        files: Dict[str, str] = {}
+        if generate_groups:
+            files["entities/groups.yaml"] = _dump_entities(self._groups(standards, owner_fallback))
+        files.update({
             "entities/domains.yaml": _dump_entities(self._domains(standards)),
             "entities/principles.yaml": _dump_entities(
                 self._principles(principles, docs_base_url, owner_fallback)
@@ -187,7 +199,7 @@ class BackstageTarget(PublishTarget):
             "entities/patterns.yaml": _dump_entities(
                 self._patterns(patterns, docs_base_url, owner_fallback, emitted)
             ),
-        }
+        })
 
         techdocs_targets: List[str] = []
         for pattern in patterns:
@@ -203,7 +215,7 @@ class BackstageTarget(PublishTarget):
             techdocs_targets.append(f"./techdocs/{slug}/catalog-info.yaml")
 
         files["catalog-info.yaml"] = _dump_entities(
-            [self._location(model, techdocs_targets)]
+            [self._location(model, techdocs_targets, groups=generate_groups)]
         )
         # Emitted counts, not the model's declared counts: retired entities are
         # not in the catalog, and a README that reported the model's totals would
@@ -232,7 +244,7 @@ class BackstageTarget(PublishTarget):
     # -- entity builders -------------------------------------------------
 
     def _location(
-        self, model: Mapping[str, Any], techdocs_targets: List[str]
+        self, model: Mapping[str, Any], techdocs_targets: List[str], *, groups: bool = True
     ) -> Dict[str, Any]:
         return {
             "apiVersion": "backstage.io/v1alpha1",
@@ -244,16 +256,18 @@ class BackstageTarget(PublishTarget):
                     "and patterns. Do not edit by hand."
                 ),
                 "annotations": {
-                    f"{_ANNOTATION_PREFIX}/generated-at": _clean(model.get("generated_at")),
-                    f"{_ANNOTATION_PREFIX}/model-schema-version": _clean(
+                    f"{self._prefix}/generated-at": _clean(model.get("generated_at")),
+                    f"{self._prefix}/model-schema-version": _clean(
                         model.get("schema_version")
                     ),
                 },
             },
+            # No `type`: the targets inherit the type of the location that
+            # registered this one -- a repository URL in practice -- rather than
+            # being read from the Backstage server's own disk.
             "spec": {
-                "type": "file",
                 "targets": [
-                    "./entities/groups.yaml",
+                    *(["./entities/groups.yaml"] if groups else []),
                     "./entities/domains.yaml",
                     "./entities/principles.yaml",
                     "./entities/standards.yaml",
@@ -262,6 +276,14 @@ class BackstageTarget(PublishTarget):
                 ],
             },
         }
+
+    def _owner_ref(self, owner: str) -> str:
+        """The entity ref of an owner: the organization's own group when
+        owner_map names one, else the group this target generates."""
+        mapped = self._owner_map.get(_clean(owner))
+        if mapped:
+            return mapped if ":" in mapped else f"group:{_NAMESPACE}/{mapped}"
+        return f"group:{_NAMESPACE}/{_group_name(owner)}"
 
     def _groups(
         self, standards: List[Mapping[str, Any]], owner_fallback: str
@@ -300,7 +322,7 @@ class BackstageTarget(PublishTarget):
                     "title": domain,
                     "description": f"{count} architecture standard(s) govern this domain.",
                 },
-                "spec": {"owner": f"group:{_NAMESPACE}/ea"},
+                "spec": {"owner": self._owner_ref("ea")},
             }
             for domain, count in sorted(domains.items())
         ]
@@ -318,12 +340,16 @@ class BackstageTarget(PublishTarget):
         extra_labels: Mapping[str, str] | None = None,
         tags: Iterable[str] = (),
     ) -> Dict[str, Any]:
-        annotations = {
-            f"{_ANNOTATION_PREFIX}/id": raw_id,
-            "backstage.io/managed-by-location": f"file:./entities/{prefix}s.yaml",
-        }
+        annotations = {f"{self._prefix}/id": raw_id}
         if source_path:
-            annotations[f"{_ANNOTATION_PREFIX}/source-path"] = source_path
+            annotations[f"{self._prefix}/source-path"] = source_path
+            # Where the record is authored, so "View source" and "Edit" in
+            # Backstage open the governance repository's file. Backstage sets
+            # managed-by-location itself and an entity must not.
+            if self._source_url_template:
+                annotations["backstage.io/view-url"] = self._source_url_template.format(path=source_path)
+            if self._edit_url_template:
+                annotations["backstage.io/edit-url"] = self._edit_url_template.format(path=source_path)
         if extra_annotations:
             annotations.update({k: v for k, v in extra_annotations.items() if v})
 
@@ -339,15 +365,32 @@ class BackstageTarget(PublishTarget):
         tag_list = sorted({_label_value(t).lower() for t in tags if _clean(t)})
         if tag_list:
             metadata["tags"] = tag_list
-        if docs_base_url:
+        docs_url = self._docs_url(prefix, raw_id)
+        if docs_url:
             metadata["links"] = [
                 {
-                    "url": f"{docs_base_url.rstrip('/')}/{raw_id}.html",
+                    "url": docs_url,
                     "title": f"{raw_id} published document",
                     "icon": "docs",
                 }
             ]
         return metadata
+
+    def _docs_url(self, prefix: str, raw_id: str) -> str:
+        """Where a reader finds the record's published page, or "".
+
+        `docs_url_template` names any page scheme -- {kind}, {id}, {id_lower}
+        and {name} are filled in -- for example a SharePoint page library.
+        `docs_base_url` alone means the `site` target's pages, which are named
+        `<kind>-<id>.html` like the entities here. It used to append
+        `<ID>.html`, a file no target writes.
+        """
+        name = _entity_name(prefix, raw_id)
+        if self._docs_url_template:
+            return self._docs_url_template.format(kind=prefix, id=raw_id, id_lower=raw_id.lower(), name=name)
+        if self._docs_base_url:
+            return f"{self._docs_base_url.rstrip('/')}/{name}.html"
+        return ""
 
     def _principles(
         self,
@@ -370,7 +413,7 @@ class BackstageTarget(PublishTarget):
                         docs_base_url=docs_base_url,
                         source_path=_clean(principle.get("source_path")),
                         extra_annotations={
-                            f"{_ANNOTATION_PREFIX}/domain": _clean(principle.get("domain")),
+                            f"{self._prefix}/domain": _clean(principle.get("domain")),
                         },
                         extra_labels={
                             "status": status_of(principle),
@@ -380,7 +423,7 @@ class BackstageTarget(PublishTarget):
                     ),
                     "spec": {
                         "type": _TYPE_PRINCIPLE,
-                        "owner": f"group:{_NAMESPACE}/{_group_name(owner_fallback)}",
+                        "owner": self._owner_ref(owner_fallback),
                     },
                 }
             )
@@ -415,15 +458,15 @@ class BackstageTarget(PublishTarget):
                         docs_base_url=docs_base_url,
                         source_path=_clean(standard.get("source_path")),
                         extra_annotations={
-                            f"{_ANNOTATION_PREFIX}/domain": _clean(standard.get("domain")),
-                            f"{_ANNOTATION_PREFIX}/verification": _description(
+                            f"{self._prefix}/domain": _clean(standard.get("domain")),
+                            f"{self._prefix}/verification": _description(
                                 _clean(standard.get("verification_summary")), 300
                             ),
-                            f"{_ANNOTATION_PREFIX}/evidence-types": ", ".join(
+                            f"{self._prefix}/evidence-types": ", ".join(
                                 _id_list(standard, "evidence_types")
                             ),
-                            f"{_ANNOTATION_PREFIX}/framework-references": ", ".join(references),
-                            f"{_ANNOTATION_PREFIX}/required-fields": ", ".join(
+                            f"{self._prefix}/framework-references": ", ".join(references),
+                            f"{self._prefix}/required-fields": ", ".join(
                                 _id_list(standard, "required_fields")
                             ),
                         },
@@ -446,7 +489,7 @@ class BackstageTarget(PublishTarget):
                     ),
                     "spec": {
                         "type": _TYPE_STANDARD,
-                        "owner": f"group:{_NAMESPACE}/{_group_name(owner)}",
+                        "owner": self._owner_ref(owner),
                         **({"dependsOn": depends_on} if depends_on else {}),
                     },
                 }
@@ -484,13 +527,13 @@ class BackstageTarget(PublishTarget):
                         docs_base_url=docs_base_url,
                         source_path=_clean(pattern.get("source_path")),
                         extra_annotations={
-                            f"{_ANNOTATION_PREFIX}/domain": _clean(
+                            f"{self._prefix}/domain": _clean(
                                 pattern.get("primary_domain")
                             ),
-                            f"{_ANNOTATION_PREFIX}/last-reviewed": _clean(
+                            f"{self._prefix}/last-reviewed": _clean(
                                 pattern.get("last_reviewed")
                             ),
-                            f"{_ANNOTATION_PREFIX}/satisfies-standards": ", ".join(
+                            f"{self._prefix}/satisfies-standards": ", ".join(
                                 _id_list(pattern, "satisfies_standard_ids")
                             ),
                         },
@@ -502,7 +545,7 @@ class BackstageTarget(PublishTarget):
                     ),
                     "spec": {
                         "type": _TYPE_PATTERN,
-                        "owner": f"group:{_NAMESPACE}/{_group_name(owner_fallback)}",
+                        "owner": self._owner_ref(owner_fallback),
                         **({"dependsOn": depends_on} if depends_on else {}),
                     },
                 }
@@ -526,7 +569,7 @@ class BackstageTarget(PublishTarget):
             },
             "spec": {
                 "type": "documentation",
-                "owner": f"group:{_NAMESPACE}/{_group_name(owner_fallback)}",
+                "owner": self._owner_ref(owner_fallback),
                 "dependsOn": [_entity_ref("pattern", raw_id)],
             },
         }
@@ -612,11 +655,11 @@ class BackstageTarget(PublishTarget):
             f"model schema version {_clean(model.get('schema_version'))}. "
             "Edit the source document, not this page.",
         ]
-        if docs_base_url:
+        docs_url = self._docs_url("pattern", raw_id)
+        if docs_url:
             lines += [
                 "",
-                f"The approved published document is available at "
-                f"[{raw_id}]({docs_base_url.rstrip('/')}/{raw_id}.html).",
+                f"The approved published document is available at [{raw_id}]({docs_url}).",
             ]
         return "\n".join(lines) + "\n"
 

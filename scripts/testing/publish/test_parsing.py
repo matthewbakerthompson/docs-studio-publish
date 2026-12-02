@@ -155,3 +155,27 @@ class SingleFileMatchesBatchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PatternSummaryTest(unittest.TestCase):
+    """A pattern's summary is its first prose paragraph, not its second block."""
+
+    def test_a_summary_on_the_line_after_the_title_is_found(self):
+        import tempfile
+        from docs_studio_publish.parsing import parse_pattern_file
+
+        text = (
+            "# PAT-901 - Example (v1)\n"
+            "This is a **reference pattern** for an example.\n"
+            "\n---\n\n"
+            "## Pattern metadata\n\n"
+            "- **Pattern ID**: `PAT-901`  \n"
+            "- **Name**: Example  \n"
+            "- **Version**: `v1.0`  \n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "PAT-901_example.v1.md"
+            path.write_text(text, encoding="utf-8")
+            entity = parse_pattern_file(path, root=Path(tmp))
+        self.assertEqual(entity["summary"], "This is a **reference pattern** for an example.")
+        self.assertEqual(entity["version"], "v1.0", "a value written as code is the value")

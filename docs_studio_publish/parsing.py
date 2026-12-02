@@ -248,6 +248,25 @@ def parse_principles_md(path: Path) -> List[Dict[str, str]]:
 # -- patterns ------------------------------------------------------------
 
 
+_NOT_PROSE = ("#", "---", "- ", "* ", "|", ">", "```", "<!--")
+
+
+def _pattern_summary(text: str) -> str:
+    """The first paragraph of prose under the title.
+
+    Not "the second paragraph": a pattern that puts its summary on the line
+    straight after the title has the title and the summary in one paragraph,
+    and its second paragraph is the `---` rule beneath them -- which is how five
+    patterns came to be summarised as three hyphens in every catalog.
+    """
+    body = re.sub(r"\A\s*#[^\n]*\n", "", text, count=1)
+    for para in re.split(r"\n\s*\n+", body):
+        para = para.strip()
+        if para and not para.startswith(_NOT_PROSE):
+            return re.sub(r"\s+", " ", para).strip()
+    return ""
+
+
 def parse_pattern_file(path: Path, *, root: Path) -> Dict[str, Any]:
     """Parse one pattern markdown file.
 
@@ -258,7 +277,8 @@ def parse_pattern_file(path: Path, *, root: Path) -> Dict[str, Any]:
 
     def m1(rx: str) -> str:
         m = re.search(rx, t, flags=re.M)
-        return m.group(1).strip() if m else ""
+        # A value written as code (`v1.0`) is the value, not its markup.
+        return m.group(1).strip().strip("`").strip() if m else ""
 
     pid = m1(r"^\s*-\s+\*\*Pattern ID\*\*:\s+`([^`]+)`\s*$") or path.stem.split("_")[0]
     name = m1(r"^\s*-\s+\*\*Name\*\*:\s+(.+?)\s*$") or path.stem
@@ -268,10 +288,7 @@ def parse_pattern_file(path: Path, *, root: Path) -> Dict[str, Any]:
     version = m1(r"^\s*-\s+\*\*Version\*\*:\s+(.+?)\s*$")
     last_reviewed = m1(r"^\s*-\s+\*\*Last reviewed\*\*:\s+(.+?)\s*$")
 
-    summary = ""
-    paras = [x.strip() for x in re.split(r"\n\s*\n+", t) if x.strip()]
-    if len(paras) > 1:
-        summary = re.sub(r"\s+", " ", paras[1]).strip()
+    summary = _pattern_summary(t)
 
     satisfies: List[str] = []
     block_match = re.search(

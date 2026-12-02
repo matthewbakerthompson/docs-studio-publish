@@ -656,3 +656,94 @@ class ObligationClassificationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackstageContractTest(unittest.TestCase):
+    """What a Backstage instance the organization runs needs from the catalog.
+
+    One annotation prefix on a domain the organization controls, entities that
+    point at the file they are authored in, owners that are the organization's
+    own groups, links to pages that exist, and nothing the catalog itself owns.
+    """
+
+    CONFIG = {
+        "annotation_prefix": "governance.example.com",
+        "source_url_template": "https://git.example.com/governance/blob/main/{path}",
+        "edit_url_template": "https://git.example.com/governance/edit/main/{path}",
+        "docs_url_template": "https://example.sharepoint.com/sites/ea/SitePages/gov-{kind}-{id_lower}.aspx",
+        "generate_groups": False,
+        "owner_map": {"EA": "group:default/enterprise-architecture"},
+    }
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def publish(self, config):
+        out = self.root / "out"
+        BackstageTarget().publish(
+            PublishContext(target_config=config, model_path=write_model(self.root), output_dir=out)
+        )
+        entities = []
+        for path in sorted(out.rglob("*.yaml")):
+            entities += [d for d in yaml.safe_load_all(path.read_text(encoding="utf-8")) if isinstance(d, dict)]
+        return out, entities
+
+    def named(self, entities, name):
+        return next(e for e in entities if e.get("metadata", {}).get("name") == name)
+
+    def test_one_configured_annotation_prefix(self):
+        _, entities = self.publish(self.CONFIG)
+        for entity in entities:
+            for key in (entity["metadata"].get("annotations") or {}):
+                with self.subTest(entity=entity["metadata"]["name"], key=key):
+                    self.assertTrue(
+                        key.startswith(("governance.example.com/", "backstage.io/")), key
+                    )
+
+    def test_entities_point_at_their_authored_file(self):
+        _, entities = self.publish(self.CONFIG)
+        standard = self.named(entities, "standard-app-01")
+        annotations = standard["metadata"]["annotations"]
+        source = annotations["governance.example.com/source-path"]
+        self.assertEqual(annotations["backstage.io/view-url"],
+                         f"https://git.example.com/governance/blob/main/{source}")
+        self.assertEqual(annotations["backstage.io/edit-url"],
+                         f"https://git.example.com/governance/edit/main/{source}")
+
+    def test_nothing_the_catalog_owns_is_written(self):
+        out, entities = self.publish(self.CONFIG)
+        for entity in entities:
+            with self.subTest(entity=entity["metadata"]["name"]):
+                self.assertNotIn("backstage.io/managed-by-location",
+                                 entity["metadata"].get("annotations") or {})
+        location = next(e for e in entities if e["kind"] == "Location")
+        self.assertNotIn("type", location["spec"], "targets must inherit the registering location's type")
+
+    def test_owners_are_the_organizations_groups_and_none_are_generated(self):
+        out, entities = self.publish(self.CONFIG)
+        self.assertFalse(any(e["kind"] == "Group" for e in entities))
+        self.assertFalse((out / "entities/groups.yaml").exists())
+        location = next(e for e in entities if e["kind"] == "Location")
+        self.assertNotIn("./entities/groups.yaml", location["spec"]["targets"])
+        standard = self.named(entities, "standard-app-01")
+        self.assertEqual(standard["spec"]["owner"], "group:default/enterprise-architecture")
+
+    def test_links_name_a_page_that_exists(self):
+        _, entities = self.publish(self.CONFIG)
+        link = self.named(entities, "standard-app-01")["metadata"]["links"][0]["url"]
+        self.assertEqual(link, "https://example.sharepoint.com/sites/ea/SitePages/gov-standard-app-01.aspx")
+        _, entities = self.publish({"docs_base_url": "https://docs.example.com/governance"})
+        link = self.named(entities, "pattern-pat-001")["metadata"]["links"][0]["url"]
+        self.assertEqual(link, "https://docs.example.com/governance/pattern-pat-001.html",
+                         "a bare docs_base_url means the site target's page names")
+
+    def test_defaults_still_produce_a_catalog_that_resolves(self):
+        out, entities = self.publish({})
+        groups = {e["metadata"]["name"] for e in entities if e["kind"] == "Group"}
+        self.assertTrue(groups)
+        for entity in entities:
+            if entity["kind"] == "Resource":
+                with self.subTest(entity=entity["metadata"]["name"]):
+                    self.assertIn(entity["spec"]["owner"].split("/")[-1], groups)
