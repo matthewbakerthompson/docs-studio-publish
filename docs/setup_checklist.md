@@ -1,5 +1,12 @@
 # Setup Checklist
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 Everything that has to be done by a human, in a portal, before this system
 works. Nothing on this list can be done from this repository, which is why it is
 gathered here rather than left scattered across the documents that explain each
@@ -345,7 +352,7 @@ and nothing above takes effect without them.
 **Who:** build engineer
 **Until done:** live publishing is disabled. Fails loudly.
 
-In `docs/single_source/doc_system_config.v1.json`, populate `tenant_id`,
+In `config/publish.config.json`, populate `tenant_id`,
 `client_id`, and `site_url` for both `publishing.sharepoint` and
 `publishing.sharepoint_site`.
 
@@ -362,7 +369,7 @@ between them and Purview is a discrepancy worth seeing.
 **Verify:**
 
 ```powershell
-python -m docs_studio_publish.register_cli preflight --config docs\single_source\doc_system_config.v1.json --probe --json
+python -m docs_studio_publish.register_cli preflight --config config\publish.config.json --probe --json
 ```
 
 ### 5.3 Turn on `requireEvidenceArchive`

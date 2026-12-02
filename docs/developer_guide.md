@@ -1,5 +1,12 @@
 # Developer Guide
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 This guide is for developers maintaining or extending the Docs Studio publish distribution.
 
 Standing the system up in a tenant is a different job, and most of it is portal
@@ -20,8 +27,8 @@ The repository has three major responsibilities:
 The intended flow is:
 
 ```text
-DocsStudio/EAFoundations + docs/single_source config
-  -> scripts/build_single_source_doc_system.py
+governance repository (content + governance.yaml + config/publish.config.json)
+  -> scripts/build_single_source_doc_system.py --governance-root <it>
   -> artifacts/doc_system/catalog/model.v1.json
   -> artifacts/doc_system/site/index.html
   -> artifacts/doc_system/documents/*
@@ -33,9 +40,9 @@ Backstage assets are a parallel consumer of the same governance model. They shou
 
 ## Key Directories
 
-- `DocsStudio/EAFoundations/`: canonical governance markdown for principles, standards, and patterns.
+- `principles/`, `standards/` and `patterns/`: canonical governance markdown for principles, standards, and patterns.
 - `docs/single_source/`: build config, reusable chunks, fragments, schemas, glossary, templates, and export assets.
-- `docs/EAFoundations/`: reference catalogs and generated-support files consumed by the build.
+- `reference/`: reference catalogs and generated-support files consumed by the build.
 - `docs_studio_publish/`: reusable Python package for package validation, evidence, approval, and publishing.
 - `docs_studio_publish/targets/`: one module per publish target behind a common interface — `sharepoint`, `sharepoint_site`, `site`, `backstage`, `auditboard`. See `docs/publish_targets.md`.
 - `scripts/build_single_source_doc_system.py`: build/conversion pipeline.
@@ -58,7 +65,7 @@ Run the Pandoc-backed build when Pandoc is installed:
 python .\scripts\build_single_source_doc_system.py --with-pandoc
 ```
 
-The build reads `docs/single_source/doc_system_config.v1.json`. That config controls source globs, output paths, export formats, template engine roots, and SharePoint publish settings.
+The build reads `config/publish.config.json`. That config controls source globs, output paths, export formats, template engine roots, and SharePoint publish settings.
 
 Add `--strict-exports` when the exports matter. Without it, a missing renderer
 downgrades the output silently — a PDF produced by a fallback exporter rather
@@ -80,8 +87,8 @@ Use the module CLI for package operations:
 
 ```powershell
 python -m docs_studio_publish.cli validate --package-dir .\artifacts\doc_system\sharepoint_package --json
-python -m docs_studio_publish.cli dry-run --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
-python -m docs_studio_publish.cli publish --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+python -m docs_studio_publish.cli dry-run --config .\config\publish.config.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+python -m docs_studio_publish.cli publish --config .\config\publish.config.json --package-dir .\artifacts\doc_system\sharepoint_package --json
 ```
 
 Dry-run must not require credentials or network access. Live publish authenticates to Microsoft Graph, resolves the target site/library, uploads manifest-listed files, and writes evidence.
@@ -138,7 +145,7 @@ has changed, so the full run is usually the cheap option anyway.
 ## Extension Points
 
 - Add new document types in `docs/single_source/schemas/doctype_registry.v1.json`.
-- Add reusable text in `docs/single_source/chunks/` and register it in `chunks/registry/chunk_registry.v1.json`.
+- Add reusable text in `chunks/` and register it in `chunks/registry/chunk_registry.v1.json`.
 - Add build outputs in `scripts/build_single_source_doc_system.py`.
 - Add a publish destination by implementing the target interface in `docs_studio_publish/targets/base.py` and registering it: validate locally, keep credentials external, emit structured evidence. Read governance policy through `PublishTarget.governance_policy_config`, never straight out of the config dictionary — a target-specific `publishing.<target>.governance` block wins over the top-level one, and a target that reads only the former silently falls back to the default policy when the config declares it at the top level. That was a real bug in `backstage` and `auditboard`.
 - Change the status vocabulary in `docs_studio_publish/lifecycle.py`. It decides what reaches AuditBoard as an asserted control and what is instead recorded as deliberately excluded, so it is a governance change, not a labelling one.
@@ -162,8 +169,8 @@ approval is required when any of three digests moved:
 A governed path is still a trigger, retained so the gate is never *weaker* than
 the path-based one it replaces:
 
-- `docs/EAFoundations/{Principles,Standards,Patterns}/**`
-- `DocsStudio/EAFoundations/{Principles,Standards,Patterns}/**`
+- `documents/**`, `chunks/**`, `fragments/**`, `templates/**`, `branding/**` or `pipelines/**`
+- `{principles,standards,patterns}/**`
 
 But the important consequence runs the other way. **Chunks, fragments, export
 templates, and build code can all require approval**, because any of them can

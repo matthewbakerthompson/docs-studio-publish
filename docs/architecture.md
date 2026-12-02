@@ -1,5 +1,12 @@
 # Docs Studio Publish Architecture
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 How governance content is authored once, validated, approved, and delivered to
 every consuming system.
 
@@ -75,7 +82,7 @@ remembered to commit a binary. See
 
 Four decisions shape everything else.
 
-**Author once, derive everything.** Markdown under `DocsStudio/EAFoundations/` is
+**Author once, derive everything.** Markdown under `principles/`, `standards/` and `patterns/` is
 the only source of truth. Documents, sites, catalogs, and control exports are all
 derived. Nothing is maintained in two places.
 
@@ -171,7 +178,7 @@ flowchart TD
         markdown"]
         chunks["Shared chunks
         and fragments"]
-        config["doc_system_config.v1.json"]
+        config["publish.config.json"]
     end
 
     sources --> parse["Parse and resolve
@@ -1205,7 +1212,7 @@ for the citations and the full list of what could not be verified.
   See [`setup_checklist.md`](setup_checklist.md#23-create-the-evidence-library).
 - **Mermaid inside a published pattern document does not render in the DOCX or
   PDF export.** Twelve pattern documents under
-  `DocsStudio/EAFoundations/Patterns/` carry mermaid fences. Azure Repos and the
+  `patterns/` carry mermaid fences. Azure Repos and the
   HTML site render them; Pandoc and `pagedjs-cli` do not, so a reader of the PDF
   gets the diagram source as a code block. The renderer at
   `scripts/tools/render_mermaid.py` covers only this file and

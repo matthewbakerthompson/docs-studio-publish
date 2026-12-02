@@ -1,5 +1,12 @@
 # Publishing The Governance Site Directly To SharePoint
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 Research record for the decision to publish the browsable governance site as
 real SharePoint pages rather than as HTML files in a document library.
 
@@ -602,7 +609,7 @@ Two sources are supported, and one was deliberately declined.
 | **Windows certificate store** | *not supported* | Declined. It is Windows-only, and this tool must behave identically on a Linux build agent; `cryptography` has no store backend, so it would need a new native dependency; and a machine-bound key cannot be exercised by the mocked-transport tests, so the code path would ship unverified. An operator who keeps keys in the store should export a PFX and convert it to PEM. |
 
 There is deliberately **no config key that can hold key material inline**, so a
-PEM cannot be pasted into `doc_system_config.v1.json` and committed.
+PEM cannot be pasted into `publish.config.json` and committed.
 
 An encrypted key is supported through `certificate.passphrase_env_var`, which
 names the environment variable holding the passphrase.

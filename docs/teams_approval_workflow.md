@@ -1,5 +1,12 @@
 # Governance Approval Workflow
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 This runbook describes the Azure DevOps approval gate for governed documentation
 changes: how a change is detected, who approves it, how the approval is bound to
 the content it was granted for, and how the publishing build on `main` spends
@@ -43,13 +50,13 @@ happened to touch. A build is gated when any of the following is true:
 1. The published governance content changed.
 2. The rendered text of the package changed.
 3. The authored presentation inputs changed.
-4. A governed content folder changed:
-   - `docs/EAFoundations/Principles/**`
-   - `docs/EAFoundations/Standards/**`
-   - `docs/EAFoundations/Patterns/**`
-   - `DocsStudio/EAFoundations/Principles/**`
-   - `DocsStudio/EAFoundations/Standards/**`
-   - `DocsStudio/EAFoundations/Patterns/**`
+4. A governed folder of the governance repository changed. With
+   `--governance-root` the folders are the ones its `governance.yaml` names --
+   by default:
+   - `principles/**`, `standards/**`, `patterns/**`, `documents/**`
+   - `chunks/**`, `fragments/**`, `templates/**`
+   - `branding/**` (the export templates)
+   - `pipelines/**` (which toolchain release builds the content)
 5. The comparison could not be made at all.
 
 ### Why path detection alone is not enough
@@ -732,7 +739,7 @@ an adaptive card to the approver channel. The pipeline sends:
   "approver_group": "Enterprise Architecture Leadership",
   "revision": 2,
   "reasons": ["published_content_changed"],
-  "changed_paths": ["DocsStudio/EAFoundations/Standards/data/DATA-01.v1.md"],
+  "changed_paths": ["standards/data/DATA-01.v1.md"],
   "publication_fingerprint_sha256": "fedcba9876543210…",
   "prior_rejection_comments": "Clarify exception process in section 4."
 }

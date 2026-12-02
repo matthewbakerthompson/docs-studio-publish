@@ -1,5 +1,12 @@
 # Contributing
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](docs/decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 ## Setup
 
 Three toolchains, all three required for a full build. Python produces the
@@ -184,7 +191,7 @@ them. The `artifacts/` directory is ignored by default.
 Canonical source files live under:
 
 ```text
-DocsStudio/EAFoundations/
+{principles,standards,patterns}/
 ```
 
 Use existing domain folders and frontmatter patterns when adding principles,

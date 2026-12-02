@@ -1,5 +1,12 @@
 # Docs Studio Operations Guide
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 Practical instructions for managing the governance documentation repository over time: single-source editing, building, exporting, approving, and publishing.
 
 ## 1. Mental Model
@@ -17,7 +24,7 @@ Canonical markdown (edit here)
 
 Four rules to remember:
 
-1. **Edit source, not outputs.** Change files under `DocsStudio/EAFoundations/` and supporting config/chunks — never hand-edit `artifacts/`.
+1. **Edit source, not outputs.** Change files under `principles/`, `standards/` and `patterns/` and supporting config/chunks — never hand-edit `artifacts/`.
 2. **Rebuild after every source change.** Generated HTML, DOCX, PDF, catalogs, and SharePoint packages all come from the build.
 3. **The model is the contract.** Every destination reads `model.v1.json`. Nothing parses documents a second time, so all consumers stay consistent by construction.
 4. **Approvals bind to a specific commit and package hash.** A manager approval applies only to the exact built bundle it was requested for.
@@ -30,12 +37,12 @@ Four rules to remember:
 
 | Layer | Location | Who edits it | Purpose |
 |-------|----------|--------------|---------|
-| **Canonical governance content** | `DocsStudio/EAFoundations/Principles/` | Content owners | Principle statements |
-| | `DocsStudio/EAFoundations/Standards/` | Domain owners / EA | Individual standards |
-| | `DocsStudio/EAFoundations/Patterns/` | Architecture team | Reusable patterns |
-| **Reusable text blocks** | `docs/single_source/chunks/` | EA / governance admins | Shared sections (approval blocks, footers, glossary refs) |
-| **Build configuration** | `docs/single_source/doc_system_config.v1.json` | Pipeline maintainers | Source globs, output paths, SharePoint settings |
-| **Reference catalogs** | `docs/EAFoundations/` | Usually generated or curated | CSV/MD indexes consumed by build |
+| **Canonical governance content** | `principles/` | Content owners | Principle statements |
+| | `standards/` | Domain owners / EA | Individual standards |
+| | `patterns/` | Architecture team | Reusable patterns |
+| **Reusable text blocks** | `chunks/` | EA / governance admins | Shared sections (approval blocks, footers, glossary refs) |
+| **Build configuration** | `config/publish.config.json` | Pipeline maintainers | Source globs, output paths, SharePoint settings |
+| **Reference catalogs** | `reference/` | Usually generated or curated | CSV/MD indexes consumed by build |
 | **Generated outputs** | `artifacts/doc_system/` | Nobody (build only) | HTML site, DOCX, PDF, SharePoint package, Backstage catalog, AuditBoard export |
 | **Model contract** | `docs/single_source/schemas/model.v1.schema.json` | Pipeline maintainers | Schema every consumer can rely on |
 | **Backstage seed assets** | `backstage/` | Platform team | Only non-generated assets (locations, templates, wrappers) |
@@ -44,12 +51,12 @@ Four rules to remember:
 
 | You want to… | Edit here | Then… |
 |--------------|-----------|-------|
-| Change a standard's text | `DocsStudio/EAFoundations/Standards/<domain>/<STD-ID>_*.md` | Rebuild |
-| Add a new pattern | `DocsStudio/EAFoundations/Patterns/PAT-NNN_*.md` | Rebuild |
-| Update a principle | `DocsStudio/EAFoundations/Principles/<domain>/<ID>_*.md` | Rebuild |
-| Change shared approval/version footer | `docs/single_source/chunks/cross/governance/*.md` | Rebuild |
+| Change a standard's text | `standards/<domain>/<STD-ID>_*.md` | Rebuild |
+| Add a new pattern | `patterns/PAT-NNN_*.md` | Rebuild |
+| Update a principle | `principles/<domain>/<ID>_*.md` | Rebuild |
+| Change shared approval/version footer | `chunks/cross/governance/*.md` | Rebuild |
 | Change export styling | `docs/single_source/export_templates/` | Rebuild with `--with-pandoc` if using Pandoc |
-| Change SharePoint target library | `docs/single_source/doc_system_config.v1.json` | Rebuild; update secrets in Azure DevOps |
+| Change SharePoint target library | `config/publish.config.json` | Rebuild; update secrets in Azure DevOps |
 | Change who approves governed changes | The approver group on the Azure DevOps Environment check, and `APPROVER_GROUP` | No repo change |
 
 ### What never to edit
@@ -64,9 +71,9 @@ Four rules to remember:
 The build reads all configured source markdown, resolves chunks (`{{chunk:...}}`), builds a normalized model (`catalog/model.v1.json`), and renders every output from that model:
 
 ```text
-DocsStudio/EAFoundations/**/*.md
-  + docs/single_source/chunks/**
-  + docs/single_source/doc_system_config.v1.json
+{principles,standards,patterns}/**/*.md
+  + chunks/**
+  + config/publish.config.json
     -> scripts/build_single_source_doc_system.py
       -> artifacts/doc_system/catalog/model.v1.json
       -> artifacts/doc_system/site/index.html
@@ -137,7 +144,7 @@ Also needed for branded exports:
 
 ### 3.3 Configure SharePoint publish settings
 
-Edit `docs/single_source/doc_system_config.v1.json` for your tenant:
+Edit `config/publish.config.json` for your tenant:
 
 - SharePoint site URL
 - Document library name
@@ -224,7 +231,7 @@ build keeps working while you make the decisions.
 
 #### Adopting a standard
 
-1. Open the standard under `DocsStudio/EAFoundations/Standards/<domain>/`.
+1. Open the standard under `standards/<domain>/`.
 2. Set the real accountable group. `owner: EA` is a placeholder from the source
    method and will block adoption; use the CardWorks team that will answer for
    the control, for example `owner: Card Platform Engineering`.
@@ -244,7 +251,7 @@ stronger evidence position: it records that a decision was taken. Leaving
 content at the inherited `Active` is not neutral — it reads as `Proposed`, which
 claims the standard has been offered for a decision it has not.
 
-`DocsStudio/.../platform/PLAT-09_*.v1.md` is marked `Deferred` as a worked
+`standards/platform/PLAT-09_*.v1.md` is marked `Deferred` as a worked
 example; `.../integration/INT-14_*.v1.md` already carried `status: Draft` and
 shows the other path. Nothing is marked `Adopted`, deliberately: adopting starter
 content on CardWorks' behalf would create exactly the asserted control the audit
@@ -271,7 +278,7 @@ and a stale one is the worst kind of wrong.
 To check a model without a full build:
 
 ```powershell
-python -m docs_studio_publish.cli quality --model artifacts/doc_system/catalog/model.v1.json --config docs/single_source/doc_system_config.v1.json
+python -m docs_studio_publish.cli quality --model artifacts/doc_system/catalog/model.v1.json --config config/publish.config.json
 ```
 
 Pass `--config` so the CardWorks vocabulary and placeholder lists apply; without
@@ -279,7 +286,7 @@ it the built-in defaults are used, which are stricter but not necessarily right.
 
 #### Adjusting the policy
 
-The `governance` section of `docs/single_source/doc_system_config.v1.json` owns
+The `governance` section of `config/publish.config.json` owns
 the vocabulary and the placeholder lists. Replace `placeholders.owner_groups`
 with CardWorks' actual placeholder strings once real owning teams exist, and add
 to `placeholders.text_patterns` (regular expressions) as you find other markers
@@ -289,8 +296,8 @@ window, not as a resting state.
 
 Other starter-content work:
 
-1. Update organization names and references in `DocsStudio/EAFoundations/`
-2. Adjust domain folder names only if you also update `doc_system_config.v1.json`
+1. Update organization names and references in `principles/`, `standards/` and `patterns/`
+2. Adjust domain folder names only if you also update `publish.config.json`
 3. Run a full build and review outputs before first publish
 
 ---
@@ -310,7 +317,7 @@ git checkout -b feature/update-data-01-standard
 Example: update a standard
 
 ```text
-DocsStudio/EAFoundations/Standards/data/DATA-01_data_ownership_*.v1.md
+standards/data/DATA-01_data_ownership_*.v1.md
 ```
 
 Use existing frontmatter and file naming patterns. Keep one standard per file where possible.
@@ -345,7 +352,7 @@ Notes:
 - The surface refuses to start on `main`, `master` or `release/*`, since content reaches those through a pull request. `--allow-branch` buys browsing and **not** writing: on a protected branch it starts read-only, says so in the header, and refuses every save. There is no flag that turns writing back on.
 - It binds loopback only and there is no flag to change that. Requests must carry the run's token and come from a loopback `Host`; a save must additionally carry an `Origin` naming this surface.
 - A save carries the `sha256` of the bytes it was written against and is refused if the file changed underneath, so an edit made in your IDE while the page was open is not silently overwritten.
-- Chunks under `docs/single_source/chunks` are readable and not writable: a chunk carries no model fields, and changing one changes every document that includes it. Patterns have no form, because a pattern's metadata is a definition list in its body rather than frontmatter.
+- Chunks under `chunks` are readable and not writable: a chunk carries no model fields, and changing one changes every document that includes it. Patterns have no form, because a pattern's metadata is a definition list in its body rather than frontmatter.
 - Run a build first if you want it to read `artifacts/doc_system/catalog/model.v1.json`. Without one it parses the working tree, which is slower and is reported in the header.
 - `--check` runs the guards, reads the corpus, prints what it would serve, and exits without binding a socket.
 
@@ -423,7 +430,7 @@ python -m docs_studio_publish.cli validate `
 
 python -m docs_studio_publish.cli dry-run `
   --target sharepoint `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --package-dir .\artifacts\doc_system\sharepoint_package `
   --json
 ```
@@ -436,7 +443,7 @@ If the change affects downstream consumers, dry-run those targets too:
 foreach ($t in @('site','backstage','auditboard')) {
   python -m docs_studio_publish.cli dry-run `
     --target $t `
-    --config .\docs\single_source\doc_system_config.v1.json `
+    --config .\config\publish.config.json `
     --model .\artifacts\doc_system\catalog\model.v1.json `
     --output-dir .\artifacts\doc_system\${t}_published
 }
@@ -445,7 +452,7 @@ foreach ($t in @('site','backstage','auditboard')) {
 ### 4.5 Commit source only
 
 ```powershell
-git add DocsStudio/EAFoundations/Standards/data/DATA-01_*.md
+git add standards/data/DATA-01_*.md
 git status    # confirm artifacts/ is NOT staged
 git commit -m "Update DATA-01 data ownership standard"
 git push -u origin feature/update-data-01-standard
@@ -468,8 +475,8 @@ Whenever the PR changes **what gets published**, or touches a governed folder:
 - The published content changed (any standard, principle, or pattern text)
 - The rendered document text changed
 - The export templates or CSS changed
-- Any file under `DocsStudio/EAFoundations/{Principles,Standards,Patterns}/**`
-  or `docs/EAFoundations/{Principles,Standards,Patterns}/**` changed
+- Any file under `{principles,standards,patterns}/**`
+  or `documents/**`, `chunks/**`, `fragments/**`, `templates/**`, `branding/**` or `pipelines/**` changed
 - The comparison against `main` could not be made
 
 The important consequence: **a code change can require governance approval.** A
@@ -667,7 +674,7 @@ $secureSecret = Read-Host "SharePoint client secret" -AsSecureString
 $env:SHAREPOINT_CLIENT_SECRET = [System.Net.NetworkCredential]::new("", $secureSecret).Password
 try {
   python -m docs_studio_publish.cli publish `
-    --config .\docs\single_source\doc_system_config.v1.json `
+    --config .\config\publish.config.json `
     --package-dir .\artifacts\doc_system\sharepoint_package `
     --json
 }
@@ -696,12 +703,12 @@ publish in a new tenant, run the verification command against a scratch site:
 ```powershell
 # Read-only. Creates nothing. Always run this first.
 python -m docs_studio_publish.cli verify-tenant `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch
 
 # Write phases, on a scratch site you own. Creates and then removes one page.
 python -m docs_studio_publish.cli verify-tenant `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch `
   --write --report .\artifacts\tenant_verification.json
 ```
@@ -716,13 +723,13 @@ and the text to hand a tenant admin when a grant is missing.
 
 ### 6.7 Publish to a scratch or non-production site
 
-`docs/single_source/doc_system_config.v1.json` is tracked, so redirecting a
+`config/publish.config.json` is tracked, so redirecting a
 publish by editing it costs a commit, a PR, and a governance approval. Use the
 flags instead — they work on `dry-run` and `publish`:
 
 ```powershell
 python -m docs_studio_publish.cli dry-run --target sharepoint_site `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch
 ```
@@ -749,7 +756,7 @@ service principal. Publishing works perfectly until the date and then stops.
 
 ```powershell
 python -m docs_studio_publish.cli check-credential `
-  --config .\docs\single_source\doc_system_config.v1.json
+  --config .\config\publish.config.json
 ```
 
 Exit `0` healthy, `1` already expired, `4` unreadable, `5` inside the warning
@@ -803,7 +810,7 @@ one simply stops appearing.
 
 If you move standards between domain folders:
 
-1. Update `docs/single_source/doc_system_config.v1.json` if globs change
+1. Update `config/publish.config.json` if globs change
 2. Move files with `git mv` to preserve history
 3. Search for cross-references in other standards/patterns
 4. Full rebuild and validation
@@ -813,7 +820,7 @@ If you move standards between domain folders:
 
 Chunks affect many documents.
 
-1. Edit `docs/single_source/chunks/...`
+1. Edit `chunks/...`
 2. Run build
 3. Review impact — multiple outputs may change from one chunk edit
 4. PR may or may not require Teams approval (chunks are outside governed folders)
@@ -904,7 +911,7 @@ derived from governance content.
 
 | Role | Responsibility |
 |------|----------------|
-| **Content author** | Edit `DocsStudio/EAFoundations/`, build locally, open PR |
+| **Content author** | Edit `principles/`, `standards/` and `patterns/`, build locally, open PR |
 | **Domain owner** | Review accuracy of standards in their domain |
 | **EA leadership / manager** | Teams approve/reject governed changes |
 | **Platform engineer** | Maintain pipeline, environments, SharePoint config, secrets, credential rotation |
@@ -946,25 +953,25 @@ python -m docs_studio_publish.cli targets
 python -m docs_studio_publish.cli validate --package-dir .\artifacts\doc_system\sharepoint_package --json
 
 # Dry-run SharePoint paths (no credentials)
-python -m docs_studio_publish.cli dry-run --target sharepoint --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+python -m docs_studio_publish.cli dry-run --target sharepoint --config .\config\publish.config.json --package-dir .\artifacts\doc_system\sharepoint_package --json
 
 # Generate a consumer target (no credentials)
-python -m docs_studio_publish.cli publish --target auditboard --config .\docs\single_source\doc_system_config.v1.json --model .\artifacts\doc_system\catalog\model.v1.json --output-dir .\artifacts\doc_system\auditboard_published
+python -m docs_studio_publish.cli publish --target auditboard --config .\config\publish.config.json --model .\artifacts\doc_system\catalog\model.v1.json --output-dir .\artifacts\doc_system\auditboard_published
 
 # Verify tenant behaviour before the first site-page publish (read-only)
-python -m docs_studio_publish.cli verify-tenant --config .\docs\single_source\doc_system_config.v1.json --site-url https://contoso.sharepoint.com/sites/gov-scratch
+python -m docs_studio_publish.cli verify-tenant --config .\config\publish.config.json --site-url https://contoso.sharepoint.com/sites/gov-scratch
 
 # Redirect a run to a scratch site without editing tracked config (forces non_production)
-python -m docs_studio_publish.cli dry-run --target sharepoint_site --config .\docs\single_source\doc_system_config.v1.json --model .\artifacts\doc_system\catalog\model.v1.json --site-url https://contoso.sharepoint.com/sites/gov-scratch
+python -m docs_studio_publish.cli dry-run --target sharepoint_site --config .\config\publish.config.json --model .\artifacts\doc_system\catalog\model.v1.json --site-url https://contoso.sharepoint.com/sites/gov-scratch
 
 # Is the publishing certificate about to expire? (0 ok, 1 expired, 4 unreadable, 5 expiring)
-python -m docs_studio_publish.cli check-credential --config .\docs\single_source\doc_system_config.v1.json
+python -m docs_studio_publish.cli check-credential --config .\config\publish.config.json
 
 # Live publish to SharePoint (credentials required)
-python -m docs_studio_publish.cli publish --target sharepoint --config .\docs\single_source\doc_system_config.v1.json --package-dir .\artifacts\doc_system\sharepoint_package --json
+python -m docs_studio_publish.cli publish --target sharepoint --config .\config\publish.config.json --package-dir .\artifacts\doc_system\sharepoint_package --json
 
 # Is the durable evidence archive configured and reachable?
-python -m docs_studio_publish.register_cli preflight --config .\docs\single_source\doc_system_config.v1.json --probe --json
+python -m docs_studio_publish.register_cli preflight --config .\config\publish.config.json --probe --json
 
 # The published population of adopted standards as of a date
 python -m docs_studio_publish.register_cli population --register-dir .\artifacts\publication_register --as-of 2026-06-30 --output population.csv --json

@@ -1,5 +1,13 @@
 # Inherited System Comparison — ArchPort vs. this repository
 
+> **Note added 2026-12-02.** This document records the state of things when it was
+> written. The governance content has since moved to its own repository,
+> `architecture-governance-method`, so paths here beginning `DocsStudio/`,
+> `docs/EAFoundations/` or `docs/single_source/` (other than the export templates
+> and schemas) now refer to that repository's `principles/`, `standards/`,
+> `patterns/`, `chunks/` and `config/`. See
+> [decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md).
+
 **What this is.** An audit of `C:\dev\architecture\docs-studio-publish` against the
 system it was split out of, `C:\dev\architecture\ArchitectureMethod` ("ArchPort").
 It exists because this repository was built over one day without anyone reading the

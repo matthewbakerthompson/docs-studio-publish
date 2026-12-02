@@ -1,74 +1,66 @@
-# Docs Repository Structure
+# Repository Structure
 
-This repository includes a reusable governance content structure that can be adapted for an enterprise architecture, standards, and patterns program.
+Two repositories, and this is the one that runs. The governance content lives in
+its own repository and this toolchain reads it; see
+[decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md).
 
-## Source Content
-
-```text
-DocsStudio/EAFoundations/
-  Principles/
-  Standards/
-  Patterns/
-```
-
-- `Principles/` contains individual principle markdown files grouped by domain.
-- `Standards/` contains individual standard markdown files grouped by architecture domain.
-- `Patterns/` contains reusable architecture pattern markdown files.
-
-The current content is a starter governance corpus and can be renamed, edited, or reclassified for a target organization.
-
-## Build Configuration
+## This repository: the toolchain
 
 ```text
+docs_studio_publish/        the package: model, quality gate, lifecycle, targets,
+                            approval, fingerprint, register, authoring surface
+  governance_repo.py        finds the governance repository, reads governance.yaml
+  targets/                  sharepoint, sharepoint_site, site, backstage, auditboard
+scripts/
+  build_single_source_doc_system.py   the build: content -> model -> site, documents, package
+  template_engine.py        chunks, fragments and variables
+  verify.py                 the whole verification cycle, against a governance repository
+  approval/                 the PowerShell the pipeline's approval steps run
+  tools/                    diagnostics; governance_checkout.py finds the governance repository
+  testing/                  the test suite; governance_corpus.py gives content tests a copy of it
 docs/single_source/
-  doc_system_config.v1.json
-  chunks/
-  export_templates/
-  fragments/
-  glossary/
-  schemas/
-  templates/
+  export_templates/         the default export templates and export_toolchain.v1.json (pinned renderers)
+  schemas/                  the canonical model's schema and the toolchain declaration's
+azure-pipelines/            the pipeline templates a governance repository extends
+backstage/templates/        the scaffolder template seed
+examples/                   sample configs
+requirements/, package.json the pinned Python and Node toolchains
 ```
 
-- `doc_system_config.v1.json` maps source folders to generated outputs.
-- `chunks/` and `fragments/` provide reusable text blocks.
-- `schemas/` and registry files define document types and chunk contracts.
-- `export_templates/` contains HTML/CSS/Pandoc export assets.
-- `templates/` contains policy, procedure, and standard source templates.
+Nothing here is governance content, and nothing here is generated output.
 
-## Reference Catalogs
+## The governance repository
+
+Its layout is whatever its `governance.yaml` says. The layout it ships with:
 
 ```text
-docs/EAFoundations/
+governance.yaml             where everything is; read by this toolchain and terrane-governance
+principles/<domain>/        one document per principle
+standards/<domain>/         one document per standard, and a narrative per domain
+patterns/                   one document per reference pattern
+patterns/checks/PAT-nnn/    the schema each pattern's application file is checked against
+documents/<kind>/           policies, procedures, guidelines, enterprise standards, work instructions
+chunks/, fragments/         text documents share
+templates/, schemas/        what each kind of document starts from and must place
+glossary/                   the glossary
+reference/                  framework references, curated links between standards
+branding/                   the organization's export templates
+config/publish.config.json  this toolchain's publishing settings
+pipelines/                  the Azure DevOps pipelines that extend this repository's templates
+index/governance.v1.json    the index other repositories read (terrane)
 ```
 
-This folder contains reference catalogs and generated-support files used by the build pipeline. The build can regenerate the standards CSV index from individual standards.
+## Generated outputs
 
-## Generated Outputs
+A build writes under the governance repository's `artifacts/doc_system/`, which
+that repository does not commit:
 
-Generated files are written under:
-
-```text
-artifacts/doc_system/
-```
-
-This folder is ignored by git. Typical outputs include:
-
-- `catalog/model.v1.json`
+- `catalog/model.v1.json`, the canonical model every target reads
+- `catalog/standards_catalog.enterprise.v1.csv`, the standards as one table
 - `site/index.html`
-- `documents/*.docx`
-- `documents/*.pdf`
-- `documents/*.export.html` when Pandoc-backed HTML export is enabled
+- `documents/*.docx`, `*.pdf`, `*.export.html`
 - `sharepoint_package/`
+- `quality_report.v1.json`, `build_summary.v1.json`
 
-## Backstage Assets
-
-```text
-backstage/
-  catalog/
-  entities/
-  templates/
-  techdocs/
-```
-
-These are portable seed assets for an existing Backstage instance. The runnable Backstage sandbox application is intentionally not included.
+Publish targets write wherever `--output-dir` says, conventionally
+`artifacts/publish/<target>/`.

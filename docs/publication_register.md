@@ -1,5 +1,12 @@
 # The publication register, and how governance evidence survives
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 This document covers two things an audit asked for and one thing it did not ask
 for but will need: how evidence outlives the pipeline that produced it, how to
 answer *"what was the published population on 30 June"* without running any code,
@@ -285,14 +292,14 @@ only part you own.
 ### In this repository, once the above exists
 
 - [ ] Fill in `publishing.evidence_archive` in
-      `docs/single_source/doc_system_config.v1.json`: `tenant_id`, `client_id`,
+      `config/publish.config.json`: `tenant_id`, `client_id`,
       `site_url`, `document_library`. Confirm `retention_label` and
       `retention_years` match what was actually published in Purview — those
       fields **record** the intent and apply nothing, so a mismatch between them
       and Purview is a discrepancy worth seeing.
 - [ ] Verify reachability before relying on it:
 
-      python -m docs_studio_publish.register_cli preflight --config docs/single_source/doc_system_config.v1.json --probe --json
+      python -m docs_studio_publish.register_cli preflight --config config/publish.config.json --probe --json
 
 - [ ] Set `requireEvidenceArchive: "true"` in
       `azure-pipelines/governance-approval.yml` once the archive is live and
@@ -309,7 +316,7 @@ needs none of it.
 ```powershell
 # Is the durable archive configured, and can this identity reach it?
 python -m docs_studio_publish.register_cli preflight `
-  --config docs/single_source/doc_system_config.v1.json --probe --json
+  --config config/publish.config.json --probe --json
 
 # Recompute every digest and every link across the whole register.
 python -m docs_studio_publish.register_cli verify `
@@ -323,7 +330,7 @@ python -m docs_studio_publish.register_cli population `
 # Copy the register to the durable evidence archive.
 python -m docs_studio_publish.register_cli archive `
   --register-dir artifacts/publication_register `
-  --config docs/single_source/doc_system_config.v1.json --json
+  --config config/publish.config.json --json
 ```
 
 `record` is deliberately not listed as an operator command. It is run by the

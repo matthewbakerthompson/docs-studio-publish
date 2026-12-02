@@ -1,5 +1,12 @@
 # Publish Targets
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 How governance content reaches each downstream system, and how to add a new
 destination without touching the ones that already work.
 
@@ -9,7 +16,7 @@ Authored markdown is the source of truth. The build turns it into one canonical
 model, and every destination reads that model.
 
 ```text
-DocsStudio/EAFoundations/**/*.md
+{principles,standards,patterns}/**/*.md
   -> scripts/build_single_source_doc_system.py
     -> artifacts/doc_system/catalog/model.v1.json   (the contract)
       -> sharepoint        (document bundle upload)
@@ -146,7 +153,7 @@ so a scratch or non-production run needs no edit to the tracked config:
 
 ```powershell
 python -m docs_studio_publish.cli dry-run --target sharepoint_site `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch
 ```
@@ -227,7 +234,7 @@ instead:
 
 ```powershell
 python -m docs_studio_publish.cli check-credential `
-  --config .\docs\single_source\doc_system_config.v1.json
+  --config .\config\publish.config.json
 ```
 
 Exit codes: `0` healthy, `1` already expired, `4` the credential could not be
@@ -241,12 +248,12 @@ planned actions without writing anything.
 
 ```powershell
 python -m docs_studio_publish.cli dry-run --target backstage `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json `
   --output-dir .\artifacts\doc_system\backstage_published
 
 python -m docs_studio_publish.cli publish --target backstage `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json `
   --output-dir .\artifacts\doc_system\backstage_published
 ```
@@ -255,12 +262,12 @@ python -m docs_studio_publish.cli publish --target backstage `
 
 ```powershell
 python -m docs_studio_publish.cli dry-run --target sharepoint_site --json `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json
 
 $env:SHAREPOINT_CLIENT_SECRET = "<from the secret store>"
 python -m docs_studio_publish.cli publish --target sharepoint_site `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json `
   --evidence .\artifacts\doc_system\publish_evidence\sharepoint_site.json
 ```
@@ -272,7 +279,7 @@ publish runs on a build agent:
 ```powershell
 $env:SHAREPOINT_CERT_PEM = Get-Content -Raw C:\ProgramData\ea-governance\publisher.pem
 python -m docs_studio_publish.cli publish --target sharepoint_site `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json
 ```
 

@@ -1,5 +1,12 @@
 # SharePoint Tenant Verification Runbook
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 **Audience:** an operator with tenant access who did not build this system.
 
 **Purpose:** the SharePoint site publishing path in this repository was built
@@ -180,7 +187,7 @@ the run, use `--site-url` rather than editing the config:
 
 ```powershell
 python -m docs_studio_publish.cli verify-tenant `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch
 ```
 
@@ -193,7 +200,7 @@ asking the admin for grants on both.
 
 ```powershell
 python -m docs_studio_publish.cli verify-tenant `
-  --config .\docs\single_source\doc_system_config.v1.json
+  --config .\config\publish.config.json
 ```
 
 This creates nothing. It settles A1 outright, reports whether the SharePoint
@@ -209,7 +216,7 @@ grant, or a rejected assertion, and it costs nothing if it fails.
 
 ```powershell
 python -m docs_studio_publish.cli verify-tenant `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --write --report .\artifacts\tenant_verification.json
 ```
 
@@ -233,7 +240,7 @@ home page, and then removes all of it.
 ### Equivalent script entry point
 
 ```powershell
-python .\scripts\verify_sharepoint_tenant.py --config .\docs\single_source\doc_system_config.v1.json
+python .\scripts\verify_sharepoint_tenant.py --config .\config\publish.config.json
 ```
 
 A thin forwarder to the same subcommand, for pipelines that invoke scripts. It
@@ -563,7 +570,7 @@ and no network:
 
 ```powershell
 python -m docs_studio_publish.cli check-credential `
-  --config .\docs\single_source\doc_system_config.v1.json
+  --config .\config\publish.config.json
 ```
 
 | Exit | Meaning |
@@ -692,7 +699,7 @@ a scratch site before you point production at it:
 
 ```powershell
 python -m docs_studio_publish.cli verify-tenant `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch
 ```
 
@@ -702,7 +709,7 @@ dry run:
 
 ```powershell
 python -m docs_studio_publish.cli dry-run --target sharepoint_site `
-  --config .\docs\single_source\doc_system_config.v1.json `
+  --config .\config\publish.config.json `
   --model .\artifacts\doc_system\catalog\model.v1.json `
   --site-url https://contoso.sharepoint.com/sites/gov-scratch
 ```
@@ -727,7 +734,7 @@ Confirm it took effect before going further:
 
 ```powershell
 python -m docs_studio_publish.cli check-credential `
-  --config .\docs\single_source\doc_system_config.v1.json
+  --config .\config\publish.config.json
 ```
 
 The reported `not_valid_after` must be the **new** date. If it still shows the
