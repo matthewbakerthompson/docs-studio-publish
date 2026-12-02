@@ -43,7 +43,7 @@ MODEL_NAME = "model.v1.json"
 # not-key. `is_key_control` is not new language -- the AuditBoard export has
 # always emitted this field under that name, so the model now agrees with the
 # risk system rather than translating into it.
-MODEL_SCHEMA_VERSION = "3.0.0"
+MODEL_SCHEMA_VERSION = "3.1.0"
 
 ENTITY_COLLECTIONS: Tuple[str, ...] = ("principles", "standards", "patterns")
 

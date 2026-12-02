@@ -92,6 +92,7 @@ python -m docs_studio_publish.cli targets
 | `site` | `--model`, `--output-dir` | No | Offline multi-page HTML governance site |
 | `backstage` | `--model`, `--output-dir` | No | Catalog entities and per-pattern TechDocs |
 | `auditboard` | `--model`, `--output-dir` | No | Control, requirement, and crosswalk exports |
+| `oscal` | `--model`, `--output-dir` | No | Tool-neutral OSCAL control catalog |
 
 Only the two SharePoint targets need credentials. The others render files that the
 receiving system imports, which keeps them testable and safe to run on any branch.
@@ -451,14 +452,43 @@ exporting whole statements as single controls would make the catalog untestable.
 Requirements and crosswalk rows follow the same adopted-only filter as controls,
 so no requirement can reference a control that was not exported.
 
-Requirements are classified `must`, `should`, or `may` from their authored
-language, which lets AuditBoard distinguish mandatory obligations from
-recommendations.
+Each requirement's id and obligation are authored in the standard, as
+`- R01 (must): ...`. The id is `<control id>-R01` and is never renumbered, so
+inserting or withdrawing a statement does not move another requirement's test
+history. The obligation (`must`, `should`, `may`) is the one the standard
+states, exported as `Mandatory`, `Recommended` or `Optional`. Content without
+authored ids falls back to position and wording, and the quality gate will not
+let such a standard be `Adopted`.
 
 Control IDs derive from standard IDs, so identity is stable across exports and
 AuditBoard history stays attached to the right control. `control_type` and
 `control_frequency` are deliberately not inferred from governance content; they
 are set during onboarding.
+
+### oscal
+
+The tool-neutral form of the same control export, for whichever GRC tool
+replaces AuditBoard: an OSCAL 1.1.2 catalog (`catalog.oscal.json`). It makes the
+same selection as `auditboard` (both ask `docs_studio_publish.controls`): only
+`Adopted` standards are controls, and a `Retired` one is a control with
+`status: withdrawn`, which is OSCAL's own way of saying close it.
+
+- A standard is a control, grouped by domain, labelled with the same prefixed id
+  the `auditboard` export uses, so the two exports join.
+- Each authored requirement is a statement item labelled with its permanent
+  requirement id, with its obligation as a property.
+- `verification_summary`, `evidence_types` and `required_fields` are an
+  `assessment-method` part.
+- Each framework reference is a link to a back-matter resource described from
+  the reference catalog the model carries (`references`).
+- Properties OSCAL does not define carry `prop_namespace`, a URI the
+  organization owns; empty means the toolchain's URN.
+- Every uuid is a version-5 uuid of a stable name, so the same content gives
+  the same catalog.
+
+A tool that imports OSCAL reads the catalog directly; one that does not gets a
+thin projection of it, which is what `auditboard` is. Test procedures,
+frequency, results and exception instances stay in the GRC tool.
 
 ### collibra
 

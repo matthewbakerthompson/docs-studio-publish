@@ -238,6 +238,21 @@ def compute_bundle_hash(paths: Iterable[Path]) -> str:
     return digest.hexdigest()
 
 
+def _manifest_rows(key: str) -> List[Dict[str, str]]:
+    """The rows of a CSV the governance manifest names under `paths.<key>`."""
+    if MANIFEST is None:
+        return []
+    path = MANIFEST.path(key)
+    if path is None or not path.is_file():
+        return []
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        return [
+            {k: (v or "").strip() for k, v in row.items() if k}
+            for row in csv.DictReader(handle)
+            if any((v or "").strip() for v in row.values())
+        ]
+
+
 def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
     src = cfg["source_of_truth"]
     # The consolidated principles file and the standards CSV are fallbacks for a
@@ -317,7 +332,19 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
         pat["satisfies_standards"] = [standard_by_id[sid] for sid in pat["satisfies_standard_ids"] if sid in standard_by_id]
         pat["derived_principles"] = [principle_by_id[pid] for pid in pat["derived_principle_ids"] if pid in principle_by_id]
 
+    references = _manifest_rows("references")
+    policy_register = _manifest_rows("policy_register")
+    control_register = _manifest_rows("control_register")
+    registers: Dict[str, Any] = {}
+    if references:
+        registers["references"] = references
+    if policy_register:
+        registers["policy_register"] = policy_register
+    if control_register:
+        registers["control_register"] = control_register
+
     return {
+        **registers,
         "version": cfg.get("version", "v1"),
         "schema_version": MODEL_SCHEMA_VERSION,
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

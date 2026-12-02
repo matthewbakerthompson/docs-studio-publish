@@ -23,8 +23,8 @@ Only adopted standards become controls
 --------------------------------------
 `controls.csv` holds adopted standards and nothing else, and no configuration
 can change that. This is the file an importer maps onto the control table, so
-every row in it is a control CardWorks has asserted and will be asked to
-evidence. There must be no flag whose effect is "assert a hundred more".
+every row in it is a control the organization has asserted and will be asked
+to evidence. There must be no flag whose effect is "assert a hundred more".
 
 Non-adopted standards are omitted rather than emitted with an inactive status
 field, because the failure mode to design against is someone importing the file
@@ -37,6 +37,10 @@ Omission is right for something never adopted, but a control that existed and
 then simply stops appearing in the import leaves an open control in AuditBoard
 that nobody is testing and nobody closed. So a Retired standard is named
 explicitly, with the action to take, instead of vanishing.
+
+Which standards are controls, and what their requirements are, is decided in
+`docs_studio_publish.controls`, shared with the tool-neutral `oscal` target.
+This module is the AuditBoard projection of that answer, nothing more.
 """
 
 from __future__ import annotations
@@ -47,13 +51,8 @@ import json
 import re
 from typing import Any, Dict, List, Mapping, Sequence
 
-from ..lifecycle import (
-    STATUS_RETIRED,
-    GovernancePolicy,
-    is_adopted,
-    resolve_entity_status,
-    status_of,
-)
+from ..controls import inferred_obligation, requirements_of, select_controls
+from ..lifecycle import GovernancePolicy, resolve_entity_status, status_of
 from ..model import load_model
 from .base import (
     MODE_DRY_RUN,
@@ -170,19 +169,9 @@ _OBLIGATION_LABELS = {"must": "Mandatory", "should": "Recommended", "may": "Opti
 
 
 def _obligation(requirement_text: str) -> str:
-    """Classify a requirement by its modal verb.
-
-    Standards are authored with deliberate `must` versus `should` language, and
-    that distinction drives whether a finding is a violation or a recommendation.
-    """
-    lowered = f" {requirement_text.lower()} "
-    if re.search(r"\bmust not\b|\bmust\b|\bshall\b|\brequired\b", lowered):
-        return "Mandatory"
-    if re.search(r"\bshould\b|\brecommended\b", lowered):
-        return "Recommended"
-    if re.search(r"\bmay\b|\bcan\b|\boptional\b", lowered):
-        return "Optional"
-    return "Unclassified"
+    """The label for the obligation a requirement's verb implies, for content
+    that has not authored one."""
+    return _OBLIGATION_LABELS.get(inferred_obligation(requirement_text), "Unclassified")
 
 
 def _framework_of(reference_id: str) -> str:
@@ -232,13 +221,10 @@ class AuditBoardTarget(PublishTarget):
         risk_map = {**_DEFAULT_RISK_BY_SEVERITY, **(cfg.get("risk_rating_map") or {})}
         policy = GovernancePolicy.from_mapping(self.governance_policy_config(context))
 
-        identified = [s for s in model.get("standards", []) if _clean(s.get("id"))]
-
         # The one filter that matters. Applied unconditionally: `controls.csv`
         # is the control table, and no configuration may add to it.
-        standards = [s for s in identified if is_adopted(s, policy)]
-        not_adopted = [s for s in identified if not is_adopted(s, policy)]
-        retired = [s for s in not_adopted if status_of(s, policy) == STATUS_RETIRED]
+        selection = select_controls(model, policy)
+        standards, not_adopted, retired = selection.adopted, selection.not_adopted, selection.retired
 
         controls = self._controls(model, standards, prefix, owner_map, risk_map)
         requirements = self._requirements(standards, controls)
@@ -328,8 +314,8 @@ class AuditBoardTarget(PublishTarget):
                 "owner_group": _clean(standard.get("owner_group")),
                 "excluded_because": (
                     f"Status is {status_of(standard, policy)}, not "
-                    f"{policy.adopted_status}. CardWorks has not adopted this "
-                    "standard, so it is not an asserted control."
+                    f"{policy.adopted_status}. The organization has not adopted "
+                    "this standard, so it is not an asserted control."
                 ),
             }
             for standard in sorted(not_adopted, key=lambda s: _clean(s.get("id")))
@@ -354,7 +340,6 @@ class AuditBoardTarget(PublishTarget):
             severity = _clean(standard.get("severity")).upper()
             owner = _clean(standard.get("owner_group"))
             related_patterns = _id_list(standard, "supported_by_pattern_ids")
-            statement_items = _id_list(standard, "statement_items")
             controls.append(
                 {
                     "control_id": f"{prefix}{raw_id}",
@@ -379,7 +364,7 @@ class AuditBoardTarget(PublishTarget):
                         f"{pid} ({pattern_names.get(pid, 'unknown pattern')})"
                         for pid in related_patterns
                     ),
-                    "requirement_count": str(len(statement_items)),
+                    "requirement_count": str(len(requirements_of(standard))),
                     "authoritative_source": _clean(standard.get("source_path")),
                 }
             )
@@ -397,27 +382,16 @@ class AuditBoardTarget(PublishTarget):
         for standard in standards:
             raw_id = _clean(standard.get("id"))
             control = control_by_raw_id[raw_id]
-            authored = [r for r in standard.get("requirements") or [] if isinstance(r, Mapping)]
-            items = (
-                [(_clean(r.get("key")), _clean(r.get("obligation")), _clean(r.get("text"))) for r in authored]
-                or [("", "", t) for t in _id_list(standard, "statement_items")]
-                or [("", "", _clean(standard.get("statement")))]
-            )
-            for index, (key, obligation, text) in enumerate(items, start=1):
-                if not text:
-                    continue
-                # The authored key when there is one: it is never renumbered, so
-                # the GRC tool's test history stays on the requirement. Position
-                # is the fallback for content that has not authored its ids, and
-                # the quality gate will not let such a standard be Adopted.
-                requirement_key = key or f"R{index:02d}"
+            # The authored key: it is never renumbered, so the GRC tool's test
+            # history stays on the requirement.
+            for requirement in requirements_of(standard):
                 requirements.append(
                     {
-                        "requirement_id": f"{control['control_id']}-{requirement_key}",
+                        "requirement_id": f"{control['control_id']}-{requirement.key}",
                         "control_id": control["control_id"],
                         "control_title": control["control_title"],
-                        "requirement_text": text,
-                        "obligation": _OBLIGATION_LABELS.get(obligation) or _obligation(text),
+                        "requirement_text": requirement.text,
+                        "obligation": _OBLIGATION_LABELS.get(requirement.obligation, "Unclassified"),
                         "risk_rating": control["risk_rating"],
                         "control_owner": control["control_owner"],
                         "test_procedure": control["test_procedure"],
@@ -488,6 +462,8 @@ class AuditBoardTarget(PublishTarget):
                 "| --- | --- |",
                 "| `id` | `control_id` |",
                 "| `statement` | `control_description` |",
+                "| `requirements[].id` | `requirement_id` (prefixed) |",
+                "| `requirements[].obligation` | `obligation` |",
                 "| `verification_summary` | `test_procedure` |",
                 "| `owner_group` | `control_owner` |",
                 "| `severity` | `risk_rating` |",
@@ -499,9 +475,9 @@ class AuditBoardTarget(PublishTarget):
                 "",
                 f"- {summary['key_controls']} controls are flagged as key controls because the"
                 " governance standard behind them is declared one.",
-                f"- {summary['mandatory_requirements']} requirements are classified `Mandatory`"
-                " from their authored modal verb (`must` or `shall`); `should` becomes"
-                " `Recommended`.",
+                f"- {summary['mandatory_requirements']} requirements are `Mandatory`. Each"
+                " requirement's obligation is the one its standard states (`R01 (must): ...`):"
+                " `must` is `Mandatory`, `should` is `Recommended`, `may` is `Optional`.",
                 f"- The `status` column reads `{summary['adopted_status']}` on every row by"
                 " construction, because nothing else is exported.",
                 "- `control_type` and `control_frequency` are intentionally not emitted. They"

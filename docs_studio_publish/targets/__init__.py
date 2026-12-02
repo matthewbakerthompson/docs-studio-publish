@@ -11,6 +11,7 @@ from typing import Dict, List
 from ..errors import PublishTargetError
 from .auditboard import AuditBoardTarget
 from .backstage import BackstageTarget
+from .oscal import OscalCatalogTarget
 from .base import (
     ACTION_UPLOAD,
     ACTION_WRITE,
@@ -31,6 +32,7 @@ _TARGET_CLASSES = (
     StaticSiteTarget,
     BackstageTarget,
     AuditBoardTarget,
+    OscalCatalogTarget,
 )
 
 _REGISTRY: Dict[str, PublishTarget] = {

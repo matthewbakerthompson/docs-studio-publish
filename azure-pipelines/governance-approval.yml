@@ -39,6 +39,7 @@ variables:
   siteDir: "$(artifactRoot)/site_published"
   backstageDir: "$(artifactRoot)/backstage_generated"
   auditboardDir: "$(artifactRoot)/auditboard_export"
+  oscalDir: "$(artifactRoot)/oscal_catalog"
   changedPathsFile: "$(Pipeline.Workspace)/changed_paths.txt"
   detectionFile: "$(Pipeline.Workspace)/governance_detection.json"
   headFingerprintFile: "$(Pipeline.Workspace)/publication_fingerprint.head.json"
@@ -761,6 +762,13 @@ stages:
                 --model "$(modelPath)" `
                 --output-dir "$(auditboardDir)" `
                 --json
+
+              python -m docs_studio_publish.cli publish `
+                --target oscal `
+                --config "$(docSystemConfig)" `
+                --model "$(modelPath)" `
+                --output-dir "$(oscalDir)" `
+                --json
             displayName: Generate downstream target outputs
             workingDirectory: $(toolchainRoot)
 
@@ -939,6 +947,13 @@ stages:
             inputs:
               targetPath: "$(auditboardDir)"
               artifact: "auditboard-export"
+              publishLocation: "pipeline"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish OSCAL control catalog
+            inputs:
+              targetPath: "$(oscalDir)"
+              artifact: "oscal-catalog"
               publishLocation: "pipeline"
 
           # The fingerprint is the one value that can travel between builds: it

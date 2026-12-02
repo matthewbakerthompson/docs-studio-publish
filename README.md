@@ -296,8 +296,9 @@ python -m docs_studio_publish.cli targets
 | `site` | Offline multi-page HTML governance site, for preview and archival | model, output dir |
 | `backstage` | Catalog entities plus per-pattern TechDocs | model, output dir |
 | `auditboard` | Control, requirement, and crosswalk CSV/JSON export | model, output dir |
+| `oscal` | Tool-neutral OSCAL control catalog of the same controls | model, output dir |
 
-The two SharePoint targets need credentials; the other three do not. Note that
+The two SharePoint targets need credentials; the others do not. Note that
 `sharepoint_site` takes `--model` and **no** `--output-dir`, because its
 destination is the tenant rather than a directory.
 
@@ -307,7 +308,7 @@ Generated targets write to disk and need no credentials:
 python -m docs_studio_publish.cli publish --target site --config .\config\publish.config.json --model .\artifacts\doc_system\catalog\model.v1.json --output-dir .\artifacts\doc_system\site_published
 ```
 
-Swap `--target` for `backstage` or `auditboard`. Every target supports `dry-run`
+Swap `--target` for `backstage`, `auditboard` or `oscal`. Every target supports `dry-run`
 with the same arguments, which reports the planned files without writing them.
 
 Target settings live under `publishing.<target>` in the build config, so adding a
@@ -569,15 +570,20 @@ See `backstage/README.md` for notes on Scaffolder template files that contain pr
 The `auditboard` target exports the standards catalog as a control catalog:
 
 - `controls.csv`: one row per standard, mapped to control fields.
-- `control_requirements.csv`: one row per individual requirement, classified as
-  `must`, `should`, or `may`, because AuditBoard tests requirements rather than
-  whole documents.
+- `control_requirements.csv`: one row per individual requirement, keyed by the
+  requirement id authored in the standard (`R01 (must): ...`) and carrying its
+  stated obligation, because AuditBoard tests requirements rather than whole
+  documents.
 - `framework_crosswalk.csv`: control-to-external-framework mappings.
 - `controls.json`: the same data for API-based import.
 
 Owner and risk vocabulary is translated through `owner_map` and `risk_rating_map`
 in the target config. `control_type` and `control_frequency` are deliberately not
 inferred from governance content and should be set during AuditBoard onboarding.
+
+The `oscal` target writes the same controls as an OSCAL catalog, so the GRC
+tool that replaces AuditBoard imports a published standard rather than this
+CSV shape. See `docs/publish_targets.md`.
 
 ## Collibra
 

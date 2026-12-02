@@ -41,7 +41,7 @@ class RegistryTest(unittest.TestCase):
     def test_expected_targets_are_registered(self):
         self.assertEqual(
             available_target_names(),
-            ["auditboard", "backstage", "sharepoint", "sharepoint_site", "site"],
+            ["auditboard", "backstage", "oscal", "sharepoint", "sharepoint_site", "site"],
         )
 
     def test_default_target_is_sharepoint(self):
