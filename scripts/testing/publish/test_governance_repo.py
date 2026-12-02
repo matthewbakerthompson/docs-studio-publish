@@ -43,6 +43,7 @@ paths:
   templates: templates
   export_templates: branding
   publish_config: config/publish.config.json
+  pipelines: pipelines
 variables:
   org:
     name: Example Co
@@ -119,7 +120,7 @@ class ManifestTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             prefixes = load_manifest(make_repo(Path(tmp))).governed_prefixes()
         for expected in ("principles/", "standards/", "patterns/", "documents/",
-                         "chunks/", "fragments/", "templates/", "branding/"):
+                         "chunks/", "fragments/", "templates/", "branding/", "pipelines/"):
             self.assertIn(expected, prefixes)
         self.assertNotIn("config/", prefixes)
 

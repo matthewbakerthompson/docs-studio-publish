@@ -45,10 +45,13 @@ EXPORT_TEMPLATE_FILES: Tuple[Tuple[str, str], ...] = (
     ("export_html_template", "export_template.html"),
 )
 
-#: Manifest path keys whose folders hold governed text. A change under any of
-#: them is a governance change whatever it does to the published output:
-#: content, the text documents place, and the templates and branding that
-#: shape how it reads.
+#: Manifest path keys whose folders are governed. A change under any of them
+#: is a governance change whatever it does to the published output: content,
+#: the text documents place, the templates and branding that shape how it
+#: reads, and the pipeline files that pin which release of this toolchain
+#: builds it -- the baseline and the head of a pull request are built by the
+#: same release, so a release change is caught here rather than by comparing
+#: their fingerprints.
 GOVERNED_PATH_KEYS: Tuple[str, ...] = (
     "principles",
     "standards",
@@ -58,6 +61,7 @@ GOVERNED_PATH_KEYS: Tuple[str, ...] = (
     "fragments",
     "templates",
     "export_templates",
+    "pipelines",
 )
 
 

@@ -1,16 +1,38 @@
-trigger:
-  branches:
-    include:
-      - main
-
-pr:
-  branches:
-    include:
-      - "*"
+# The governance pipeline, as a template a governance repository extends.
+#
+# The content lives in its own repository, and that repository owns the
+# pipeline run: its pull requests trigger it, its commit is what an approval
+# binds to, and its azure-pipelines.yml names which release of this toolchain
+# it runs. That file holds triggers, the toolchain resource and nothing else:
+#
+#   resources:
+#     repositories:
+#       - repository: toolchain
+#         type: git
+#         name: <project>/docs-studio-publish
+#         ref: refs/tags/<release>
+#   extends:
+#     template: azure-pipelines/governance-approval.yml@toolchain
+#
+# Everything that runs is here, in a repository content authors cannot change,
+# and an Azure DevOps "Required template" check on the environments and the
+# service connection is what makes the credentials reachable only through
+# this template. Changing the pinned release is a change to the governance
+# repository's pipeline file, which its governance.yaml lists as governed, so
+# a toolchain upgrade goes through approval like any other governance change.
+#
+# Both repositories are checked out side by side: the governance repository
+# (self) at $(governanceRoot), this toolchain at $(toolchainRoot). Every step
+# runs in the toolchain's checkout unless it is about the governance
+# repository's own history, and names the governance repository explicitly.
 
 variables:
   pythonVersion: "3.11"
-  artifactRoot: "$(Build.SourcesDirectory)/artifacts/doc_system"
+  # The two checkouts. Build outputs go under the governance repository,
+  # where the build writes them.
+  governanceRoot: "$(Build.SourcesDirectory)/governance"
+  toolchainRoot: "$(Build.SourcesDirectory)/toolchain"
+  artifactRoot: "$(governanceRoot)/artifacts/doc_system"
   packageDir: "$(artifactRoot)/sharepoint_package"
   modelPath: "$(artifactRoot)/catalog/model.v1.json"
   qualityReport: "$(artifactRoot)/quality_report.v1.json"
@@ -25,7 +47,9 @@ variables:
   approvalRequestFile: "$(Pipeline.Workspace)/approval_request.json"
   approvalHistoryDir: "$(Pipeline.Workspace)/approval_evidence"
   dryRunEvidenceFile: "$(packageDir)/publish_evidence/dry_run.json"
-  docSystemConfig: "$(Build.SourcesDirectory)/docs/single_source/doc_system_config.v1.json"
+  # The governance repository's publish config: publishing settings only. The
+  # content paths come from its governance.yaml.
+  docSystemConfig: "$(governanceRoot)/config/publish.config.json"
 
   # The governance decision is an Azure DevOps Environment approval check, and
   # these three names have to agree with what is configured in the project:
@@ -98,7 +122,7 @@ variables:
   # approval, while editing anything else in this pipeline does not. This file
   # reads the pins at runtime (see "Read pinned export toolchain"), so the two
   # cannot drift apart.
-  exportToolchainFile: "$(Build.SourcesDirectory)/docs/single_source/export_templates/export_toolchain.v1.json"
+  exportToolchainFile: "$(toolchainRoot)/docs/single_source/export_templates/export_toolchain.v1.json"
   # Puppeteer defaults to ~/.cache/puppeteer. Relocating it under the pipeline
   # workspace gives Cache@2 a stable absolute path to key on. Pipeline
   # variables are exported as environment variables, so the same directory is
@@ -163,7 +187,10 @@ stages:
           vmImage: windows-latest
         steps:
           - checkout: self
+            path: s/governance
             fetchDepth: 0
+          - checkout: toolchain
+            path: s/toolchain
 
           - template: templates/require-variables.yml
             parameters:
@@ -220,6 +247,7 @@ stages:
               Write-Host "##vso[task.setvariable variable=pdfEngineVersion]$($pdf.version)"
               Write-Host "##vso[task.setvariable variable=documentEngineVersion]$($doc.version)"
             displayName: Read pinned export toolchain
+            workingDirectory: $(toolchainRoot)
 
           - task: UsePythonVersion@0
             inputs:
@@ -255,6 +283,7 @@ stages:
               python -m pip install --no-deps --no-build-isolation -e .
               python -m pip check
             displayName: Install pinned Python dependencies
+            workingDirectory: $(toolchainRoot)
 
           # Pandoc drives the branded DOCX/PDF/HTML exports. This step used to be
           # continueOnError, which made sense while a missing pandoc merely
@@ -281,6 +310,7 @@ stages:
               choco install pandoc --version=$(documentEngineVersion) --no-progress -y --allow-downgrade
               pandoc --version
             displayName: Install Pandoc
+            workingDirectory: $(toolchainRoot)
             retryCountOnTaskFailure: 2
 
           # Chrome for Testing is ~150 MB and puppeteer fetches it during the npm
@@ -341,6 +371,7 @@ stages:
               npm install -g pagedjs-cli@$(pdfEngineVersion)
               npm ls -g pagedjs-cli --depth=0
             displayName: Install CSS PDF engine
+            workingDirectory: $(toolchainRoot)
             timeoutInMinutes: 15
             retryCountOnTaskFailure: 2
 
@@ -364,6 +395,7 @@ stages:
               npm ci --no-audit --no-fund
               npm ls @mermaid-js/mermaid-cli puppeteer --depth=0
             displayName: Install diagram renderer
+            workingDirectory: $(toolchainRoot)
             timeoutInMinutes: 15
             retryCountOnTaskFailure: 2
 
@@ -417,7 +449,7 @@ stages:
               # because the hosted image ships its own pandoc and an image
               # rotation must not read as a governance failure.
               python -m docs_studio_publish.toolchain `
-                --repo-root "$(Build.SourcesDirectory)" `
+                --repo-root "$(toolchainRoot)" `
                 --verify `
                 --require-pdf-engine `
                 --json
@@ -426,6 +458,7 @@ stages:
                 exit $LASTEXITCODE
               }
             displayName: Verify export toolchain
+            workingDirectory: $(toolchainRoot)
 
           # Discovery-based so a new test file is picked up automatically. An
           # explicit module list silently skips tests that were never added to it.
@@ -435,9 +468,13 @@ stages:
           # behaviour between two runs of the same commit; it is now pinned with a
           # hash in requirements/dev.txt like everything else.
           - powershell: |
+              # The tests about the shipped content run against the governance
+              # repository under review, so a change that breaks them fails here.
+              $env:DOCS_STUDIO_GOVERNANCE_ROOT = "$(governanceRoot)"
               python -m pytest scripts\testing -q
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: Run unit tests
+            workingDirectory: $(toolchainRoot)
 
           - powershell: |
               if ("$(Build.Reason)" -ne "PullRequest") {
@@ -447,11 +484,12 @@ stages:
                 exit 0
               }
 
-              .\scripts\approval\Get-ChangedPaths.ps1 `
+              & "$(toolchainRoot)\scripts\approval\Get-ChangedPaths.ps1" `
                 -OutputFile "$(changedPathsFile)" `
                 -TargetBranch "$(System.PullRequest.TargetBranch)" `
                 -SourceCommit "$(Build.SourceVersion)"
             displayName: Collect changed paths
+            workingDirectory: $(governanceRoot)
 
           # The build runs its own schema and content quality gate and exits
           # non-zero on any error, so an empty statement can never reach a
@@ -460,8 +498,9 @@ stages:
           # documents downgrade to plain unbranded text, and publishing those is
           # a quality regression that a green build must not hide.
           - powershell: |
-              python .\scripts\build_single_source_doc_system.py --with-pandoc --strict-exports
+              python .\scripts\build_single_source_doc_system.py --with-pandoc --strict-exports --governance-root "$(governanceRoot)"
             displayName: Build docs system package
+            workingDirectory: $(toolchainRoot)
 
           - powershell: |
               python -m docs_studio_publish.cli quality `
@@ -469,12 +508,14 @@ stages:
                 --report "$(qualityReport)" `
                 --json
             displayName: Report content quality gate
+            workingDirectory: $(toolchainRoot)
 
           - powershell: |
               python -m docs_studio_publish.cli validate `
                 --package-dir "$(packageDir)" `
                 --json
             displayName: Validate publish package
+            workingDirectory: $(toolchainRoot)
 
           # Approval has to bind to what gets published, not to which files the
           # pull request touched. A build-script or shared-chunk change can
@@ -483,11 +524,13 @@ stages:
           - powershell: |
               python -m docs_studio_publish.approval_cli fingerprint `
                 --model "$(modelPath)" `
-                --repo-root "$(Build.SourcesDirectory)" `
+                --repo-root "$(toolchainRoot)" `
+                --governance-root "$(governanceRoot)" `
                 --package-dir "$(packageDir)" `
                 --output "$(headFingerprintFile)" `
                 --json
             displayName: Compute publication fingerprint
+            workingDirectory: $(toolchainRoot)
 
           # The baseline is built from the merge target in a worktree so it uses
           # that branch's build code as well as its content. A missing baseline is
@@ -560,17 +603,19 @@ stages:
                 $attempting = ""
 
                 if (-not $handled) {
-                  # Built with the target branch's own build code, so the baseline
-                  # reflects that branch's content and its rendering.
+                  # The merge target's content, built by the same toolchain release
+                  # as this pull request, so the comparison isolates the content
+                  # change. A change to which release runs is a change to the
+                  # governance repository's pipeline file, which is governed.
                   Push-Location "$(baselineWorktree)"
                   try {
                     $attempting = "the merge target's own build failed"
-                    python .\scripts\build_single_source_doc_system.py --with-pandoc --skip-quality-gate
+                    python "$(toolchainRoot)\scripts\build_single_source_doc_system.py" --with-pandoc --skip-quality-gate --governance-root "$(baselineWorktree)"
                     if ($LASTEXITCODE -ne 0) {
-                      # The flag postdates some branches; a baseline that fails its
-                      # own quality gate is still a valid comparison point.
+                      # A baseline that fails its own quality gate is still a
+                      # valid comparison point.
                       Write-Host "Retrying baseline build without --skip-quality-gate."
-                      python .\scripts\build_single_source_doc_system.py --with-pandoc
+                      python "$(toolchainRoot)\scripts\build_single_source_doc_system.py" --with-pandoc --governance-root "$(baselineWorktree)"
                     }
                     if ($LASTEXITCODE -ne 0) {
                       $handled = "$attempting (exit $LASTEXITCODE)"
@@ -588,7 +633,8 @@ stages:
                   $attempting = "the baseline fingerprint could not be computed"
                   python -m docs_studio_publish.approval_cli fingerprint `
                     --model "$(baselineWorktree)/artifacts/doc_system/catalog/model.v1.json" `
-                    --repo-root "$(baselineWorktree)" `
+                    --repo-root "$(toolchainRoot)" `
+                    --governance-root "$(baselineWorktree)" `
                     --package-dir "$(baselineWorktree)/artifacts/doc_system/sharepoint_package" `
                     --output "$(baseFingerprintFile)"
                   if ($LASTEXITCODE -ne 0) {
@@ -633,6 +679,7 @@ stages:
 
               Write-Host "Baseline publication fingerprint computed from origin/$target."
             displayName: Compute baseline publication fingerprint
+            workingDirectory: $(governanceRoot)
 
           # Detection is a pull request question, and only a pull request question.
           #
@@ -667,6 +714,7 @@ stages:
               $cliArgs = @(
                 "-m", "docs_studio_publish.approval_cli", "detect",
                 "--paths-file", "$(changedPathsFile)",
+                "--governance-root", "$(governanceRoot)",
                 "--head-fingerprint", "$(headFingerprintFile)",
                 "--output", "$(detectionFile)",
                 "--json"
@@ -689,6 +737,7 @@ stages:
                 Write-Host "##vso[task.setvariable variable=ApprovalRequired;isOutput=true]false"
               }
             displayName: Detect publication changes
+            workingDirectory: $(toolchainRoot)
             name: detect
 
           - powershell: |
@@ -713,6 +762,7 @@ stages:
                 --output-dir "$(auditboardDir)" `
                 --json
             displayName: Generate downstream target outputs
+            workingDirectory: $(toolchainRoot)
 
           - powershell: |
               python -m docs_studio_publish.cli dry-run `
@@ -722,6 +772,7 @@ stages:
                 --evidence "$(dryRunEvidenceFile)" `
                 --json
             displayName: Dry-run publish package
+            workingDirectory: $(toolchainRoot)
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
           # The request is what the approver is shown and what the decision is
@@ -758,6 +809,7 @@ stages:
               $cliArgs = @(
                 "-m", "docs_studio_publish.approval_cli", "build-request",
                 "--paths-file", "$(changedPathsFile)",
+                "--governance-root", "$(governanceRoot)",
                 "--head-fingerprint", "$(headFingerprintFile)",
                 "--package-dir", "$(packageDir)",
                 "--organization", "$collectionUri",
@@ -781,6 +833,7 @@ stages:
               python $cliArgs
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: Build approval request payload
+            workingDirectory: $(toolchainRoot)
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
           # A pointer, not a control. The decision is the Environment approval on
@@ -797,6 +850,7 @@ stages:
                 -ApprovalUrl "$(runUrl)" `
                 -Environment "$(governanceApprovalEnvironment)"
             displayName: Notify approvers in Teams
+            workingDirectory: $(toolchainRoot)
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
             env:
               TEAMS_NOTIFICATION_FLOW_URL: $(TEAMS-NOTIFICATION-FLOW-URL)
@@ -820,6 +874,7 @@ stages:
                 --output "$(governanceEvidenceFile)" `
                 --json
             displayName: Attest that no governance approval is required
+            workingDirectory: $(toolchainRoot)
             condition: >-
               and(
                 succeeded(),
@@ -835,6 +890,7 @@ stages:
                 if (Test-Path $f) { Copy-Item $f "$(approvalHistoryDir)" -Force }
               }
             displayName: Collect fingerprint evidence
+            workingDirectory: $(toolchainRoot)
             condition: always()
 
           # Approval evidence is written to the agent workspace, which is
@@ -980,6 +1036,9 @@ stages:
                 # Deployment jobs do not check out by default, and the approval
                 # scripts and the package both live in the repository.
                 - checkout: self
+                  path: s/governance
+                - checkout: toolchain
+                  path: s/toolchain
                   fetchDepth: 1
 
                 - template: templates/require-variables.yml
@@ -1007,6 +1066,7 @@ stages:
                     python -m pip install --no-deps --no-build-isolation -e .
                     python -m pip check
                   displayName: Install pinned Python dependencies
+                  workingDirectory: $(toolchainRoot)
 
                 - download: current
                   artifact: approval-request
@@ -1040,6 +1100,7 @@ stages:
                       -SourceCommit "$(System.PullRequest.SourceCommitId)" `
                       -HistoryDir "$(approvalHistoryDir)"
                   displayName: Record the Azure DevOps approval as evidence
+                  workingDirectory: $(toolchainRoot)
                   env:
                     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
@@ -1066,6 +1127,7 @@ stages:
                       --publication-fingerprint-sha256 $($fingerprint.combined_sha256) `
                       --json
                   displayName: Enforce approval gate on the pull request
+                  workingDirectory: $(toolchainRoot)
 
                 # Not always(): a rejection never reaches these steps, because a
                 # rejected Environment check skips the stage entirely. Azure
@@ -1130,6 +1192,9 @@ stages:
             deploy:
               steps:
                 - checkout: self
+                  path: s/governance
+                - checkout: toolchain
+                  path: s/toolchain
 
                 - template: templates/require-variables.yml
                   parameters:
@@ -1160,6 +1225,7 @@ stages:
                     python -m pip install --no-deps --no-build-isolation -e .
                     python -m pip check
                   displayName: Install pinned Python dependencies
+                  workingDirectory: $(toolchainRoot)
 
                 - download: current
                   artifact: sharepoint-package
@@ -1177,13 +1243,14 @@ stages:
                 # Fails closed on a direct push: a commit no pull request
                 # completed has no approval to consume.
                 - powershell: |
-                    .\scripts\approval\Resolve-ApprovedPullRequest.ps1 `
+                    & "$(toolchainRoot)\scripts\approval\Resolve-ApprovedPullRequest.ps1" `
                       -CollectionUri "$(System.TeamFoundationCollectionUri)" `
                       -Project "$(System.TeamProject)" `
                       -RepositoryId "$(Build.Repository.ID)" `
                       -MergeCommit "$(Build.SourceVersion)" `
                       -WorkDir "$(Agent.TempDirectory)/promotion"
                   displayName: Resolve the pull request that produced this commit
+                  workingDirectory: $(toolchainRoot)
                   env:
                     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
@@ -1232,6 +1299,7 @@ stages:
                       exit $LASTEXITCODE
                     }
                   displayName: Enforce the approval this build is publishing under
+                  workingDirectory: $(toolchainRoot)
 
                 # Republishing the manifest-validated bundle guarantees the bytes
                 # uploaded are the exact bytes this build validated.
@@ -1240,6 +1308,7 @@ stages:
                       --package-dir "$(Pipeline.Workspace)/sharepoint-package" `
                       --json
                   displayName: Re-validate approved package
+                  workingDirectory: $(toolchainRoot)
 
                 # Asked before the upload, because this is the only moment at
                 # which the fail-closed choice exists. Afterwards the bytes are in
@@ -1270,6 +1339,7 @@ stages:
                       exit $LASTEXITCODE
                     }
                   displayName: Check the evidence archive before publishing
+                  workingDirectory: $(toolchainRoot)
                   env:
                     SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
 
@@ -1281,6 +1351,7 @@ stages:
                       --evidence "$(publishEvidenceFile)" `
                       --json
                   displayName: Publish document bundle to SharePoint
+                  workingDirectory: $(toolchainRoot)
                   env:
                     SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
 
