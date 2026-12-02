@@ -143,6 +143,20 @@
           "items": { "type": "string" },
           "description": "Individual authored requirements. One item maps to one control row downstream."
         },
+        "requirements": {
+          "type": "array",
+          "description": "The statements as requirements: an authored key that is never renumbered (R01), its id (SEC-03-R01), its stated obligation, and its text. Empty id, key and obligation mean the statement was written without an id.",
+          "items": {
+            "type": "object",
+            "required": ["id", "key", "obligation", "text"],
+            "properties": {
+              "id": { "type": "string" },
+              "key": { "type": "string" },
+              "obligation": { "type": "string", "enum": ["must", "should", "may", ""] },
+              "text": { "type": "string" }
+            }
+          }
+        },
         "derived_principle_ids": { "$ref": "#/$defs/idList" },
         "supported_by_pattern_ids": { "$ref": "#/$defs/idList" },
         "reference_ids": {

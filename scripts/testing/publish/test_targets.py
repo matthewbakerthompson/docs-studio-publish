@@ -654,6 +654,28 @@ class ObligationClassificationTest(unittest.TestCase):
         )
 
 
+
+class AuditBoardAuthoredRequirementTest(unittest.TestCase):
+    """The export carries the authored requirement key and obligation."""
+
+    def test_authored_keys_and_obligations_are_exported(self):
+        model = adopted_model()
+        model["standards"][0]["requirements"] = [
+            {"id": "APP-01-R01", "key": "R01", "obligation": "should", "text": "Owner should be populated."},
+            # R02 was withdrawn; R03 keeps its key, not position two.
+            {"id": "APP-01-R03", "key": "R03", "obligation": "must", "text": "Ownership must stay current."},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            AuditBoardTarget().publish(PublishContext(
+                target_config={"control_id_prefix": "EA-", "owner_map": {ADOPTED_OWNER: "Card Services"}},
+                model_path=write_model(root, model), output_dir=root / "out"))
+            rows = list(csv.DictReader(io.StringIO(
+                (root / "out/control_requirements.csv").read_text(encoding="utf-8"))))
+        self.assertEqual([r["requirement_id"] for r in rows], ["EA-APP-01-R01", "EA-APP-01-R03"])
+        self.assertEqual([r["obligation"] for r in rows], ["Recommended", "Mandatory"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

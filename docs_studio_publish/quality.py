@@ -174,6 +174,7 @@ def evaluate_model_quality(
     _check_references(model, report, known_ids)
     _check_declared_counts(model, report)
     _check_control_readiness(model, report, active_policy)
+    _check_requirements(model, report)
     _check_status_declarations(model, report, active_policy)
     _check_adopted_content(model, report, active_policy)
     report.adoption = adoption_summary(model, active_policy)
@@ -490,6 +491,17 @@ def _adoption_defects(
             )
         )
 
+    requirements = [r for r in entity.get("requirements") or [] if isinstance(r, dict)]
+    if requirements and not all(r.get("key") for r in requirements):
+        defects.append(
+            (
+                "adopted_requirement_ids_missing",
+                f"{entity_id}'s statements have no authored requirement ids, so a GRC tool "
+                "would key them by position and a later edit would re-key their history. "
+                "Write each as `R01 (must): ...`.",
+            )
+        )
+
     if not _text(entity, "severity"):
         defects.append(
             (
@@ -500,6 +512,29 @@ def _adoption_defects(
         )
 
     return defects
+
+
+def _check_requirements(model: Dict[str, Any], report: QualityReport) -> None:
+    """Requirement ids are what a GRC tool keys test history on, so they must
+    be unique within a standard, and a standard must not half-number them."""
+    for entity in model.get("standards", []):
+        if not isinstance(entity, dict):
+            continue
+        entity_id = _text(entity, "id") or "<no id>"
+        requirements = [r for r in entity.get("requirements") or [] if isinstance(r, dict)]
+        keys = [str(r.get("key") or "") for r in requirements]
+        authored = [k for k in keys if k]
+        if authored and len(authored) != len(keys):
+            report.findings.append(QualityFinding(
+                SEVERITY_ERROR, "requirement_id_partial", "standards", entity_id,
+                f"{entity_id} gives ids to {len(authored)} of its {len(keys)} statements; "
+                "every statement needs one, written as `R01 (must): ...`."))
+        duplicates = sorted({k for k in authored if authored.count(k) > 1})
+        if duplicates:
+            report.findings.append(QualityFinding(
+                SEVERITY_ERROR, "requirement_id_duplicate", "standards", entity_id,
+                f"{entity_id} uses requirement id(s) {', '.join(duplicates)} more than once. "
+                "A requirement id is never reused, so a GRC tool's history stays attached."))
 
 
 def _check_adopted_content(

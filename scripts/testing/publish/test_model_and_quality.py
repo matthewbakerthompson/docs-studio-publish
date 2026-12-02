@@ -292,5 +292,44 @@ class QualityGateTest(unittest.TestCase):
         evaluate_model_quality(sample_model()).raise_for_errors()
 
 
+
+class RequirementIdQualityTest(unittest.TestCase):
+    """Requirement ids are what a GRC tool keys test history on."""
+
+    @staticmethod
+    def _with(requirements, model=None):
+        model = model or sample_model()
+        model["standards"][0]["requirements"] = requirements
+        return model
+
+    @staticmethod
+    def _codes(report):
+        return {f.code for f in report.findings}
+
+    def test_authored_ids_pass(self):
+        report = evaluate_model_quality(self._with([
+            {"id": "APP-01-R01", "key": "R01", "obligation": "must", "text": "a"},
+            {"id": "APP-01-R02", "key": "R02", "obligation": "must", "text": "b"}]))
+        self.assertFalse({"requirement_id_partial", "requirement_id_duplicate"} & self._codes(report))
+
+    def test_a_reused_id_is_an_error(self):
+        report = evaluate_model_quality(self._with([
+            {"id": "APP-01-R01", "key": "R01", "obligation": "must", "text": "a"},
+            {"id": "APP-01-R01", "key": "R01", "obligation": "must", "text": "b"}]))
+        self.assertIn("requirement_id_duplicate", {f.code for f in report.errors})
+
+    def test_half_numbered_statements_are_an_error(self):
+        report = evaluate_model_quality(self._with([
+            {"id": "APP-01-R01", "key": "R01", "obligation": "must", "text": "a"},
+            {"id": "", "key": "", "obligation": "", "text": "b"}]))
+        self.assertIn("requirement_id_partial", {f.code for f in report.errors})
+
+    def test_a_standard_cannot_be_adopted_without_requirement_ids(self):
+        report = evaluate_model_quality(self._with([
+            {"id": "", "key": "", "obligation": "", "text": "a"},
+            {"id": "", "key": "", "obligation": "", "text": "b"}], adopted_model()))
+        self.assertIn("adopted_requirement_ids_missing", self._codes(report))
+
+
 if __name__ == "__main__":
     unittest.main()

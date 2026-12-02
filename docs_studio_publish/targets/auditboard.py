@@ -165,6 +165,10 @@ def _write_csv(columns: Sequence[str], rows: Sequence[Mapping[str, Any]]) -> str
     return buffer.getvalue()
 
 
+#: An authored obligation, in the export's vocabulary.
+_OBLIGATION_LABELS = {"must": "Mandatory", "should": "Recommended", "may": "Optional"}
+
+
 def _obligation(requirement_text: str) -> str:
     """Classify a requirement by its modal verb.
 
@@ -393,19 +397,27 @@ class AuditBoardTarget(PublishTarget):
         for standard in standards:
             raw_id = _clean(standard.get("id"))
             control = control_by_raw_id[raw_id]
-            items = _id_list(standard, "statement_items") or [
-                _clean(standard.get("statement"))
-            ]
-            for index, text in enumerate(items, start=1):
+            authored = [r for r in standard.get("requirements") or [] if isinstance(r, Mapping)]
+            items = (
+                [(_clean(r.get("key")), _clean(r.get("obligation")), _clean(r.get("text"))) for r in authored]
+                or [("", "", t) for t in _id_list(standard, "statement_items")]
+                or [("", "", _clean(standard.get("statement")))]
+            )
+            for index, (key, obligation, text) in enumerate(items, start=1):
                 if not text:
                     continue
+                # The authored key when there is one: it is never renumbered, so
+                # the GRC tool's test history stays on the requirement. Position
+                # is the fallback for content that has not authored its ids, and
+                # the quality gate will not let such a standard be Adopted.
+                requirement_key = key or f"R{index:02d}"
                 requirements.append(
                     {
-                        "requirement_id": f"{control['control_id']}-R{index:02d}",
+                        "requirement_id": f"{control['control_id']}-{requirement_key}",
                         "control_id": control["control_id"],
                         "control_title": control["control_title"],
                         "requirement_text": text,
-                        "obligation": _obligation(text),
+                        "obligation": _OBLIGATION_LABELS.get(obligation) or _obligation(text),
                         "risk_rating": control["risk_rating"],
                         "control_owner": control["control_owner"],
                         "test_procedure": control["test_procedure"],

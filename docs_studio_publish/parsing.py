@@ -135,6 +135,30 @@ def _extract_section(body: str, heading: str) -> str:
     return _collapse_ws(" ".join(line for line in lines if line))
 
 
+#: An authored requirement: `R01 (must): text`. The key is never renumbered --
+#: a GRC tool keys a requirement's test history on it -- and the obligation is
+#: stated rather than guessed from the wording.
+_REQUIREMENT_RE = re.compile(r"^(R\d{2,3})\s*\((must|should|may)\)\s*:\s*(.+)$", re.I)
+
+
+def parse_requirements(standard_id: str, items: List[str]) -> List[Dict[str, str]]:
+    """Each statement as a requirement: its id, key, obligation and text.
+
+    A statement written without the `R01 (must):` prefix keeps its text and has
+    an empty id, key and obligation; the quality gate says so.
+    """
+    out: List[Dict[str, str]] = []
+    for item in items:
+        m = _REQUIREMENT_RE.match(item)
+        if m:
+            key = m.group(1).upper()
+            out.append({"id": f"{standard_id}-{key}", "key": key,
+                        "obligation": m.group(2).lower(), "text": m.group(3).strip()})
+        else:
+            out.append({"id": "", "key": "", "obligation": "", "text": item})
+    return out
+
+
 def _extract_section_items(body: str, heading: str) -> List[str]:
     """Extract a section's authored list items, preserving them individually.
 
@@ -362,7 +386,11 @@ def parse_standard_file(path: Path, *, root: Path) -> Dict[str, Any] | None:
         return None
 
     statement = _extract_section(body, "Standard Statement")
-    statement_items = _extract_section_items(body, "Standard Statement")
+    requirements = parse_requirements(str(sid), _extract_section_items(body, "Standard Statement"))
+    statement_items = [r["text"] for r in requirements]
+    if statement_items:
+        # The joined statement is the requirements' text, without their ids.
+        statement = " ".join(statement_items)
 
     return {
         "id": sid,
@@ -378,6 +406,7 @@ def parse_standard_file(path: Path, *, root: Path) -> Dict[str, Any] | None:
         "statement": statement,
         "statement_short": short(statement, 220),
         "statement_items": statement_items,
+        "requirements": requirements,
         "derived_principle_ids": _to_list(meta.get("derived_principles")),
         "reference_ids": _to_list(meta.get("reference_ids")),
         "required_fields": _to_list(meta.get("required_fields")),

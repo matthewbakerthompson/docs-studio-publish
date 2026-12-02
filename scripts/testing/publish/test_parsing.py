@@ -153,6 +153,43 @@ class SingleFileMatchesBatchTest(unittest.TestCase):
         )
 
 
+
+class RequirementParsingTest(unittest.TestCase):
+    """A statement's requirement id and obligation are authored, not inferred."""
+
+    def test_an_authored_requirement_keeps_its_key_and_obligation(self):
+        from docs_studio_publish.parsing import parse_requirements
+
+        out = parse_requirements("SEC-03", ["R07 (should): Credentials must be rotated."])
+        self.assertEqual(out, [{"id": "SEC-03-R07", "key": "R07", "obligation": "should",
+                                "text": "Credentials must be rotated."}])
+
+    def test_a_statement_without_an_id_keeps_its_text(self):
+        from docs_studio_publish.parsing import parse_requirements
+
+        out = parse_requirements("SEC-03", ["Credentials must be rotated."])
+        self.assertEqual(out[0]["key"], "")
+        self.assertEqual(out[0]["text"], "Credentials must be rotated.")
+
+    def test_a_standard_file_publishes_its_statements_without_their_ids(self):
+        import tempfile
+
+        from docs_studio_publish.parsing import parse_standard_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "SEC-03_secrets.v1.md"
+            path.write_text(
+                "---\nstandard_id: SEC-03\ntitle: Secrets must be managed\n---\n\n"
+                "## 1. Standard Statements\n\n- R01 (must): Secrets must not be in code.\n"
+                "- R02 (must): Credentials must be rotated.\n\n## 2. Purpose\n\nWhy.\n",
+                encoding="utf-8")
+            standard = parse_standard_file(path, root=Path(tmp))
+        self.assertEqual(standard["statement_items"],
+                         ["Secrets must not be in code.", "Credentials must be rotated."])
+        self.assertNotIn("R01", standard["statement"])
+        self.assertEqual([r["id"] for r in standard["requirements"]], ["SEC-03-R01", "SEC-03-R02"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
