@@ -1,9 +1,10 @@
 """Tests for the write path: the three verdicts, and the invariant behind them.
 
 Driven against the real corpus rather than fixtures, because the acceptance
-criteria are statements about this corpus -- `APP-01` has exactly two blockers,
-and thirty-five standards are ready to adopt today -- and a fixture that agreed
-with those numbers would be a second copy of them that could drift.
+criteria are statements about this corpus -- `APP-01` has two blockers of its
+own, and no standard can be adopted until the repository names its organization
+and its board signs off -- and a fixture that agreed with those numbers would be
+a second copy of them that could drift.
 
 **Every test that writes restores the bytes it found.** The original content is
 captured before the save and put back through `addCleanup`, which runs on a
@@ -12,11 +13,14 @@ governance file edited. `scripts/verify.py` runs the tests before it builds, so
 residue here would reach the build.
 """
 
+import dataclasses
 import hashlib
+import json
 import sys
 import unittest
 from pathlib import Path
 
+from docs_studio_publish import record_governance
 from docs_studio_publish.authoring.corpus import load_config, load_corpus_model
 from docs_studio_publish.authoring.frontmatter import apply_changes, keys_in_order
 from docs_studio_publish.authoring.writes import (
@@ -48,6 +52,15 @@ APP_01 = "standards/application/APP-01_application_ownership_must_be_defined.v1.
 # corpus already uses so the fix under test is the fix an author would make.
 REAL_OWNER = "Enterprise Architecture Council"
 REAL_EVIDENCE = "Config"
+
+#: What adoption needs that no edit to a standard's own fields can give it: the
+#: repository naming its organization, the governance blocks the doctype
+#: requires, and the board's sign-off. terrane-governance holds it to the same.
+REPOSITORY_BLOCKERS = {
+    "adopted_organization_unnamed",
+    "adopted_signoff_missing",
+    "adopted_missing_required_chunks",
+}
 
 
 class _Corpus:
@@ -93,15 +106,16 @@ class WriteTestCase(unittest.TestCase):
             changes,
             expected_sha256=sha if sha is not None else hashlib.sha256(raw).hexdigest(),
             config=_Corpus.config,
-            policy=_Corpus.policy,
+            policy=kwargs.pop("policy", _Corpus.policy),
             model=_Corpus.model,
             **kwargs,
         )
 
-    def gaps(self, rel_path: str):
+    def gaps(self, rel_path: str, policy=None):
         """The blockers a fresh parse of this file reports, from the gate's own function."""
         entity = parse_standard_file(REPO_ROOT / rel_path, root=REPO_ROOT)
-        rows = entity_adoption_gaps({"standards": [entity]}, _Corpus.policy)
+        record_governance.for_root(REPO_ROOT).attach(entity, "standards")
+        rows = entity_adoption_gaps({"standards": [entity]}, policy or _Corpus.policy)
         return [reason["code"] for row in rows for reason in row["reasons"]]
 
 
@@ -123,14 +137,14 @@ class AdoptionJourneyTest(WriteTestCase):
         self.assertEqual(outcome.code, "adoption_refused")
         codes = {row["code"] for row in outcome.blockers}
         self.assertEqual(
-            codes, {"adopted_placeholder_owner", "adopted_no_evidence_type"}
+            codes, {"adopted_placeholder_owner", "adopted_no_evidence_type"} | REPOSITORY_BLOCKERS
         )
         # Named, not merely counted: the refusal is the author's work list.
         self.assertIn("EA", " ".join(row["message"] for row in outcome.blockers))
         # And nothing was written.
         self.assertEqual((REPO_ROOT / APP_01).read_bytes(), self.original)
 
-    def test_2_fixing_the_two_blockers_saves_with_warnings(self):
+    def test_2_fixing_its_own_two_blockers_saves_with_warnings(self):
         outcome = self.save(
             APP_01, {"owner": REAL_OWNER, "evidence_types": [REAL_EVIDENCE]}
         )
@@ -142,17 +156,45 @@ class AdoptionJourneyTest(WriteTestCase):
         self.assertNotIn(
             SEVERITY_ERROR, {finding["severity"] for finding in outcome.findings}
         )
-        # The blockers are gone when the file is read back off disk.
-        self.assertEqual(self.gaps(APP_01), [])
+        # Its own blockers are gone when the file is read back off disk; what is
+        # left is the repository's to give, not the standard's.
+        self.assertEqual(set(self.gaps(APP_01)), REPOSITORY_BLOCKERS)
 
-    def test_3_adopting_it_after_the_fix_succeeds(self):
+    def test_3_adopting_it_once_the_repository_and_board_have_done_their_part(self):
         self.save(APP_01, {"owner": REAL_OWNER, "evidence_types": [REAL_EVIDENCE]})
-        outcome = self.save(APP_01, {"status": _Corpus.policy.adopted_status})
+        # The organization is named (as governance.yaml would name it) ...
+        named = dataclasses.replace(_Corpus.policy, organization="Example Organization")
+        # ... the standard places the governance blocks its doctype requires ...
+        governance = record_governance.for_root(REPO_ROOT)
+        blocks = governance.required.get("ea_standard", [])
+        path = REPO_ROOT / APP_01
+        path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + "\n\n"
+                        + "\n\n".join("{{chunk:%s}}" % c for c in blocks) + "\n", encoding="utf-8")
+        # ... and the board's sign-off is on file.
+        self.record_signoff("APP-01")
 
-        self.assertEqual(outcome.verdict, VERDICT_SAVED)
+        outcome = self.save(APP_01, {"status": _Corpus.policy.adopted_status}, policy=named)
+
+        self.assertEqual(outcome.verdict, VERDICT_SAVED, outcome.detail)
         self.assertEqual(outcome.blockers, [])
         entity = parse_standard_file(REPO_ROOT / APP_01, root=REPO_ROOT)
         self.assertEqual(entity["status"], _Corpus.policy.adopted_status)
+
+    def record_signoff(self, record_id: str) -> None:
+        folder = REPO_ROOT / "register" / "signoffs"
+        # Cleanups run last-registered first: the file goes, then any folder
+        # this test created, innermost first.
+        for created in [d for d in (folder.parent, folder) if not d.exists()]:
+            self.addCleanup(created.rmdir)
+        folder.mkdir(parents=True, exist_ok=True)
+        signoff = folder / f"{record_id}-2026-12-02-abc123.json"
+        signoff.write_text(json.dumps({
+            "format": "governance-signoff/1", "id": f"{record_id}-2026-12-02-abc123", "record": record_id,
+            "version": "v1.0", "approval_sha256": "0" * 64, "decision": "approved",
+            "board": "Architecture Review Board", "decided_by": ["Chair"], "chair_approved": True,
+            "decided": "2026-12-02", "reference": "ARB-TEST", "evidence": "test", "recorded_at": "2026-12-02T00:00:00Z",
+        }), encoding="utf-8")
+        self.addCleanup(signoff.unlink)
 
     def test_4_the_edit_rewrites_only_the_keys_that_changed(self):
         """A one-field change is a one-line diff, which is what makes it reviewable."""
@@ -174,31 +216,20 @@ class AdoptionJourneyTest(WriteTestCase):
 
 
 class ReadyToAdoptTest(WriteTestCase):
-    """One of the standards the corpus already lists as ready must adopt first try."""
+    """What the corpus lists as ready is what the gate lets through."""
 
-    def test_a_standard_the_corpus_lists_as_ready_adopts_with_no_edits(self):
-        adopted = _Corpus.policy.adopted_status
-        # The corpus's own list, from the same function `quality --adoption-report`
-        # prints, rather than a second definition of "ready" written here.
-        ready = adoption_summary(_Corpus.model, _Corpus.policy)["ready_to_adopt"]
-        self.assertGreaterEqual(len(ready), 1, "no standard is ready to adopt")
-
-        by_id = {
-            str(entity.get("id")): entity
-            for entity in _Corpus.model.get("standards", [])
-            if entity.get("source_path")
-        }
-        # Any of them will do: the assertion is that being listed as ready means
-        # the gate lets it through, not that one particular file does.
-        entity = next(by_id[entity_id] for entity_id in ready if entity_id in by_id)
-        relative = str(entity["source_path"]).replace("\\", "/")
-        self.protect(relative)
-        outcome = self.save(relative, {"status": adopted})
-
-        self.assertEqual(outcome.verdict, VERDICT_SAVED, outcome.detail)
-        self.assertEqual(outcome.blockers, [])
-        self.assertEqual(outcome.changed_keys, ["status"])
-        self.assertEqual(self.gaps(relative), [])
+    def test_nothing_is_ready_while_the_repository_is_unnamed_and_unsigned(self):
+        """No standard is ready today, and each one says why in the repository's
+        terms: the organization is not named and no board has signed it off.
+        The readiness list is the gate's own answer (`adoption_summary`), so a
+        standard listed as ready while these held would be a gate that lies."""
+        summary = adoption_summary(_Corpus.model, _Corpus.policy)
+        self.assertEqual(summary["ready_to_adopt"], [])
+        for row in summary["blockers"]:
+            with self.subTest(standard=row["entity_id"]):
+                codes = {reason["code"] for reason in row["reasons"]}
+                self.assertIn("adopted_organization_unnamed", codes)
+                self.assertIn("adopted_signoff_missing", codes)
 
 
 class RefusalTest(WriteTestCase):

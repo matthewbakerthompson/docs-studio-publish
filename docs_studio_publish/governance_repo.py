@@ -79,6 +79,8 @@ class GovernanceManifest:
     #: What an authored status reads as (`lifecycle: map:`), the one home of
     #: that decision; terrane-governance reads the same key.
     lifecycle_map: Dict[str, str] = field(default_factory=dict)
+    #: Statuses whose records need a board sign-off (`approval: require:`).
+    signoff_required: Tuple[str, ...] = ()
 
     def rel(self, key: str) -> Optional[str]:
         """A manifest path as written, relative to the root, or None when unset."""
@@ -155,6 +157,12 @@ def load_manifest(root: os.PathLike | str) -> GovernanceManifest:
     status_map = lifecycle.get("map") if isinstance(lifecycle, dict) else None
     if status_map is not None and not isinstance(status_map, dict):
         raise GovernanceRepoError(f"{path}: lifecycle.map must be a mapping")
+    approval = data.get("approval") or {}
+    require = approval.get("require") if isinstance(approval, dict) else None
+    if isinstance(require, str):
+        require = [require]
+    if require is not None and not isinstance(require, list):
+        raise GovernanceRepoError(f"{path}: approval.require must be a status or a list of them")
     if not isinstance(paths, dict) or not isinstance(variables, dict):
         raise GovernanceRepoError(f"{path}: paths and variables must be mappings")
     return GovernanceManifest(
@@ -164,6 +172,7 @@ def load_manifest(root: os.PathLike | str) -> GovernanceManifest:
         paths={str(k): ("" if v is None else str(v)) for k, v in paths.items()},
         variables=variables,
         lifecycle_map={str(k): str(v) for k, v in (status_map or {}).items()},
+        signoff_required=tuple(str(s).strip() for s in (require or []) if str(s).strip()),
     )
 
 
@@ -176,12 +185,16 @@ def apply_lifecycle(cfg: Mapping[str, Any], manifest: GovernanceManifest) -> Dic
     the same document to different statuses.
     """
     out = copy.deepcopy(dict(cfg))
-    if not manifest.lifecycle_map:
-        return out
-    lifecycle = out.setdefault("governance", {}).setdefault("lifecycle", {})
-    aliases = dict(lifecycle.get("status_aliases") or {})
-    aliases.update(manifest.lifecycle_map)
-    lifecycle["status_aliases"] = aliases
+    governance = out.setdefault("governance", {})
+    # What adoption needs is the repository's rule too: its board sign-off
+    # requirement and whether it has named its organization.
+    governance["signoff_required"] = list(manifest.signoff_required)
+    governance["organization"] = manifest.organization
+    if manifest.lifecycle_map:
+        lifecycle = governance.setdefault("lifecycle", {})
+        aliases = dict(lifecycle.get("status_aliases") or {})
+        aliases.update(manifest.lifecycle_map)
+        lifecycle["status_aliases"] = aliases
     return out
 
 

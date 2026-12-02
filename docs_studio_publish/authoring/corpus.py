@@ -63,6 +63,7 @@ from ..parsing import (
 from ..process import run_hidden
 from ..quality import adoption_summary, entity_adoption_gaps
 from .fields import spec_to_dict, vocabularies
+from .. import record_governance
 from ..governance_repo import MANIFEST_NAME, GovernanceRepoError, apply_manifest, load_manifest
 from .roots import DEFAULT_ROOT_KEY, READABLE_SUFFIXES, ROOTS, root_groups
 
@@ -327,6 +328,12 @@ def parse_sources(repo_root: Path, config: Dict[str, Any]) -> Dict[str, Any]:
     for collection in ENTITY_COLLECTIONS:
         for entity in model[collection]:
             apply_status(entity)
+    # What the gate holds an in-force record to and only the repository can
+    # say -- its sign-off and the governance blocks it leaves out -- attached
+    # here as the build attaches it, so the surface and the build agree.
+    governance = record_governance.for_root(repo_root)
+    if governance is not None:
+        governance.attach_all(model)
     return model
 
 

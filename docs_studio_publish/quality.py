@@ -492,6 +492,42 @@ def _adoption_defects(
             )
         )
 
+    if policy.organization_unnamed:
+        defects.append(
+            (
+                "adopted_organization_unnamed",
+                f"The governance repository still names its organization {policy.organization}, "
+                "so nothing can be asserted as the organization's own yet. Name it in "
+                "governance.yaml (organization, and the variables that say it).",
+            )
+        )
+
+    if policy.requires_signoff(policy.adopted_status):
+        signoff = entity.get("signoff") if isinstance(entity.get("signoff"), Mapping) else {}
+        if signoff.get("state") != "approved":
+            why = {
+                "incomplete": f"the board's approval ({signoff.get('id')}) is not in force: "
+                + "; ".join(signoff.get("issues") or []),
+                "declined": f"the board's last decision ({signoff.get('id')}) was {signoff.get('decision')}",
+            }.get(str(signoff.get("state") or ""), "no board sign-off is on file")
+            defects.append(
+                (
+                    "adopted_signoff_missing",
+                    f"{entity_id} needs a board sign-off to be in force "
+                    f"(governance.yaml approval.require), and {why}.",
+                )
+            )
+
+    missing_chunks = [str(c) for c in entity.get("missing_required_chunks") or []]
+    if missing_chunks:
+        defects.append(
+            (
+                "adopted_missing_required_chunks",
+                f"{entity_id} does not place {len(missing_chunks)} governance block(s) its doctype "
+                f"requires: {', '.join(missing_chunks)}.",
+            )
+        )
+
     requirements = [r for r in entity.get("requirements") or [] if isinstance(r, dict)]
     if requirements and not all(r.get("key") for r in requirements):
         defects.append(

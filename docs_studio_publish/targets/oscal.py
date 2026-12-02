@@ -154,7 +154,9 @@ class OscalCatalogTarget(PublishTarget):
             "controls": len(selection.in_force),
             "requirements": requirement_count,
             "withdrawn": len(selection.retired),
-            "excluded_not_adopted": len(selection.not_in_force) - len(selection.retired),
+            # Not `excluded_not_adopted`: the auditboard export counts the retired
+            # among its exclusions, and here they are in the catalog as withdrawn.
+            "not_in_catalog": len(selection.not_in_force) - len(selection.retired),
             "references": len(resources),
             "unresolved_references": sorted(r for r in cited if r not in references),
             "adopted_status": policy.adopted_status,
@@ -277,8 +279,8 @@ class OscalCatalogTarget(PublishTarget):
             " permanent requirement id and its obligation (`must`, `should`, `may`).",
             f"- {summary['withdrawn']} withdrawn control(s): standards that were adopted and are now"
             " retired. A tool should close the control it created for each.",
-            f"- {summary['excluded_not_adopted']} standard(s) are not controls because they are not"
-            " adopted, and are not in the catalog at all.",
+            f"- {summary['not_in_catalog']} standard(s) are not in the catalog at all: they are not"
+            " in force and never were (Draft, Proposed or Deferred).",
             f"- {summary['references']} framework references in the back matter"
             + (f"; {len(unresolved)} not in the reference catalog: {', '.join(unresolved)}." if unresolved else "."),
             "",

@@ -438,7 +438,7 @@ class AuditBoardTarget(PublishTarget):
                 " configuration option adds rows to that file.",
                 "",
                 f"{summary['excluded_not_adopted']} standard(s) were excluded because they are"
-                " not adopted. They are listed in `excluded_standards.csv` with the status that"
+                " not in force. They are listed in `excluded_standards.csv` with the status that"
                 " excluded them. They are omitted from `controls.csv` rather than included with"
                 " an inactive status, because a row that is present is a row an importer"
                 " creates, and that must not depend on whether someone mapped a status column.",

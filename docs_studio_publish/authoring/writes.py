@@ -74,6 +74,7 @@ from ..lifecycle import (
     apply_status,
 )
 from ..model import ENTITY_COLLECTIONS
+from .. import record_governance
 from ..parsing import parse_principle_file, parse_standard_file
 from ..quality import SEVERITY_ERROR, entity_adoption_gaps, evaluate_model_quality
 from . import fields as field_spec
@@ -459,6 +460,13 @@ def _parse(collection: str, path: Path, repo_root: Path) -> Tuple[Dict[str, Any]
         return None, field_spec.WHY_NOT_EDITABLE.get(collection, "")
     try:
         parsed = parser(path, root=repo_root)
+        if parsed is not None:
+            # The candidate is judged with what the build attaches to it: its
+            # sign-off and the governance blocks it leaves out, read from this
+            # file (the candidate), not the one on disk.
+            governance = record_governance.for_root(repo_root)
+            if governance is not None:
+                governance.attach(parsed, collection, path)
     except yaml.YAMLError as exc:
         return None, (
             "The result is not valid YAML, so the build's parser could not read "

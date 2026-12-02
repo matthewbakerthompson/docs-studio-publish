@@ -130,5 +130,75 @@ class GovernanceRepositoryParityTest(unittest.TestCase):
                 self.assertEqual(sorted(pattern["derived_principle_ids"]), sorted(theirs[pid].derived_from))
 
 
+#: The same refusal, in each toolchain's words.
+ADOPTION_REASONS = {
+    "adopted.placeholder": "adopted_organization_unnamed",
+    "doctype.required_chunk": "adopted_missing_required_chunks",
+    "signoff.missing": "adopted_signoff_missing",
+}
+
+
+@unittest.skipIf(TG is None, f"terrane-governance not found ({TG_ENV} or a sibling checkout)")
+@unittest.skipIf(ROOT is None, "no governance repository to read")
+class AdoptionVerdictParityTest(unittest.TestCase):
+    """An owner adopts one standard and deprecates another on a copy of the
+    repository: both toolchains must refuse the same records for the same
+    reasons, since either one's verdict alone decides what becomes a control."""
+
+    CHANGES = {"SEC-03": "Adopted", "SEC-04": "Deprecated"}
+
+    @classmethod
+    def setUpClass(cls):
+        import re
+        import shutil
+        import subprocess
+        import tempfile
+
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name) / "repo"
+        shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns(".git", "artifacts", "__pycache__"))
+        for path in (root / "standards").rglob("*.md"):
+            sid = path.name.split("_", 1)[0]
+            if sid in cls.CHANGES:
+                text = path.read_text(encoding="utf-8")
+                path.write_text(re.sub(r"(?m)^status: .*$", f"status: {cls.CHANGES[sid]}", text, count=1),
+                                encoding="utf-8")
+
+        tg_root = Path(sys.modules["terrane_governance"].__file__).resolve().parents[1]
+        run = subprocess.run([sys.executable, "-m", "terrane_governance", "check", "--root", str(root)],
+                             cwd=str(tg_root), capture_output=True, text=True, encoding="utf-8")
+        cls.tg = set()
+        for line in run.stdout.splitlines() + run.stderr.splitlines():
+            m = re.match(r"^error: ([A-Z]{2,6}-\d{2,3}): .*\[([a-z_.]+)\]$", line.strip())
+            if m and m.group(2) in ADOPTION_REASONS:
+                cls.tg.add((m.group(1), ADOPTION_REASONS[m.group(2)]))
+
+        from docs_studio_publish.lifecycle import apply_status
+        from docs_studio_publish.quality import evaluate_model_quality
+        from docs_studio_publish.record_governance import RecordGovernance
+
+        manifest = load_manifest(root)
+        cfg = apply_manifest(read_config_file(manifest.publish_config), manifest)
+        policy = GovernancePolicy.from_mapping(cfg.get("governance"))
+        standards = parse_individual_standards(cfg["source_of_truth"]["standards_individual_glob"], root=root)
+        for entity in standards:
+            apply_status(entity, policy)
+        RecordGovernance(manifest).attach_all({"standards": standards})
+        report = evaluate_model_quality({"principles": [], "standards": standards, "patterns": []}, policy)
+        cls.dsp = {(f.entity_id, f.code) for f in report.errors if f.code in ADOPTION_REASONS.values()}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_both_refuse_the_same_records_for_the_same_reasons(self):
+        self.assertTrue(self.dsp, "the simulated adoption should be refused")
+        self.assertEqual(self.dsp, self.tg)
+
+    def test_a_deprecated_standard_is_held_to_the_bar_in_both(self):
+        self.assertIn(("SEC-04", "adopted_signoff_missing"), self.dsp)
+        self.assertIn(("SEC-04", "adopted_signoff_missing"), self.tg)
+
+
 if __name__ == "__main__":
     unittest.main()

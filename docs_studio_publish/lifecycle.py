@@ -188,6 +188,23 @@ class GovernancePolicy:
     placeholder_owners: Tuple[str, ...] = DEFAULT_PLACEHOLDER_OWNERS
     placeholder_patterns: Tuple[str, ...] = DEFAULT_PLACEHOLDER_PATTERNS
     placeholders_block_adoption: bool = True
+    #: Statuses whose records need a board sign-off on file (governance.yaml
+    #: `approval: require:`), the rule terrane-governance enforces too.
+    signoff_required: Tuple[str, ...] = ()
+    #: The governance repository's `organization`; `<YOUR_ORG>` until named.
+    organization: str = ""
+
+    @property
+    def organization_unnamed(self) -> bool:
+        """Whether the repository still says a placeholder for its organization.
+
+        Nothing is asserted as an organization's control before it is named:
+        terrane-governance refuses an Adopted record that says `<YOUR_ORG>`.
+        """
+        return bool(re.fullmatch(r"<[^<>]+>", self.organization.strip()))
+
+    def requires_signoff(self, status: str) -> bool:
+        return status.lower() in {s.lower() for s in self.signoff_required}
 
     def __post_init__(self) -> None:
         by_lower = {status.lower(): status for status in self.statuses}
@@ -315,6 +332,10 @@ class GovernancePolicy:
                 _string_tuple(placeholders.get("text_patterns")) or DEFAULT_PLACEHOLDER_PATTERNS
             ),
             placeholders_block_adoption=placeholders.get("block_adoption", True) is not False,
+            signoff_required=tuple(
+                by_lower.get(s.lower(), s) for s in _string_tuple(section.get("signoff_required"))
+            ),
+            organization=str(section.get("organization") or "").strip(),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -326,6 +347,8 @@ class GovernancePolicy:
             "placeholder_owner_count": len(self._owners_lower),
             "placeholder_pattern_count": len(self._compiled),
             "placeholders_block_adoption": self.placeholders_block_adoption,
+            "signoff_required": list(self.signoff_required),
+            "organization_unnamed": self.organization_unnamed,
         }
 
 

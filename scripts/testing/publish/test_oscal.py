@@ -70,7 +70,7 @@ class OscalCatalogTest(unittest.TestCase):
     def test_a_standard_not_adopted_is_not_a_control(self):
         result, catalog, _ = self.publish(sample_model())
         self.assertEqual(self.controls(catalog), [])
-        self.assertEqual(result["summary"]["excluded_not_adopted"], 1)
+        self.assertEqual(result["summary"]["not_in_catalog"], 1)
 
     def test_authored_requirement_ids_and_obligations_are_the_items(self):
         _, catalog, _ = self.publish(model_with_requirements())
@@ -156,7 +156,7 @@ class OscalCatalogTest(unittest.TestCase):
 
     def test_the_readme_says_what_is_not_in_the_catalog(self):
         _, _, readme = self.publish(sample_model())
-        self.assertIn("1 standard(s) are not controls", readme)
+        self.assertIn("1 standard(s) are not in the catalog", readme)
 
 
 if __name__ == "__main__":
