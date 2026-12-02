@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 from .errors import ModelQualityError
 from .lifecycle import (
+    STATUS_DEPRECATED,
     DEFAULT_POLICY,
     PLACEHOLDER_SCANNED_FIELDS,
     SOURCE_ALIASED,
@@ -545,7 +546,9 @@ def _check_adopted_content(
         for entity in model.get(collection, []):
             if not isinstance(entity, dict):
                 continue
-            if resolve_entity_status(entity, policy).status != policy.adopted_status:
+            # In force, not only Adopted: a Deprecated standard is still an
+            # asserted control and is held to the same bar until Retired.
+            if resolve_entity_status(entity, policy).status not in (policy.adopted_status, STATUS_DEPRECATED):
                 continue
             entity_id = _text(entity, "id") or "<no id>"
             for code, message in _adoption_defects(entity, collection, policy):

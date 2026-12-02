@@ -225,7 +225,11 @@ def read_config_file(config_path: Path) -> Dict[str, Any]:
             "Publish configuration must be a JSON object.",
             details={"invalid_sections": ["root"]},
         )
-    return data
+    # A config that lives in a governance repository resolves statuses with
+    # that repository's lifecycle map, the same one terrane-governance reads.
+    from .governance_repo import apply_config_repository
+
+    return apply_config_repository(data, config_path)
 
 
 def load_publish_config(config_path: Path) -> PublishConfig:

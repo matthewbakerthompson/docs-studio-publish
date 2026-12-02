@@ -52,6 +52,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 from ..lifecycle import (
     STATUS_DEFERRED,
+    STATUS_DEPRECATED,
     STATUS_RETIRED,
     DEFAULT_POLICY,
     GovernancePolicy,
@@ -119,6 +120,11 @@ _STATUS_NOTICE: Dict[str, str] = {
     STATUS_DEFERRED: (
         "This content has been deferred: it was considered and deliberately not "
         "adopted at this time. It is not in force."
+    ),
+    STATUS_DEPRECATED: (
+        "This content is deprecated. It is still in force, and what already complies "
+        "is still assessed against it, but it is being phased out: do not adopt it for "
+        "new work, and plan to move off it before it is retired."
     ),
     STATUS_RETIRED: (
         "This content is retired. It was in force and no longer is. It is kept "

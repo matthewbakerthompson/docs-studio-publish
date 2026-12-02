@@ -74,7 +74,7 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 from .errors import PublishError
 from .evidence import utc_now_iso
 from .fingerprint import PublicationFingerprint
-from .lifecycle import GovernancePolicy, resolve_entity_status, status_breakdown
+from .lifecycle import STATUS_DEPRECATED, GovernancePolicy, resolve_entity_status, status_breakdown
 from .targeting import ENVIRONMENT_PRODUCTION
 
 REGISTER_VERSION = "1"
@@ -261,7 +261,9 @@ def adopted_population(
         if not isinstance(standard, Mapping):
             continue
         resolution = resolve_entity_status(standard, active)
-        if resolution.status != active.adopted_status:
+        # In force, as `docs_studio_publish.controls` selects: a Deprecated
+        # standard is still an asserted control until it is Retired.
+        if resolution.status not in (active.adopted_status, STATUS_DEPRECATED):
             continue
         rows.append(
             {

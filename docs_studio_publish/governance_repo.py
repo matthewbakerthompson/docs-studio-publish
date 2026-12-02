@@ -76,6 +76,9 @@ class GovernanceManifest:
     organization: str = ""
     paths: Dict[str, str] = field(default_factory=dict)
     variables: Dict[str, Any] = field(default_factory=dict)
+    #: What an authored status reads as (`lifecycle: map:`), the one home of
+    #: that decision; terrane-governance reads the same key.
+    lifecycle_map: Dict[str, str] = field(default_factory=dict)
 
     def rel(self, key: str) -> Optional[str]:
         """A manifest path as written, relative to the root, or None when unset."""
@@ -148,6 +151,10 @@ def load_manifest(root: os.PathLike | str) -> GovernanceManifest:
         raise GovernanceRepoError(f"{path} must be a mapping")
     paths = data.get("paths") or {}
     variables = data.get("variables") or {}
+    lifecycle = data.get("lifecycle") or {}
+    status_map = lifecycle.get("map") if isinstance(lifecycle, dict) else None
+    if status_map is not None and not isinstance(status_map, dict):
+        raise GovernanceRepoError(f"{path}: lifecycle.map must be a mapping")
     if not isinstance(paths, dict) or not isinstance(variables, dict):
         raise GovernanceRepoError(f"{path}: paths and variables must be mappings")
     return GovernanceManifest(
@@ -156,7 +163,35 @@ def load_manifest(root: os.PathLike | str) -> GovernanceManifest:
         organization=str(data.get("organization") or ""),
         paths={str(k): ("" if v is None else str(v)) for k, v in paths.items()},
         variables=variables,
+        lifecycle_map={str(k): str(v) for k, v in (status_map or {}).items()},
     )
+
+
+def apply_lifecycle(cfg: Mapping[str, Any], manifest: GovernanceManifest) -> Dict[str, Any]:
+    """The config with the manifest's status map as its lifecycle aliases.
+
+    The manifest is the one home of what an authored status reads as, and
+    terrane-governance reads it from there too; a publish config that restates
+    an entry is overruled by the manifest, so the two toolchains cannot resolve
+    the same document to different statuses.
+    """
+    out = copy.deepcopy(dict(cfg))
+    if not manifest.lifecycle_map:
+        return out
+    lifecycle = out.setdefault("governance", {}).setdefault("lifecycle", {})
+    aliases = dict(lifecycle.get("status_aliases") or {})
+    aliases.update(manifest.lifecycle_map)
+    lifecycle["status_aliases"] = aliases
+    return out
+
+
+def apply_config_repository(cfg: Mapping[str, Any], config_path: os.PathLike | str) -> Dict[str, Any]:
+    """A publish config read from inside a governance repository takes that
+    repository's lifecycle map. A config outside one is returned as written."""
+    root = _find_upwards(Path(config_path))
+    if root is None:
+        return dict(cfg)
+    return apply_lifecycle(cfg, load_manifest(root))
 
 
 def apply_manifest(cfg: Mapping[str, Any], manifest: GovernanceManifest) -> Dict[str, Any]:
@@ -168,7 +203,7 @@ def apply_manifest(cfg: Mapping[str, Any], manifest: GovernanceManifest) -> Dict
     deployment can still override one path without restating the rest.
     Every path stays relative to the governance root.
     """
-    out = copy.deepcopy(dict(cfg))
+    out = apply_lifecycle(cfg, manifest)
 
     source = out.setdefault("source_of_truth", {})
     for key, manifest_key, pattern in (

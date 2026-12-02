@@ -56,6 +56,11 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 # Deferred  Considered and deliberately not adopted at this time, retained for
 #           later. Preferred over "Rejected", which forecloses, and it is a
 #           decision on the record rather than an absence of one.
+# Deprecated  Adopted and still in force, on its way out: new work does not
+#           adopt it, and what already complies keeps being assessed until it
+#           is Retired. Distinct from Retired because withdrawing the control
+#           early would stop testing a requirement that still binds; the same
+#           word, with the same meaning, as terrane-governance's vocabulary.
 # Retired   Was Adopted and is no longer in force. Kept distinct from Deferred
 #           because a Retired control has a compliance history that has to be
 #           closed out, and a Deferred one never had one to close.
@@ -63,6 +68,7 @@ STATUS_ADOPTED = "Adopted"
 STATUS_PROPOSED = "Proposed"
 STATUS_DRAFT = "Draft"
 STATUS_DEFERRED = "Deferred"
+STATUS_DEPRECATED = "Deprecated"
 STATUS_RETIRED = "Retired"
 
 CANONICAL_STATUSES: Tuple[str, ...] = (
@@ -70,6 +76,7 @@ CANONICAL_STATUSES: Tuple[str, ...] = (
     STATUS_PROPOSED,
     STATUS_DRAFT,
     STATUS_DEFERRED,
+    STATUS_DEPRECATED,
     STATUS_RETIRED,
 )
 
@@ -79,12 +86,15 @@ DEFAULT_STATUS = STATUS_DRAFT
 # this single line is what stops ~100 copied standards from being asserted
 # controls, and it is overridable because CardWorks may adopt the word `Active`.
 DEFAULT_STATUS_ALIASES: Dict[str, str] = {
+    "wip": STATUS_DRAFT,
+    "work in progress": STATUS_DRAFT,
     "active": STATUS_PROPOSED,
     "approved": STATUS_PROPOSED,
+    "review": STATUS_PROPOSED,
     "in review": STATUS_PROPOSED,
     "under review": STATUS_PROPOSED,
     "candidate": STATUS_PROPOSED,
-    "deprecated": STATUS_RETIRED,
+    "sunset": STATUS_DEPRECATED,
     "superseded": STATUS_RETIRED,
     "withdrawn": STATUS_RETIRED,
     "on hold": STATUS_DEFERRED,
@@ -382,6 +392,16 @@ def is_adopted(entity: Mapping[str, Any], policy: GovernancePolicy | None = None
     """The single question every publish target should ask before asserting."""
     active_policy = policy or DEFAULT_POLICY
     return status_of(entity, active_policy) == active_policy.adopted_status
+
+
+def is_in_force(entity: Mapping[str, Any], policy: GovernancePolicy | None = None) -> bool:
+    """Whether a requirement binds: Adopted, or Deprecated and not yet Retired.
+
+    A GRC export asks this, not `is_adopted`: a deprecated standard is still a
+    control, labelled as on its way out, until it is retired and withdrawn.
+    """
+    active_policy = policy or DEFAULT_POLICY
+    return status_of(entity, active_policy) in (active_policy.adopted_status, STATUS_DEPRECATED)
 
 
 def is_retired(entity: Mapping[str, Any], policy: GovernancePolicy | None = None) -> bool:

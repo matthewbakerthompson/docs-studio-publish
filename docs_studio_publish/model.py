@@ -43,7 +43,15 @@ MODEL_NAME = "model.v1.json"
 # not-key. `is_key_control` is not new language -- the AuditBoard export has
 # always emitted this field under that name, so the model now agrees with the
 # risk system rather than translating into it.
-MODEL_SCHEMA_VERSION = "3.1.0"
+#
+# 4.0.0 adds `Deprecated` to the lifecycle vocabulary: adopted, still in force,
+# being phased out. Content that says `Deprecated` used to resolve to `Retired`,
+# so a consumer that read `Retired` as "withdraw the control" would have closed
+# a control that still binds. The value a consumer sees for that content
+# changed, which is a change of meaning, so it takes the major. The same
+# release adds a standard's `requirements` and the model's `references`,
+# `policy_register` and `control_register`, which alone would be minor.
+MODEL_SCHEMA_VERSION = "4.0.0"
 
 ENTITY_COLLECTIONS: Tuple[str, ...] = ("principles", "standards", "patterns")
 

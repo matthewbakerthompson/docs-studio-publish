@@ -600,7 +600,7 @@ class AuditBoardTargetTest(unittest.TestCase):
 
     def test_readme_states_the_adopted_only_rule(self):
         readme = (self.out / "README.md").read_text(encoding="utf-8")
-        self.assertIn("only standards whose lifecycle status is", readme)
+        self.assertIn("only standards in force", readme)
         self.assertIn("Adopted", readme)
 
     def test_adopted_status_is_configurable(self):
@@ -653,6 +653,24 @@ class ObligationClassificationTest(unittest.TestCase):
             _obligation("Owners must be defined and should be reviewed."), "Mandatory"
         )
 
+
+
+class DeprecatedControlTest(unittest.TestCase):
+    """A deprecated standard still binds, so it stays a control, labelled."""
+
+    def test_a_deprecated_standard_is_exported_as_a_control(self):
+        model = adopted_model()
+        model["standards"][0]["status"] = "Deprecated"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = AuditBoardTarget().publish(PublishContext(
+                target_config={"control_id_prefix": "EA-"},
+                model_path=write_model(root, model), output_dir=root / "out"))
+            controls = list(csv.DictReader(io.StringIO((root / "out/controls.csv").read_text(encoding="utf-8"))))
+            withdrawn = (root / "out/withdrawn_controls.csv").read_text(encoding="utf-8")
+        self.assertEqual(result["summary"]["controls"], 1)
+        self.assertEqual(controls[0]["status"], "Deprecated")
+        self.assertNotIn("EA-APP-01", withdrawn)
 
 
 class AuditBoardAuthoredRequirementTest(unittest.TestCase):

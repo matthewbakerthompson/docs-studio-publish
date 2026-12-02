@@ -46,6 +46,7 @@ from ..errors import ModelValidationError
 from ..lifecycle import (
     STATUS_ADOPTED,
     STATUS_DEFERRED,
+    STATUS_DEPRECATED,
     STATUS_DRAFT,
     STATUS_PROPOSED,
     STATUS_RETIRED,
@@ -86,6 +87,7 @@ _STATUS_TONES: Dict[str, str] = {
     STATUS_PROPOSED: "proposed",
     STATUS_DRAFT: "draft",
     STATUS_DEFERRED: "deferred",
+    STATUS_DEPRECATED: "deprecated",
     STATUS_RETIRED: "retired",
 }
 

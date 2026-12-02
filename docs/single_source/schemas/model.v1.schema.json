@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://architecturemethod.local/schemas/docs-studio/model.v1.schema.json",
   "title": "Docs Studio canonical governance model",
-  "description": "Interchange contract for artifacts/doc_system/catalog/model.v1.json. Every publish target (SharePoint, Backstage, AuditBoard) binds to these field names. Additive changes bump the minor schema_version; removing or redefining a field bumps the major. At schema_version 2.0.0 the status field became a closed lifecycle vocabulary and status_declared was added to preserve the authored value. At schema_version 3.0.0 the standard field formerly spelled fast-path-gate was renamed is_key_control: the name changed, not the meaning or the set of standards carrying it, and the new name is the one the downstream risk system already uses. At schema_version 3.1.0 a standard gained requirements (authored ids and obligations) and the model gained the reference catalog and the policy and control registers.",
+  "description": "Interchange contract for artifacts/doc_system/catalog/model.v1.json. Every publish target (SharePoint, Backstage, AuditBoard) binds to these field names. Additive changes bump the minor schema_version; removing or redefining a field bumps the major. At schema_version 2.0.0 the status field became a closed lifecycle vocabulary and status_declared was added to preserve the authored value. At schema_version 3.0.0 the standard field formerly spelled fast-path-gate was renamed is_key_control: the name changed, not the meaning or the set of standards carrying it, and the new name is the one the downstream risk system already uses. At schema_version 4.0.0 Deprecated joined the lifecycle vocabulary (content declaring it used to resolve to Retired), a standard gained requirements (authored ids and obligations), and the model gained the reference catalog and the policy and control registers.",
   "type": "object",
   "required": [
     "schema_version",
@@ -50,17 +50,17 @@
     },
     "references": {
       "type": "array",
-      "description": "The reference catalog (paths.references): one row per external framework reference a standard may cite, keyed by reference_id. Added at 3.1.0.",
+      "description": "The reference catalog (paths.references): one row per external framework reference a standard may cite, keyed by reference_id. Added at 4.0.0.",
       "items": { "type": "object", "required": ["reference_id"], "additionalProperties": { "type": "string" } }
     },
     "policy_register": {
       "type": "array",
-      "description": "The policy register (paths.policy_register), one row per policy, keyed by policy_id. Added at 3.1.0.",
+      "description": "The policy register (paths.policy_register), one row per policy, keyed by policy_id. Added at 4.0.0.",
       "items": { "type": "object", "required": ["policy_id"], "additionalProperties": { "type": "string" } }
     },
     "control_register": {
       "type": "array",
-      "description": "The operational controls that serve policies (paths.control_register), keyed by control_id. Not the standards, which the GRC exports publish as architecture controls. Added at 3.1.0.",
+      "description": "The operational controls that serve policies (paths.control_register), keyed by control_id. Not the standards, which the GRC exports publish as architecture controls. Added at 4.0.0.",
       "items": { "type": "object", "required": ["control_id"], "additionalProperties": { "type": "string" } }
     },
     "traceability": {
@@ -80,8 +80,8 @@
     },
     "lifecycleStatus": {
       "type": "string",
-      "enum": ["Adopted", "Proposed", "Draft", "Deferred", "Retired"],
-      "description": "Governed lifecycle status, normalized by the build from the authored value. Adopted is the only status that makes an entity an asserted control: it alone is exported to AuditBoard. Proposed means complete and awaiting an adoption decision, which is where inherited 'Active' and 'Approved' values land. Draft means unfinished and is the default when nothing is declared. Deferred is a recorded decision not to adopt for now. Retired was adopted and is no longer in force, so downstream control records must be withdrawn rather than left open. The vocabulary is configurable under governance.lifecycle in the build config.",
+      "enum": ["Adopted", "Proposed", "Draft", "Deferred", "Deprecated", "Retired"],
+      "description": "Governed lifecycle status, normalized by the build from the authored value. Adopted and Deprecated are in force and make an entity an asserted control: they alone are exported to the GRC tool. Deprecated is adopted and still binding but being phased out: new work does not adopt it, and the control is kept until the standard is Retired. Proposed means complete and awaiting an adoption decision, which is where inherited 'Active' and 'Approved' values land. Draft means unfinished and is the default when nothing is declared. Deferred is a recorded decision not to adopt for now. Retired was adopted and is no longer in force, so downstream control records must be withdrawn rather than left open. The vocabulary is configurable under governance.lifecycle in the build config.",
       "default": "Draft"
     },
     "statusDeclared": {

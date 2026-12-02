@@ -25,12 +25,14 @@ from docs_studio_publish.lifecycle import (
     SOURCE_UNRECOGNIZED,
     STATUS_ADOPTED,
     STATUS_DEFERRED,
+    STATUS_DEPRECATED,
     STATUS_DRAFT,
     STATUS_PROPOSED,
     STATUS_RETIRED,
     GovernancePolicy,
     apply_status,
     is_adopted,
+    is_in_force,
     is_retired,
     status_breakdown,
     status_of,
@@ -83,8 +85,14 @@ class StatusResolutionTest(unittest.TestCase):
     def test_inherited_pattern_approved_becomes_proposed(self):
         self.assertEqual(self.policy.resolve("Approved").status, STATUS_PROPOSED)
 
-    def test_deprecated_becomes_retired(self):
-        self.assertEqual(self.policy.resolve("Deprecated").status, STATUS_RETIRED)
+    def test_deprecated_is_in_force_not_retired(self):
+        """Deprecated used to resolve to Retired, which would have withdrawn a
+        control that still binds; terrane-governance means the same by it."""
+        self.assertEqual(self.policy.resolve("Deprecated").status, STATUS_DEPRECATED)
+        self.assertTrue(is_in_force({"status": "Deprecated"}))
+        self.assertFalse(is_adopted({"status": "Deprecated"}))
+        self.assertFalse(is_in_force({"status": "Retired"}))
+        self.assertFalse(is_in_force({"status": "Proposed"}))
 
     def test_unstated_defaults_to_draft(self):
         for raw in ("", "   ", None):
@@ -196,7 +204,8 @@ class EntityStatusTest(unittest.TestCase):
 
     def test_is_retired_detects_both_the_word_and_its_alias(self):
         self.assertTrue(is_retired({"status": "Retired"}))
-        self.assertTrue(is_retired({"status": "Deprecated"}))
+        self.assertTrue(is_retired({"status": "Withdrawn"}))
+        self.assertFalse(is_retired({"status": "Deprecated"}))
         self.assertFalse(is_retired({"status": "Adopted"}))
 
     def test_breakdown_counts_by_status_and_by_source(self):
@@ -515,7 +524,7 @@ class EntityAdoptionGapsTest(unittest.TestCase):
 
 class SchemaContractTest(unittest.TestCase):
     def test_schema_version_is_a_major_bump(self):
-        self.assertTrue(MODEL_SCHEMA_VERSION.startswith("3."), MODEL_SCHEMA_VERSION)
+        self.assertTrue(MODEL_SCHEMA_VERSION.startswith("4."), MODEL_SCHEMA_VERSION)
 
     def test_published_schema_declares_the_vocabulary(self):
         schema = json.loads(

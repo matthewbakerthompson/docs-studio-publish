@@ -51,27 +51,38 @@ Additive fields are minor bumps and safe for existing consumers.
 
 Every principle, standard, and pattern carries a `status` from a fixed
 vocabulary, normalized by `docs_studio_publish/lifecycle.py` before any target
-sees the model. `Adopted` means CardWorks asserts the content as in force;
+sees the model. `Adopted` means the organization asserts the content as in
+force; `Deprecated` means it is still in force but being phased out (new work
+does not adopt it, and what complies is still assessed until it is retired);
 `Proposed` means it has been offered but not decided; `Draft` means it is
 incomplete; `Deferred` means it was considered and deliberately not adopted;
 `Retired` means it was in force and no longer is.
+
+The six words, and what each authored word reads as, are the same in
+terrane-governance, and a test reads the governance repository with both
+toolchains and requires every record's status to agree. What an authored word
+reads as is set once, in the governance repository's `governance.yaml`
+(`lifecycle: map:`); a publish config inside that repository takes the map from
+there and is overruled where it restates an entry.
 
 The authored value is preserved in `status_declared`, so a report can show that
 a standard saying `Active` was read as `Proposed`. An empty `status_declared`
 means nothing was authored and the default applied.
 
-Targets must not invent their own status logic. Use `is_adopted`, `is_retired`,
-and `status_of` from `lifecycle`, which apply the configured policy including
+Targets must not invent their own status logic. Use `is_adopted`,
+`is_in_force`, `is_retired`, and `status_of` from `lifecycle` (and, for a GRC
+export, `docs_studio_publish.controls`), which apply the configured policy including
 any alias table the organization has added. A target that string-compares
 `status == "Active"` will silently match nothing.
 
-| Status | `auditboard` | `sharepoint_site` | `site` | `backstage` |
+| Status | `auditboard`, `oscal` | `sharepoint_site` | `site` | `backstage` |
 |---|---|---|---|---|
-| `Adopted` | Control row | Published | Published | Published |
+| `Adopted` | Control | Published | Published | Published |
+| `Deprecated` | Control, labelled `Deprecated` | Published with a notice | Published with a notice | Published, labelled |
 | `Proposed` | Excluded, named | Published with a notice | Published with a notice | Published, labelled |
 | `Draft` | Excluded, named | Published with a notice | Published with a notice | Published, labelled |
 | `Deferred` | Excluded, named | Withheld | Published with a notice | Published, labelled |
-| `Retired` | Withdrawal row | Withheld | Published with a notice | Not catalogued |
+| `Retired` | Withdrawn | Withheld | Published with a notice | Not catalogued |
 
 The split is deliberate. `auditboard` and `sharepoint_site` are assertions to
 third parties, so they are conservative. `site` is an offline archival export

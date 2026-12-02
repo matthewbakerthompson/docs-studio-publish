@@ -17,7 +17,8 @@ Open Security Controls Assessment Language (OSCAL), catalog model, JSON.
     Retired standard              -> a control with `status: withdrawn`, so a
                                      tool closes it rather than leaving it open
 
-Only Adopted standards are controls, and Retired ones are listed as withdrawn,
+Standards in force are controls (Adopted, and Deprecated ones labelled with
+their `lifecycle-status`), and Retired ones are listed as withdrawn,
 the same selection the `auditboard` target makes (`docs_studio_publish.controls`).
 Properties that are not OSCAL's own carry a namespace, `prop_namespace`, which
 should be a URI the organization owns; the default is a URN that claims nothing.
@@ -119,7 +120,7 @@ class OscalCatalogTarget(PublishTarget):
         cited: List[str] = []
         groups: Dict[str, Dict[str, Any]] = {}
         requirement_count = 0
-        for standard in selection.adopted:
+        for standard in selection.in_force:
             control = self._control(standard, owner_map, policy)
             requirement_count += len(control["parts"][0]["parts"]) if control.get("parts") else 0
             self._group(groups, standard)["controls"].append(control)
@@ -150,10 +151,10 @@ class OscalCatalogTarget(PublishTarget):
             catalog["back-matter"] = {"resources": resources}
 
         summary = {
-            "controls": len(selection.adopted),
+            "controls": len(selection.in_force),
             "requirements": requirement_count,
             "withdrawn": len(selection.retired),
-            "excluded_not_adopted": len(selection.not_adopted) - len(selection.retired),
+            "excluded_not_adopted": len(selection.not_in_force) - len(selection.retired),
             "references": len(resources),
             "unresolved_references": sorted(r for r in cited if r not in references),
             "adopted_status": policy.adopted_status,
@@ -270,8 +271,8 @@ class OscalCatalogTarget(PublishTarget):
             "the control export: a GRC tool that imports OSCAL reads it directly, and one",
             "that does not gets a thin projection of it, as the `auditboard` target is.",
             "",
-            f"- {summary['controls']} controls, one per standard whose status is"
-            f" `{summary['adopted_status']}`.",
+            f"- {summary['controls']} controls, one per standard in force: status"
+            f" `{summary['adopted_status']}`, or `Deprecated` (still binding, being phased out).",
             f"- {summary['requirements']} requirements, each a statement item labelled with its"
             " permanent requirement id and its obligation (`must`, `should`, `may`).",
             f"- {summary['withdrawn']} withdrawn control(s): standards that were adopted and are now"

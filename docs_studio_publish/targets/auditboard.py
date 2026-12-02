@@ -19,10 +19,12 @@ testable row, which is usually how a control is actually tested.
 Output is import-ready CSV plus a JSON payload for later API use. No AuditBoard
 credentials are required or consumed.
 
-Only adopted standards become controls
---------------------------------------
-`controls.csv` holds adopted standards and nothing else, and no configuration
-can change that. This is the file an importer maps onto the control table, so
+Only standards in force become controls
+---------------------------------------
+`controls.csv` holds standards in force and nothing else, and no configuration
+can change that: Adopted ones, and Deprecated ones, which still bind until they
+are Retired and carry `Deprecated` in their status column so the tool can plan
+the control's end. This is the file an importer maps onto the control table, so
 every row in it is a control the organization has asserted and will be asked
 to evidence. There must be no flag whose effect is "assert a hundred more".
 
@@ -224,7 +226,7 @@ class AuditBoardTarget(PublishTarget):
         # The one filter that matters. Applied unconditionally: `controls.csv`
         # is the control table, and no configuration may add to it.
         selection = select_controls(model, policy)
-        standards, not_adopted, retired = selection.adopted, selection.not_adopted, selection.retired
+        standards, not_adopted, retired = selection.in_force, selection.not_in_force, selection.retired
 
         controls = self._controls(model, standards, prefix, owner_map, risk_map)
         requirements = self._requirements(standards, controls)
@@ -430,8 +432,8 @@ class AuditBoardTarget(PublishTarget):
                 "",
                 "## Read this before importing",
                 "",
-                f"`controls.csv` contains only standards whose lifecycle status is"
-                f" `{summary['adopted_status']}`. Every row in it is a control this"
+                f"`controls.csv` contains only standards in force: lifecycle status"
+                f" `{summary['adopted_status']}`, or `Deprecated` (still binding, being phased out). Every row in it is a control this"
                 " organization has asserted and will be asked to evidence. No"
                 " configuration option adds rows to that file.",
                 "",
@@ -478,8 +480,9 @@ class AuditBoardTarget(PublishTarget):
                 f"- {summary['mandatory_requirements']} requirements are `Mandatory`. Each"
                 " requirement's obligation is the one its standard states (`R01 (must): ...`):"
                 " `must` is `Mandatory`, `should` is `Recommended`, `may` is `Optional`.",
-                f"- The `status` column reads `{summary['adopted_status']}` on every row by"
-                " construction, because nothing else is exported.",
+                f"- The `status` column reads `{summary['adopted_status']}`, or `Deprecated` for"
+                " a standard still in force that is being phased out: keep testing it until"
+                " it appears in `withdrawn_controls.csv`.",
                 "- `control_type` and `control_frequency` are intentionally not emitted. They"
                 " cannot be derived from the governance content without guessing, so they should"
                 " be set during AuditBoard onboarding.",

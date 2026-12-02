@@ -66,6 +66,8 @@
   --tone-draft-wash: oklch(0.945 0.005 264);
   --tone-deferred-ink: oklch(0.43 0.11 305);
   --tone-deferred-wash: oklch(0.955 0.026 305);
+  --tone-deprecated-ink: oklch(0.45 0.1 55);
+  --tone-deprecated-wash: oklch(0.955 0.03 60);
   --tone-retired-ink: oklch(0.45 0.02 264);
   --tone-retired-wash: oklch(0.94 0.006 264);
   --tone-other-ink: oklch(0.44 0.012 264);
@@ -712,6 +714,7 @@ button {
 .chip--tone-proposed { background: var(--tone-proposed-wash); color: var(--tone-proposed-ink); }
 .chip--tone-draft { background: var(--tone-draft-wash); color: var(--tone-draft-ink); }
 .chip--tone-deferred { background: var(--tone-deferred-wash); color: var(--tone-deferred-ink); }
+.chip--tone-deprecated { background: var(--tone-deprecated-wash); color: var(--tone-deprecated-ink); }
 .chip--tone-retired { background: var(--tone-retired-wash); color: var(--tone-retired-ink); }
 
 .chip--kind {
@@ -814,6 +817,7 @@ button {
 .bar__part--tone-proposed { background: var(--tone-proposed-wash); color: var(--tone-proposed-ink); }
 .bar__part--tone-draft { background: var(--tone-draft-wash); color: var(--tone-draft-ink); }
 .bar__part--tone-deferred { background: var(--tone-deferred-wash); color: var(--tone-deferred-ink); }
+.bar__part--tone-deprecated { background: var(--tone-deprecated-wash); color: var(--tone-deprecated-ink); }
 .bar__part--tone-retired { background: var(--tone-retired-wash); color: var(--tone-retired-ink); }
 .bar__part--tone-other { background: var(--tone-other-wash); color: var(--tone-other-ink); }
 

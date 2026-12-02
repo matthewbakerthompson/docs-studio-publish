@@ -6,7 +6,8 @@ shape: the `auditboard` CSVs, the tool-neutral `oscal` catalog, and whichever
 tool replaces them. Changing GRC tools is then a new projection, not a new
 reading of the governance.
 
-- **Which standards.** Only Adopted standards are asserted controls. A Retired
+- **Which standards.** Standards in force are asserted controls: Adopted, and
+  Deprecated (still binding, on its way out, and labelled so). A Retired
   standard is named as withdrawn, so a control created from an earlier export
   is closed rather than left open and untested. Everything else is excluded.
 - **Which requirements.** A standard's authored requirements (`R01 (must): ...`),
@@ -21,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Sequence
 
-from .lifecycle import STATUS_RETIRED, GovernancePolicy, is_adopted, status_of
+from .lifecycle import STATUS_RETIRED, GovernancePolicy, is_in_force, status_of
 
 #: An authored obligation, by its verb.
 OBLIGATIONS = ("must", "should", "may")
@@ -37,10 +38,11 @@ class Requirement:
 
 @dataclass
 class ControlSelection:
-    adopted: List[Mapping[str, Any]] = field(default_factory=list)
+    #: The asserted controls: Adopted and Deprecated standards.
+    in_force: List[Mapping[str, Any]] = field(default_factory=list)
     retired: List[Mapping[str, Any]] = field(default_factory=list)
-    #: Everything not adopted, the retired included.
-    not_adopted: List[Mapping[str, Any]] = field(default_factory=list)
+    #: Everything not in force, the retired included.
+    not_in_force: List[Mapping[str, Any]] = field(default_factory=list)
 
 
 def _clean(value: Any) -> str:
@@ -54,10 +56,10 @@ def select_controls(model: Mapping[str, Any], policy: GovernancePolicy) -> Contr
     )
     selection = ControlSelection()
     for standard in identified:
-        if is_adopted(standard, policy):
-            selection.adopted.append(standard)
+        if is_in_force(standard, policy):
+            selection.in_force.append(standard)
         else:
-            selection.not_adopted.append(standard)
+            selection.not_in_force.append(standard)
             if status_of(standard, policy) == STATUS_RETIRED:
                 selection.retired.append(standard)
     return selection

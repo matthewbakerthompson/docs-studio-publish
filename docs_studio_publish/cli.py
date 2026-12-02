@@ -699,8 +699,8 @@ def _governance_policy(config_path: Path | None) -> GovernancePolicy:
     if config_path is None:
         return GovernancePolicy()
     try:
-        raw = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw = read_config_file(config_path)
+    except Exception:  # noqa: BLE001 - the safe default is the point
         return GovernancePolicy()
     return GovernancePolicy.from_mapping(
         raw.get("governance") if isinstance(raw, dict) else None

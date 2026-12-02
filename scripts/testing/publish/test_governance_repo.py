@@ -257,5 +257,40 @@ class BuildConfigTest(unittest.TestCase):
             del empty
 
 
+class LifecycleMapTest(unittest.TestCase):
+    """governance.yaml's lifecycle.map is the one home of what a status reads as."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = make_repo(Path(self.tmp.name), MANIFEST + "lifecycle:\n  map:\n    Active: Adopted\n")
+        config = self.root / "config" / "publish.config.json"
+        config.write_text(json.dumps({"governance": {"lifecycle": {"status_aliases": {
+            "Active": "Proposed", "Pending": "Proposed"}}}}), encoding="utf-8")
+        self.config = config
+
+    def test_the_manifest_map_is_read(self):
+        self.assertEqual(load_manifest(self.root).lifecycle_map, {"Active": "Adopted"})
+
+    def test_a_config_in_the_repository_takes_its_map_over_its_own(self):
+        from docs_studio_publish.config import read_config_file
+        from docs_studio_publish.lifecycle import GovernancePolicy
+
+        aliases = read_config_file(self.config)["governance"]["lifecycle"]["status_aliases"]
+        self.assertEqual(aliases["Active"], "Adopted", "the manifest overrules a restated entry")
+        self.assertEqual(aliases["Pending"], "Proposed", "an entry only the config has is kept")
+        policy = GovernancePolicy.from_mapping(read_config_file(self.config)["governance"])
+        self.assertEqual(policy.resolve("Active").status, "Adopted")
+
+    def test_a_config_outside_any_repository_is_read_as_written(self):
+        from docs_studio_publish.config import read_config_file
+
+        with tempfile.TemporaryDirectory() as other:
+            path = Path(other) / "publish.config.json"
+            path.write_text(self.config.read_text(encoding="utf-8"), encoding="utf-8")
+            aliases = read_config_file(path)["governance"]["lifecycle"]["status_aliases"]
+        self.assertEqual(aliases["Active"], "Proposed")
+
+
 if __name__ == "__main__":
     unittest.main()
