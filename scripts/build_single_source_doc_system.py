@@ -1582,6 +1582,24 @@ def configure_export_templates(cfg: Dict[str, Any]) -> List[str]:
     return lines
 
 
+#: The governance repository's manifest, once main() has found it.
+MANIFEST = None
+
+
+def derived_text_problems() -> List[str]:
+    """Derived text in the governance repository that no longer matches its facts.
+
+    A standard that tells its reader no pattern satisfies it, while every
+    catalog says one does, is a published contradiction; the gate treats it
+    like any other. `python -m docs_studio_publish.cli derive` rewrites it.
+    """
+    if MANIFEST is None:
+        return []
+    from docs_studio_publish.derive import derive_repository
+
+    return [f"{c.path} ({', '.join(c.sections)})" for c in derive_repository(MANIFEST, write=False)]
+
+
 def resolve_build_config(config_arg: str | None, governance_root_arg: str | None) -> Dict[str, Any]:
     """Find the governance repository, point ROOT at it, and return its config.
 
@@ -1600,7 +1618,9 @@ def resolve_build_config(config_arg: str | None, governance_root_arg: str | None
                 "DOCS_STUDIO_GOVERNANCE_ROOT, or run from inside one (a folder with governance.yaml)"
             )
         return read_json(Path(config_arg))
+    global MANIFEST
     manifest = load_manifest(gov_root)
+    MANIFEST = manifest
     ROOT = gov_root
     config_path = Path(config_arg) if config_arg else manifest.publish_config
     print(f"[build] Governance repository: {describe_governance_repo(manifest)}")
@@ -1681,7 +1701,13 @@ def main() -> int:
     # thing an operator most needs to see and a failed build must not hide it.
     for line in render_adoption_report(quality.adoption):
         print(f"[build] {line}")
-    if not quality.ok and not args.skip_quality_gate:
+    stale = derived_text_problems()
+    if stale:
+        print(f"[build] Derived text is stale in {len(stale)} file(s):")
+        for line in stale[:20]:
+            print(f"[build]   ERROR derived_text.stale: {line}")
+        print("[build] Rewrite it with: python -m docs_studio_publish.cli derive --governance-root <repository>")
+    if (not quality.ok or stale) and not args.skip_quality_gate:
         print(
             "[build] Refusing to publish: the canonical model failed the content "
             "quality gate. Re-run with --skip-quality-gate to inspect outputs locally.",

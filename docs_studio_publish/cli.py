@@ -120,6 +120,24 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_target_arguments(publish)
     publish.set_defaults(handler=_handle_publish)
 
+    derive = subparsers.add_parser(
+        "derive",
+        help="Rewrite the governance text derived from facts held elsewhere (or, with --check, list what is stale).",
+    )
+    derive.add_argument(
+        "--governance-root",
+        type=Path,
+        default=None,
+        help="The governance repository. Default: DOCS_STUDIO_GOVERNANCE_ROOT, else the one around the working directory.",
+    )
+    derive.add_argument(
+        "--check",
+        action="store_true",
+        help="Write nothing; exit 1 when any derived text is stale. What the build's gate runs.",
+    )
+    derive.add_argument("--json", action="store_true")
+    derive.set_defaults(handler=_handle_derive)
+
     targets = subparsers.add_parser("targets", help="List the available publish targets.")
     targets.add_argument("--json", action="store_true")
     targets.set_defaults(handler=_handle_targets)
@@ -646,6 +664,25 @@ def _resolve_evidence_path(args: argparse.Namespace, *, mode: str) -> Path | Non
     if args.output_dir is not None:
         return args.output_dir / "publish_evidence" / filename
     return None
+
+
+def _handle_derive(args: argparse.Namespace) -> Dict[str, Any]:
+    from .derive import derive_repository, render_changes
+    from .governance_repo import load_manifest
+
+    root = find_governance_root(args.governance_root)
+    if root is None:
+        return {"ok": False, "exit_code": 4, "error": "no governance repository found; pass --governance-root"}
+    changes = derive_repository(load_manifest(root), write=not args.check)
+    stale = bool(changes) and args.check
+    return {
+        "ok": not stale,
+        "exit_code": 1 if stale else 0,
+        "governance_root": str(root),
+        "mode": "check" if args.check else "write",
+        "changes": [{"path": c.path, "kind": c.kind, "sections": c.sections} for c in changes],
+        "report": render_changes(changes, write=not args.check),
+    }
 
 
 def _handle_targets(args: argparse.Namespace) -> Dict[str, Any]:
