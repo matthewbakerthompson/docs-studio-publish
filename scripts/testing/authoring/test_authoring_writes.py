@@ -1,8 +1,8 @@
 """Tests for the write path: the three verdicts, and the invariant behind them.
 
 Driven against the real corpus rather than fixtures, because the acceptance
-criteria are statements about this corpus -- `APP-01` has two blockers of its
-own, and no standard can be adopted until the repository names its organization
+criteria are statements about this corpus -- `APP-01` has one blocker of its
+own (a placeholder owner), and no standard can be adopted until the repository names its organization
 and its board signs off -- and a fixture that agreed with those numbers would be
 a second copy of them that could drift.
 
@@ -137,7 +137,7 @@ class AdoptionJourneyTest(WriteTestCase):
         self.assertEqual(outcome.code, "adoption_refused")
         codes = {row["code"] for row in outcome.blockers}
         self.assertEqual(
-            codes, {"adopted_placeholder_owner", "adopted_no_evidence_type"} | REPOSITORY_BLOCKERS
+            codes, {"adopted_placeholder_owner"} | REPOSITORY_BLOCKERS
         )
         # Named, not merely counted: the refusal is the author's work list.
         self.assertIn("EA", " ".join(row["message"] for row in outcome.blockers))
@@ -403,7 +403,7 @@ class InvariantTest(WriteTestCase):
             {
                 "owner": "EA",
                 "severity": "HIGH",
-                "evidence_types": ["None"],
+                "evidence_types": ["ReferenceId"],
                 "is_key_control": True,
                 "derived_principles": ["BSA-04"],
             },
