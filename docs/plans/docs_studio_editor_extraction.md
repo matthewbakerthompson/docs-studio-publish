@@ -20,7 +20,7 @@ extract that application. This is that decision.
 
 **Three facts settled since the audit, which decide the shape of this plan.**
 ArchPort is the user's own repository, so there is no licensing obstacle to moving
-code out of it. CardWorks must not depend on ArchPort, so the audit's
+code out of it. The organization must not depend on ArchPort, so the audit's
 recommendation (a) — ArchPort keeps the editor and consumes this repository as a
 library — is dead. And ArchPort's Docs Studio, while built and working, is not used
 day to day: there are no users to migrate and no live workflow to preserve. This is
@@ -622,8 +622,8 @@ that asymmetry rather than invent a stricter one.
 
 **Refuse the assertion, not the save (HTTP 409, and offer the alternative).** A
 write that sets `status` to the adopted status while `_adoption_defects`
-(`quality.py:426-502`) returns anything at all. This is the one write that is a
-CardWorks assertion rather than a draft, and it is the one write the build turns
+(`quality.py:426-502`) returns anything at all. This is the one write that is an
+organization's assertion rather than a draft, and it is the one write the build turns
 into an error: `_check_adopted_content` (`:505-519`) promotes exactly those defects
 to `SEVERITY_ERROR` when and only when the entity is adopted, and errors exit 2.
 Refusing it in the editor is the same verdict arriving earlier, from the same
@@ -647,7 +647,7 @@ current.
 
 ---
 
-## 7. How this runs at CardWorks
+## 7. How this runs at the organization
 
 ### 7.1 Shape: a CLI subcommand, local, single user
 
@@ -738,7 +738,7 @@ findings, each of which independently rules out an option.
    (`ui/docs_studio.html:375-377`) and its stylesheet from `unpkg.com` plus Google
    Fonts (`:11-16`, `:18`). This repository already removed a Google Fonts
    `@import` for exactly this reason: it "made every view of a governance document
-   library in the CardWorks tenant an outbound call to a third party from an
+   library in the organization's tenant an outbound call to a third party from an
    internal compliance surface — and one that many corporate content-security
    policies block" (`scripts/build_single_source_doc_system.py:1609-1612`, guarded
    by `scripts/testing/approval/test_render_reproducibility.py:241-245`). A CDN
@@ -1072,8 +1072,8 @@ Things that could not be determined from reading, listed rather than inferred.
    every standard carries an unread field and `no_supporting_pattern` fires for all
    100. This is a content-pipeline question rather than an editor question, but the
    metadata form has to decide whether to offer the field.
-5. **Which roots CardWorks actually wants to author.** §2.2 drops the six
-   `enterprise_docs` types because the directories do not exist here. If CardWorks
+5. **Which roots the organization's actually wants to author.** §2.2 drops the six
+   `enterprise_docs` types because the directories do not exist here. If the organization
    intends to author policies and procedures in this repository later, that changes
    phase 4's template work substantially and should be known before it is scoped.
 6. **Whether an authoring tool is wanted at all, by whom, and how often.** The

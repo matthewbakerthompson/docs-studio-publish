@@ -137,7 +137,7 @@ class PublishTarget(ABC):
 
         A target-section `governance` block wins, because a target that has to
         differ has said so explicitly. Otherwise the build config's single
-        top-level section applies -- which is the one CardWorks actually edits,
+        top-level section applies -- which is the one the organization's actually edits,
         and which used to be read by nothing because every target looked for it
         inside its own section.
         """

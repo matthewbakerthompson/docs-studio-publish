@@ -214,7 +214,7 @@ so the individual items are what downstream risk systems actually need.
 `traceability` is computed once, centrally. Without it, each target would derive
 relationships independently and drift.
 
-`status` and `status_declared` are the pair that decides what CardWorks asserts.
+`status` and `status_declared` are the pair that decides what the organization asserts.
 They are the subject of the next section.
 
 ### The content lifecycle
@@ -225,14 +225,14 @@ target filtered on `status == "active"`. That is a sharper exposure than it
 looks, because the inherited standards do not declare *nothing* — every one of
 them declares `Active`, and the patterns declare `Approved`. The pipeline was
 reading a sentence-shaped assertion made by a **different organization** as
-CardWorks having adopted a control.
+the organization having adopted a control.
 
 [`lifecycle.py`](../docs_studio_publish/lifecycle.py) closes that with a closed
 vocabulary and an auditable translation.
 
 | Status | Means | Reaches AuditBoard as |
 |---|---|---|
-| `Adopted` | An affirmative act by CardWorks. In force. | A control row |
+| `Adopted` | An affirmative act by the organization. In force. | A control row |
 | `Proposed` | Complete enough to review; no decision taken. | Nothing — listed in `excluded_standards.csv` |
 | `Draft` | Being authored, not fit to review. The default. | Nothing — listed in `excluded_standards.csv` |
 | `Deferred` | Considered and deliberately not adopted. | Nothing — listed in `excluded_standards.csv` |
@@ -241,18 +241,18 @@ vocabulary and an auditable translation.
 Two properties do the real work, and neither is incidental.
 
 **`Adopted` is spelled with a word that appears nowhere in the inherited
-content**, so no copied value can be mistaken for a CardWorks decision. It can
+content**, so no copied value can be mistaken for an organization's decision. It can
 only arrive by someone typing it.
 
 **`Active` and `Approved` alias to `Proposed`, not to `Adopted`.** The source
 method's assertion survives as "someone thinks this is ready", which is what it
-honestly is here, and stops short of "CardWorks asserts this control". The
+honestly is here, and stops short of "The organization asserts this control". The
 authored value is preserved in `status_declared`, so a report can show that a
 standard saying `Active` was read as `Proposed` — the translation stays visible
 in the artifact rather than only in the code that performed it.
 
 Everything is configurable from the `governance` section of the build config,
-because CardWorks may well decide `Active` is its own word for adoption. One
+because the organization may well decide `Active` is its own word for adoption. One
 thing is refused rather than honoured: a configuration whose default status
 equals its adopted status, which would make every unstated entity an asserted
 control with no author having said so.
@@ -627,8 +627,8 @@ This is a fixed bug, not a design note. `backstage` and `auditboard` each read
 the policy from `publishing.<target>.governance`, while the shipped config
 declares it at the top level — so both found nothing and silently fell back to
 the built-in default policy. The defaults are the safe position, which is why
-nothing looked wrong: the failure was that CardWorks' configured vocabulary was
-being ignored by the two targets whose whole job is deciding what CardWorks
+nothing looked wrong: the failure was that the organization's configured vocabulary was
+being ignored by the two targets whose whole job is deciding what the organization
 asserts.
 
 ### Target outputs
@@ -1202,10 +1202,10 @@ for the citations and the full list of what could not be verified.
   names the entity behind each one; a figure repeated here would be a second
   number to maintain and would be wrong by the time it was read.
 - **Nothing is `Adopted`.** That is the correct state, not a gap in the
-  implementation: adopting starter content on CardWorks' behalf would create
+  implementation: adopting starter content on the organization's behalf would create
   exactly the asserted control an audit objected to. But it does mean the
   AuditBoard control export is currently empty of controls, and the register's
-  population files will be too until CardWorks adopts something.
+  population files will be too until the organization adopts something.
 - The durable evidence archive is not live. The register is written on every
   publish; the library it copies to does not exist yet, so every run reports the
   archive as unconfigured and the register survives only as a pipeline artifact.

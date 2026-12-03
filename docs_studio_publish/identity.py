@@ -29,8 +29,8 @@ lets a caller be asymmetric on purpose, which the approval gate is:
 
 ## What this can detect
 
-  * Case differences in any form. `Matt.Thompson@cardworks.com` and
-    `matt.thompson@cardworks.com` are one principal.
+  * Case differences in any form. `Matt.Thompson@example.com` and
+    `matt.thompson@example.com` are one principal.
   * Surrounding noise: quotes, `mailto:`/`smtp:` prefixes, and the
     `Display Name <address>` form.
   * Object IDs written with or without braces, in any case.
@@ -44,17 +44,17 @@ lets a caller be asymmetric on purpose, which the approval gate is:
 
 ## What this cannot detect, and callers must not assume it does
 
-  * **Two accounts for one human.** `matt.thompson@cardworks.com` and
-    `mthompson@cardworks.onmicrosoft.com` are reported `different`. Nothing local
+  * **Two accounts for one human.** `matt.thompson@example.com` and
+    `mthompson@example.onmicrosoft.com` are reported `different`. Nothing local
     can join them. Only a directory lookup that maps both to one object ID
     closes this, and it is the largest residual hole in the control.
   * **A display name against an unrelated-looking UPN.** `Matt Thompson` against
-    `mthompson@cardworks.com` is `unresolved`, not `same`. The remedy is not a
+    `mthompson@example.com` is `unresolved`, not `same`. The remedy is not a
     better heuristic; it is for both fields to carry the same identity form.
   * **An object ID against anything else.** Always `unresolved`.
   * **A down-level name against a UPN whose local part differs.** sAMAccountName
-    and UPN prefix are independently assignable, so `CARDWORKS\mt1` against
-    `matt.thompson@cardworks.com` is `unresolved`.
+    and UPN prefix are independently assignable, so `EXAMPLE\mt1` against
+    `matt.thompson@example.com` is `unresolved`.
   * **Diacritic variants.** `Jose Garcia` against `José García` is `different`,
     because treating accented and unaccented letters as equal would also merge
     genuinely distinct names in several locales.

@@ -239,7 +239,7 @@ class ReadmeReachesNoThirdPartyTest(unittest.TestCase):
     """The landing page must render with no outbound request.
 
     This page is what a reader sees when they open the governance document library
-    in the CardWorks tenant. It used to `@import` Inter from
+    in the organization's tenant. It used to `@import` Inter from
     fonts.googleapis.com, which made every view of an internal compliance surface
     a call to a third party -- and a call many corporate content-security policies
     block, leaving the page unstyled in exactly the tenant it was written for.

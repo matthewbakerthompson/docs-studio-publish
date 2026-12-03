@@ -1391,7 +1391,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
 
     The page also fetches nothing. It used to `@import` Inter from
     fonts.googleapis.com, which made every view of a governance document library
-    in the CardWorks tenant an outbound call to a third party from an internal
+    in the organization's tenant an outbound call to a third party from an internal
     compliance surface -- and one that many corporate content-security policies
     block, so the page would have arrived unstyled in exactly the tenant it was
     written for. The font stack is now the system stack `export_template.html`

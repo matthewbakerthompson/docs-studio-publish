@@ -50,7 +50,7 @@ parameters:
   - name: runUrl
     type: string
 
-  # CardWorks' policy call, not this pipeline's. When true, a register that
+  # The organization's policy call, not this pipeline's. When true, a register that
   # cannot be copied to the durable archive fails the run. It never blocks the
   # publish itself -- by this point there is nothing left to withhold. The
   # decision that *can* block a publish is the preflight step, which runs before

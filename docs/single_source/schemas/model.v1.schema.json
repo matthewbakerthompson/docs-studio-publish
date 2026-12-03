@@ -142,7 +142,7 @@
         "version": { "type": "string" },
         "owner_group": {
           "type": "string",
-          "description": "Accountable group. Maps to control owner in risk systems. When the standard is Adopted this must be a real CardWorks group: the quality gate rejects values listed under governance.placeholders.owner_groups."
+          "description": "Accountable group. Maps to control owner in risk systems. When the standard is Adopted this must be a real group in the organization: the quality gate rejects values listed under governance.placeholders.owner_groups."
         },
         "statement": {
           "type": "string",

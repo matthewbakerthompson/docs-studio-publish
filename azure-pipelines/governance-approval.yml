@@ -108,11 +108,11 @@ variables:
 
   # Six months. Long enough that a pull request open across a quarter close, or a
   # re-run of an older main build, still finds its evidence; short enough that
-  # nobody mistakes it for the records-retention period, which is CardWorks' to
+  # nobody mistakes it for the records-retention period, which is the organization's to
   # set and is measured in years.
   evidenceLeaseDays: 180
 
-  # CardWorks' policy switch, defaulted to the state that is honest before the
+  # The organization's policy switch, defaulted to the state that is honest before the
   # archive exists. While false, a publish whose register cannot be copied to
   # durable storage fails the run and says so, but does not withhold the publish.
   # Set it to true once the library in docs/publication_register.md is live and

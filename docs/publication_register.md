@@ -60,7 +60,7 @@ publication-register/
 3. Open the file named in that row's `population_file` column.
 
 That CSV is the answer. One row per standard that was **adopted** — that is,
-asserted by CardWorks as a control — at the moment of that publish, with its
+asserted by the organization as a control — at the moment of that publish, with its
 owner, domain, severity, version, and a digest of its control text.
 
 If no row's `published_at` is on or before the date, nothing had been published
@@ -134,12 +134,12 @@ Standards carry `Adopted`, `Proposed`, `Draft`, `Deferred` or `Retired`, and onl
 `Adopted` reaches AuditBoard as a control row. The register asks the same
 question the AuditBoard export asks — `is_adopted` under the same
 `GovernancePolicy` — so the register and the control export cannot disagree about
-what CardWorks was asserting.
+what the organization was asserting.
 
 The record stores the resolved lifecycle policy alongside the counts. "Adopted"
 is a configured word, and a record that said *12 adopted standards* without
 recording which value counted as adopted would become unreadable the day
-CardWorks decides `Active` is its own word for adoption. It also records each
+the organization decides `Active` is its own word for adoption. It also records each
 standard's declared status beside its resolved one, so an inherited `Active` that
 resolves to `Proposed` is visible as an inheritance rather than as a decision.
 
@@ -263,7 +263,7 @@ only part you own.
       `EA Governance Evidence - 7 Years`, retention period seven years,
       retain-then-delete, **and mark it as a record** so the label cannot be
       removed or shortened by the identity that writes the files.
-      **Seven years is a starting point for a conversation with CardWorks
+      **Seven years is a starting point for a conversation with the organization
       records management, not a decision this repository can make.**
 - [ ] **Decide the retention trigger** — from creation date is the right one
       here, since each record is immutable and never modified.
@@ -303,7 +303,7 @@ only part you own.
 
 - [ ] Set `requireEvidenceArchive: "true"` in
       `azure-pipelines/governance-approval.yml` once the archive is live and
-      CardWorks has decided that publishing without durable evidence is itself a
+      the organization has decided that publishing without durable evidence is itself a
       control failure.
 
 ---

@@ -619,7 +619,7 @@ the new model and module and the duplicated surfaces here are deleted, (b) this 
 stays a CI-side pipeline ArchPort feeds, or (c) this work folds back into ArchPort?
 
 The answer turned out to be none of the three as framed. All three assume ArchPort
-survives as something CardWorks depends on, and [§8](#8-open-questions) Q2 rules
+survives as something the organization depends on, and [§8](#8-open-questions) Q2 rules
 that out.
 
 ### Recommendation: this repository becomes the whole system
@@ -651,9 +651,9 @@ history rather than a runtime dependency.
   rather than being fixed once.
 - **ArchPort keeps its own half** — the metamodel pipeline, BPMN, Cytoscape/BIAN
   visualisation, scorecards, the ARB intake app — and keeps its copy of the
-  corpus as history. Nothing CardWorks runs imports from it, and
+  corpus as history. Nothing the organization runs imports from it, and
   `sharepoint_connector.py:51` becomes a convenience for its owner rather than an
-  integration CardWorks depends on.
+  integration the organization depends on.
 - `serve_demo.py` is deleted; `site.py` is demoted to an archival export target
   (§3).
 
@@ -667,9 +667,9 @@ user to disrupt. The only thing being moved is code, and moving code out of a
 system with no users is the cheapest version of this job that will ever be
 available. Every month it is deferred, the two corpora diverge further.
 
-*ArchPort is the owner's personal repository, and CardWorks must not depend on it*
+*ArchPort is the owner's personal repository, and the organization must not depend on it*
 (Q2). This is the load-bearing one, and it cuts both ways. It **forbids** any
-option that leaves a CardWorks runtime path reaching into ArchPort — which is what
+option that leaves an organization's runtime path reaching into ArchPort — which is what
 (a) was. And it **permits** the fix, because the licensing obstacle to moving that
 code is the owner's to remove and he owns it. An audit cannot recommend that a
 regulated firm's governance authoring surface live in an individual's personal
@@ -696,7 +696,7 @@ into a repository that also holds BIAN visualisations, a cloud-spend integration
 ARB intake app and archived sample-data generators buries it and couples its release
 to theirs. It also discards the reason the split happened: `NOTICE.md` records that
 this is a *"standalone Docs Studio publish distribution"* of content used with
-permission. Q2 adds a second reason: (c) would put the CardWorks system inside the
+permission. Q2 adds a second reason: (c) would put the organization's system inside the
 personal repository outright.
 
 **What this costs, stated plainly.** It is more work than (a). (a) needed no new
@@ -722,16 +722,16 @@ That reasoning was sound on what was known and is still sound as far as it goes.
 The audit also recorded, at the time, that (a) had a strong objection it could not
 answer:
 
-> **(a) removes the duplication but leaves CardWorks without an editor.** [...]
-> the only authoring UI lives in a repository CardWorks does not own [...] So (a)
-> leaves CardWorks with two bad choices: run headless and author markdown in an
+> **(a) removes the duplication but leaves the organization without an editor.** [...]
+> the only authoring UI lives in a repository the organization does not own [...] So (a)
+> leaves the organization with two bad choices: run headless and author markdown in an
 > IDE, [...] or fork someone else's application and inherit the maintenance.
 
-**Q2 turned that objection from serious into fatal.** "A repository CardWorks does
-not own" was written as a possibility to be checked; the answer is that CardWorks
+**Q2 turned that objection from serious into fatal.** "A repository the organization does
+not own" was written as a possibility to be checked; the answer is that the organization
 not only does not own ArchPort, it must not depend on it. That removes (a)
 entirely rather than weakening it — there is no version of (a) that does not have
-CardWorks consuming ArchPort at runtime.
+the organization consuming ArchPort at runtime.
 
 **Q2 also removed the obstacle to the answer the objection already pointed at.**
 The original text said the objection "argues for doing the extraction that should
@@ -785,7 +785,7 @@ known gap into a false design rationale.
 Both were written under recommendation (a), in which ArchPort remained the runtime
 and this repository was the library it consumed. Q2 removed that. Item 5 is now
 optional — a courtesy to ArchPort as a personal repository, with no bearing on what
-CardWorks runs. Item 6's substance does not disappear, it *relocates*: the
+the organization runs. Item 6's substance does not disappear, it *relocates*: the
 server-side quality gate has to be enforced in the extracted editor's write path,
 and it is specified there rather than here. They are left below unedited as the
 record of what was recommended before the boundary changed.
@@ -814,7 +814,7 @@ record of what was recommended before the boundary changed.
 9. **Extract the editor — no longer a later decision.** `ui/docs_studio.*` plus the
    `/api/docs/*` handlers into a `docs_studio_publish.server` module. Promoted to
    the recommendation itself by the revision to
-   [§6](#6-a-recommended-architecture): once CardWorks cannot depend on ArchPort,
+   [§6](#6-a-recommended-architecture): once the organization cannot depend on ArchPort,
    this stops being the optional completion of (a) and becomes the only way the
    system has an authoring surface at all. Being planned in
    `docs/plans/docs_studio_editor_extraction.md`, which also carries the case
@@ -857,17 +857,17 @@ of knowledge when the audit was written is still legible.
    duplication was of a capability nobody was exercising, not of a running
    service. It does not soften §3.2: the claims were false when written.
 
-2. **Whether CardWorks has any access to ArchPort.** `NOTICE.md` records that content
+2. **Whether the organization has any access to ArchPort.** `NOTICE.md` records that content
    was copied with permission. It says nothing about ongoing access to the code, and
    recommendation (a) depends entirely on that answer.
 
    **Answered: ArchPort is the owner's own personal repository.** He controls it
    outright, which removes the licensing obstacle to moving code out of it. But
-   **CardWorks must not depend on it.** A CardWorks production system whose
+   **The organization must not depend on it.** An organization's production system whose
    authoring surface lives in an individual's personal repository is not a
    supportable arrangement regardless of how cooperative that individual is.
    These two facts pull in opposite directions and together they are what make
-   recommendation (a) unavailable: (a) required CardWorks to consume ArchPort at
+   recommendation (a) unavailable: (a) required the organization to consume ArchPort at
    runtime, and the second fact forbids exactly that. The first fact is what
    makes the alternative — moving the code — possible at all.
 3. **Exact byte sizes.** No file sizes were measured; the ~523 KB figure for

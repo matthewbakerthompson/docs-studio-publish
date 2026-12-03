@@ -124,7 +124,7 @@ def fingerprint(combined=APPROVED_FINGERPRINT):
     )
 
 
-def approved_evidence(*, combined=APPROVED_FINGERPRINT, requested_by="dev.user@cardworks.com"):
+def approved_evidence(*, combined=APPROVED_FINGERPRINT, requested_by="dev.user@example.com"):
     """A real approval decision, built the way the pipeline builds one.
 
     Assembled through `build_approval_request` and `build_environment_decision`
@@ -132,11 +132,11 @@ def approved_evidence(*, combined=APPROVED_FINGERPRINT, requested_by="dev.user@c
     tests instead of leaving them passing against a shape nothing produces.
     """
     request = build_approval_request(
-        organization="https://dev.azure.com/cardworks",
+        organization="https://dev.azure.com/example",
         project="Architecture",
         repository_id="repo-id",
         pull_request_id=42,
-        pull_request_url="https://dev.azure.com/cardworks/Architecture/_git/docs/pullrequest/42",
+        pull_request_url="https://dev.azure.com/example/Architecture/_git/docs/pullrequest/42",
         source_branch="refs/heads/feature/standards-update",
         commit_sha=MERGE_COMMIT,
         bundle_hash_sha256=BUNDLE_HASH,
@@ -152,7 +152,7 @@ def approved_evidence(*, combined=APPROVED_FINGERPRINT, requested_by="dev.user@c
             status="approved",
             approvers=(
                 ApproverIdentity(
-                    unique_name="lead.architect@cardworks.com", display_name="Lead Architect"
+                    unique_name="lead.architect@example.com", display_name="Lead Architect"
                 ),
             ),
             decided_at="2026-06-15T09:30:00Z",
@@ -161,7 +161,7 @@ def approved_evidence(*, combined=APPROVED_FINGERPRINT, requested_by="dev.user@c
         ),
         environment="docs-studio-governance-approval",
         run_id="4711",
-        run_url="https://dev.azure.com/cardworks/Architecture/_build/results?buildId=4711",
+        run_url="https://dev.azure.com/example/Architecture/_build/results?buildId=4711",
         source_commit_sha=PR_HEAD_COMMIT,
     )
 
@@ -173,7 +173,7 @@ def publish_evidence(**overrides):
         "status": "ok",
         "package": {"bundle_hash_sha256": BUNDLE_HASH, "file_count": 9},
         "target": {
-            "site_url": "https://cardworks.sharepoint.com/sites/architecture",
+            "site_url": "https://example.sharepoint.com/sites/architecture",
             "document_library": "Enterprise Architecture",
             "remote_folder": "governance",
             "environment": "production",
@@ -227,7 +227,7 @@ def record(*, published_at="2026-06-30T18:00:00Z", position=None, **overrides):
         branch="refs/heads/main",
         repository="docs-studio-publish",
         run_id="5100",
-        run_url="https://dev.azure.com/cardworks/Architecture/_build/results?buildId=5100",
+        run_url="https://dev.azure.com/example/Architecture/_build/results?buildId=5100",
         position=position,
         published_at=published_at,
         **overrides,
@@ -406,7 +406,7 @@ class ChainAndTamperEvidenceTest(unittest.TestCase):
 
     def test_editing_a_record_breaks_its_own_digest(self):
         first = record()
-        first["approval"]["approver"] = "someone.else@cardworks.com"
+        first["approval"]["approver"] = "someone.else@example.com"
         report = verify_register([first])
         self.assertFalse(report["ok"])
         self.assertTrue(any("record_sha256 does not match" in p for p in report["problems"]))
@@ -513,7 +513,7 @@ class ReadableWithoutThisCodeTest(unittest.TestCase):
         built = record()
         rows = list(csv.DictReader(io.StringIO(render_index_csv([built]))))
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["approver"], "lead.architect@cardworks.com")
+        self.assertEqual(rows[0]["approver"], "lead.architect@example.com")
         self.assertEqual(rows[0]["pull_request_id"], "42")
         self.assertTrue(rows[0]["population_file"].endswith(".adopted_standards.csv"))
 
@@ -522,7 +522,7 @@ class ReadableWithoutThisCodeTest(unittest.TestCase):
         page = render_index_html([record()])
         self.assertNotIn("<script", page)
         self.assertNotIn("http://", page.replace("https://", ""))
-        self.assertIn("lead.architect@cardworks.com", page)
+        self.assertIn("lead.architect@example.com", page)
 
     def test_an_incomplete_publish_is_explained_beside_the_gap(self):
         page = render_index_html(
@@ -620,7 +620,7 @@ class EvidenceArchiveConfigurationTest(unittest.TestCase):
             {
                 "tenant_id": "t",
                 "client_id": "c",
-                "site_url": "https://cardworks.sharepoint.com/sites/records",
+                "site_url": "https://example.sharepoint.com/sites/records",
                 "document_library": "Governance Evidence",
                 "retention_label": "EA Governance Evidence - 7 Years",
                 "retention_years": 7,
@@ -835,7 +835,7 @@ class RegisterPolicyMatchesTheControlExportTest(unittest.TestCase):
     authoritative.
 
     The override used here is the one the lifecycle module names as likely:
-    CardWorks deciding that `Active` is its word for adopted. Under the default
+    the organization deciding that `Active` is its word for adopted. Under the default
     policy `Active` aliases to `Proposed` and is not a control; under the override
     it is.
     """

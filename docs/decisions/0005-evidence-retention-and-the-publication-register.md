@@ -63,7 +63,7 @@ and copies the whole register to a SharePoint library configured under
 Four destinations were weighed.
 
 **A SharePoint library with a Microsoft Purview retention label** — chosen.
-CardWorks is an M365 shop, this content already publishes to SharePoint, and the
+The organization is an M365 shop, this content already publishes to SharePoint, and the
 transport already exists in `docs_studio_publish/sharepoint.py`. Decisively, a
 published retention label cannot be shortened or removed by the identity that
 wrote the file, which gives the property that matters — the publisher cannot
@@ -76,7 +76,7 @@ it is the strongest technical option. A legal-hold or time-based immutability
 policy on a container is enforced by the storage service itself and cannot be
 undone by anyone, which is stronger than a retention label. It was rejected
 because it requires a subscription, a storage account, a lifecycle policy, a
-second identity and a second credential rotation path, none of which CardWorks
+second identity and a second credential rotation path, none of which the organization
 has today for this system — and because the register would then be in a place no
 auditor has ever been given access to. The mechanism is deliberately not coupled
 to SharePoint: `evidence_archive` is its own config section with its own
@@ -119,7 +119,7 @@ The default is `false`, and that is an honest default rather than a lax one.
 Until the library exists, requiring it would block every publish on a control
 that has not been set up — the failure mode this repository is supposed to avoid,
 where a control appears live because a config file says so. There is also a real
-argument the other way that CardWorks may accept: if publishing without durable
+argument the other way that the organization may accept: if publishing without durable
 evidence is itself the control failure, then an M365 outage *should* stop
 governance publishing, exactly as a broken approval gate does. That is a records
 policy decision, not this repository's, so the mechanism is built, the switch is

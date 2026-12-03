@@ -400,14 +400,14 @@ separators inside a name; and a UPN prefix that tokenizes to the display name
 **Not** detected, and stated plainly because assuming otherwise is how this
 control gets over-trusted:
 
-- **Two directory accounts for one human.** `matt.thompson@cardworks.com` against
-  `mthompson@cardworks.onmicrosoft.com` reads as two people and the approval
+- **Two directory accounts for one human.** `matt.thompson@example.com` against
+  `mthompson@example.onmicrosoft.com` reads as two people and the approval
   passes. This is the largest residual gap. Only a lookup mapping both to one
   object ID closes it. Mitigate by sourcing both fields from one authoritative
   identity provider — which is what taking the approver from the Azure DevOps
   approval record and the author from `Build.RequestedForEmail` is intended to do.
 - **A display name against an unrelated UPN prefix.** `Matt Thompson` against
-  `mthompson@cardworks.com` is `unresolved`, so it rejects rather than passing —
+  `mthompson@example.com` is `unresolved`, so it rejects rather than passing —
   but that is a refusal, not a detection.
 - Diacritic variants (`Jose Garcia` against `José García`), plus-addressed
   variants, and secondary SMTP aliases all read as different principals.
@@ -439,8 +439,8 @@ python -m docs_studio_publish.approval_cli check-gate `
   --bundle-hash-sha256 "0123456789abcdef..." `
   --publication-fingerprint-sha256 "fedcba9876543210..." `
   --approver-group "Enterprise Architecture Leadership" `
-  --approver-group-member "lead.architect@cardworks.com" `
-  --approver-group-member "chief.architect@cardworks.com" `
+  --approver-group-member "lead.architect@example.com" `
+  --approver-group-member "chief.architect@example.com" `
   --json
 ```
 
@@ -494,7 +494,7 @@ is distinguishable in evidence without reading the block.
   "invoked": true,
   "justification": "The sole named approver authored this change during a regulatory filing freeze.",
   "ticket": "GOV-4821",
-  "authorized_by": "ciso.office@cardworks.com",
+  "authorized_by": "ciso.office@example.com",
   "expires_at": "2026-09-30T17:00:00Z"
 }
 ```
@@ -701,7 +701,7 @@ published as the `approval-history` artifact:
       "revision": 1,
       "approval_id": "aab27959-a5be-4ee3-97ca-f19b3602cd2f",
       "status": "approved",
-      "approver": "lead.architect@cardworks.com",
+      "approver": "lead.architect@example.com",
       "comments": "",
       "commit_sha": "def456",
       "bundle_hash_sha256": "…",
@@ -735,7 +735,7 @@ an adaptive card to the approver channel. The pipeline sends:
   "pull_request_url": "https://dev.azure.com/org/Project/_git/docs/pullrequest/42",
   "pull_request_id": 42,
   "commit_sha": "abc123",
-  "requested_by": "dev.user@cardworks.com",
+  "requested_by": "dev.user@example.com",
   "approver_group": "Enterprise Architecture Leadership",
   "revision": 2,
   "reasons": ["published_content_changed"],

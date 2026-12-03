@@ -99,7 +99,7 @@ def approvals_payload(
                 "status": "approved",
                 "actualApprover": {
                     "displayName": "Lead Architect",
-                    "uniqueName": "lead.architect@cardworks.com",
+                    "uniqueName": "lead.architect@example.com",
                     "id": "3b3db741-9d03-4e32-a7c0-6c3dfc2013c1",
                 },
                 "comment": "Reviewed the standard text.",
@@ -119,13 +119,13 @@ def approvals_payload(
     }
 
 
-def pending_request(*, requested_by="dev.user@cardworks.com", combined=APPROVED_FINGERPRINT):
+def pending_request(*, requested_by="dev.user@example.com", combined=APPROVED_FINGERPRINT):
     request = build_approval_request(
-        organization="https://dev.azure.com/cardworks",
+        organization="https://dev.azure.com/example",
         project="Architecture",
         repository_id="repo-id",
         pull_request_id=42,
-        pull_request_url="https://dev.azure.com/cardworks/Architecture/_git/docs/pullrequest/42",
+        pull_request_url="https://dev.azure.com/example/Architecture/_git/docs/pullrequest/42",
         source_branch="refs/heads/feature/standards-update",
         commit_sha=MERGE_COMMIT,
         bundle_hash_sha256=BUNDLE_HASH,
@@ -137,7 +137,7 @@ def pending_request(*, requested_by="dev.user@cardworks.com", combined=APPROVED_
     return {"approval_required": True, "request": request, "evidence_path": ""}
 
 
-def environment_approval(*, approver="lead.architect@cardworks.com"):
+def environment_approval(*, approver="lead.architect@example.com"):
     return EnvironmentApproval(
         approval_id="approval-1",
         status="approved",
@@ -208,7 +208,7 @@ class TimelineLookupTest(unittest.TestCase):
 class ApprovalParsingTest(unittest.TestCase):
     def test_the_actual_approver_is_read_off_the_approved_step(self):
         approval = parse_environment_approval(approvals_payload(), approval_id="approval-1")
-        self.assertEqual(approval.approver.principal, "lead.architect@cardworks.com")
+        self.assertEqual(approval.approver.principal, "lead.architect@example.com")
         self.assertEqual(approval.comment, "Reviewed the standard text.")
         self.assertEqual(approval.decided_at, "2026-08-31T12:00:00Z")
 
@@ -224,14 +224,14 @@ class ApprovalParsingTest(unittest.TestCase):
                 {"status": "pending", "actualApprover": None},
                 {
                     "status": "approved",
-                    "actualApprover": {"uniqueName": "chief.architect@cardworks.com"},
+                    "actualApprover": {"uniqueName": "chief.architect@example.com"},
                     "lastModifiedOn": "2026-08-31T13:00:00Z",
                 },
             ]
         )
         approval = parse_environment_approval(payload, approval_id="approval-1")
         self.assertEqual(len(approval.approvers), 1)
-        self.assertEqual(approval.approver.principal, "chief.architect@cardworks.com")
+        self.assertEqual(approval.approver.principal, "chief.architect@example.com")
 
     def test_a_response_without_steps_is_refused_and_names_the_fix(self):
         """Without $expand=steps there is no approver, and so no duties check."""
@@ -262,11 +262,11 @@ class ApprovalParsingTest(unittest.TestCase):
     def test_the_upn_is_preferred_over_the_object_id(self):
         """The author is recorded as a UPN, so the approver has to be comparable."""
         identity = ApproverIdentity(
-            unique_name="lead@cardworks.com",
+            unique_name="lead@example.com",
             display_name="Lead",
             object_id="3b3db741-9d03-4e32-a7c0-6c3dfc2013c1",
         )
-        self.assertEqual(identity.principal, "lead@cardworks.com")
+        self.assertEqual(identity.principal, "lead@example.com")
 
     def test_an_object_id_is_used_only_when_there_is_no_upn(self):
         identity = ApproverIdentity(
@@ -288,7 +288,7 @@ class DecisionBindingTest(unittest.TestCase):
 
     def test_the_approver_and_the_authority_are_recorded(self):
         decision = approved_evidence()
-        self.assertEqual(decision["approver"], "lead.architect@cardworks.com")
+        self.assertEqual(decision["approver"], "lead.architect@example.com")
         self.assertEqual(
             decision["azure_devops_approval"]["authority"],
             AUTHORITY_AZURE_DEVOPS_ENVIRONMENT,
@@ -309,13 +309,13 @@ class DecisionBindingTest(unittest.TestCase):
 
     def test_the_requester_is_preserved_for_the_duties_check(self):
         decision = approved_evidence()
-        self.assertEqual(decision["requested_by"], "dev.user@cardworks.com")
+        self.assertEqual(decision["requested_by"], "dev.user@example.com")
 
     def test_an_approver_who_is_the_author_is_refused_on_the_pull_request(self):
         """Azure DevOps attests the group; only code can see the author."""
         with self.assertRaises(SeparationOfDutiesError):
             build_environment_decision(
-                pending_request(requested_by="lead.architect@cardworks.com"),
+                pending_request(requested_by="lead.architect@example.com"),
                 approval=environment_approval(),
                 environment="docs-studio-governance-approval",
                 source_commit_sha=PR_HEAD_COMMIT,
@@ -329,7 +329,7 @@ class DecisionBindingTest(unittest.TestCase):
         wrapped = pending_request()
         self.assertEqual(
             unwrap_approval_request(wrapped["request"])["requested_by"],
-            "dev.user@cardworks.com",
+            "dev.user@example.com",
         )
 
 

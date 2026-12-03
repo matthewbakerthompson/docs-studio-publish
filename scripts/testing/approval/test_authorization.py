@@ -76,9 +76,9 @@ BUNDLE = "b" * 64
 FINGERPRINT = "d" * 64
 GROUP = "Enterprise Architecture Leadership"
 
-AUTHOR = "dev.user@cardworks.com"
-APPROVER = "lead.architect@cardworks.com"
-INDEPENDENT = "ciso.office@cardworks.com"
+AUTHOR = "dev.user@example.com"
+APPROVER = "lead.architect@example.com"
+INDEPENDENT = "ciso.office@example.com"
 
 
 def future(days: int = 1) -> str:
@@ -165,8 +165,8 @@ class SelfApprovalTest(unittest.TestCase):
         """`Matt.Thompson@` and `matt.thompson@` are one Entra principal."""
         result = gate(
             approved_evidence(
-                requested_by="Matt.Thompson@cardworks.com",
-                approver="matt.thompson@CARDWORKS.COM",
+                requested_by="Matt.Thompson@example.com",
+                approver="matt.thompson@EXAMPLE.COM",
             )
         )
         self.assertFalse(result.ok)
@@ -212,16 +212,16 @@ class IdentityFormTest(unittest.TestCase):
     def test_forms_this_can_prove_are_the_same_person(self):
         detectable = [
             # (requested_by, approver, why)
-            ("matt.thompson@cardworks.com", "MATT.THOMPSON@Cardworks.com", "case only"),
-            ("matt.thompson@cardworks.com", "Matt Thompson", "UPN prefix tokenizes to the display name"),
-            ("matt.thompson@cardworks.com", "Thompson, Matt", "Last, First is reordered"),
-            ("matt.thompson@cardworks.com", "mailto:matt.thompson@cardworks.com", "scheme prefix"),
+            ("matt.thompson@example.com", "MATT.THOMPSON@Example.com", "case only"),
+            ("matt.thompson@example.com", "Matt Thompson", "UPN prefix tokenizes to the display name"),
+            ("matt.thompson@example.com", "Thompson, Matt", "Last, First is reordered"),
+            ("matt.thompson@example.com", "mailto:matt.thompson@example.com", "scheme prefix"),
             (
-                "matt.thompson@cardworks.com",
-                "Matt Thompson <matt.thompson@cardworks.com>",
+                "matt.thompson@example.com",
+                "Matt Thompson <matt.thompson@example.com>",
                 "display name wrapping an address",
             ),
-            ("CARDWORKS\\matt.thompson", "matt.thompson@cardworks.com", "down-level prefix equals UPN prefix"),
+            ("EXAMPLE\\matt.thompson", "matt.thompson@example.com", "down-level prefix equals UPN prefix"),
             ("Matt Thompson", "matt thompson", "display name casing"),
             ("dev.user", "Dev User", "separator versus space in a name-like token"),
             (
@@ -241,17 +241,17 @@ class IdentityFormTest(unittest.TestCase):
         undecidable = [
             (
                 "Matt Thompson",
-                "mthompson@cardworks.com",
+                "mthompson@example.com",
                 "a display name against a UPN prefix that is not derived from it",
             ),
             (
                 "9f1c2a44-5b6d-4e7f-8a90-1b2c3d4e5f60",
-                "matt.thompson@cardworks.com",
+                "matt.thompson@example.com",
                 "an object ID against an address; opaque without a directory",
             ),
             (
-                "CARDWORKS\\mt1",
-                "matt.thompson@cardworks.com",
+                "EXAMPLE\\mt1",
+                "matt.thompson@example.com",
                 "sAMAccountName and UPN prefix are independently assignable",
             ),
         ]
@@ -272,8 +272,8 @@ class IdentityFormTest(unittest.TestCase):
         """
         result = gate(
             approved_evidence(
-                requested_by="matt.thompson@cardworks.com",
-                approver="mthompson@cardworks.onmicrosoft.com",
+                requested_by="matt.thompson@example.com",
+                approver="mthompson@example.onmicrosoft.com",
             )
         )
         self.assertTrue(result.ok, "documented limitation: cross-tenant alias is not detected")
@@ -285,7 +285,7 @@ class IdentityFormTest(unittest.TestCase):
 
     def test_plus_addressing_is_not_stripped(self):
         """Entra UPNs do not subaddress, so stripping a tag would merge real UPNs."""
-        match = compare_identities("a+ea@cardworks.com", "a@cardworks.com")
+        match = compare_identities("a+ea@example.com", "a@example.com")
         self.assertEqual(match.verdict, MATCH_DIFFERENT)
 
 
@@ -336,7 +336,7 @@ class GroupAuthorizationTest(unittest.TestCase):
 
     def test_approver_outside_the_group_is_rejected(self):
         result = gate(
-            approved_evidence(approver="random.dev@cardworks.com"),
+            approved_evidence(approver="random.dev@example.com"),
             authorization=self.authorization(APPROVER, INDEPENDENT),
         )
         self.assertFalse(result.ok)
@@ -544,7 +544,7 @@ class BreakGlassTest(unittest.TestCase):
         failing its own independence requirement, and a declined one is refused for
         the ambiguity. There is no ordering of these two in which the gate passes.
         """
-        mixed = dict(requested_by="Matt Thompson", approver="mthompson@cardworks.com")
+        mixed = dict(requested_by="Matt Thompson", approver="mthompson@example.com")
 
         invoked = gate(
             approved_evidence(**mixed, break_glass=break_glass_block()),
@@ -607,7 +607,7 @@ class DecisionConstructionTest(unittest.TestCase):
             build_approval_decision(
                 self.request(requested_by="Matt Thompson"),
                 status=APPROVAL_STATUS_APPROVED,
-                approver="matt.thompson@cardworks.com",
+                approver="matt.thompson@example.com",
                 approval_id="teams-approval-1",
             )
         self.assertEqual(caught.exception.code, "approval_separation_of_duties_error")
@@ -626,7 +626,7 @@ class DecisionConstructionTest(unittest.TestCase):
         decision = build_approval_decision(
             self.request(requested_by="Matt Thompson"),
             status=APPROVAL_STATUS_APPROVED,
-            approver="mthompson@cardworks.com",
+            approver="mthompson@example.com",
             approval_id="teams-approval-1",
         )
         result = gate(decision)
@@ -688,8 +688,8 @@ class ArtifactBindingNotRegressedTest(unittest.TestCase):
 class IdentityUnitTest(unittest.TestCase):
     def test_forms_are_classified(self):
         cases = [
-            ("matt.thompson@cardworks.com", "upn"),
-            ("CARDWORKS\\matt.thompson", "down_level"),
+            ("matt.thompson@example.com", "upn"),
+            ("EXAMPLE\\matt.thompson", "down_level"),
             ("9f1c2a44-5b6d-4e7f-8a90-1b2c3d4e5f60", "object_id"),
             ("Matt Thompson", "display_name"),
             ("", "absent"),
@@ -711,7 +711,7 @@ class IdentityUnitTest(unittest.TestCase):
     def test_match_basis_is_reported(self):
         self.assertEqual(compare_identities(APPROVER, APPROVER.upper()).basis, BASIS_UPN)
         self.assertEqual(
-            compare_identities("lead.architect@cardworks.com", "Lead Architect").basis,
+            compare_identities("lead.architect@example.com", "Lead Architect").basis,
             BASIS_UPN_DISPLAY_HEURISTIC,
         )
         self.assertEqual(
@@ -726,7 +726,7 @@ class IdentityUnitTest(unittest.TestCase):
         self.assertNotEqual(normalize_group_name("EA Leadership"), normalize_group_name("EA-Leadership"))
 
     def test_membership_reports_the_matched_member(self):
-        outcome = resolve_membership("LEAD.ARCHITECT@cardworks.com", [AUTHOR, APPROVER])
+        outcome = resolve_membership("LEAD.ARCHITECT@example.com", [AUTHOR, APPROVER])
         self.assertTrue(outcome.authorized)
         self.assertEqual(outcome.matched_member, APPROVER)
         self.assertEqual(outcome.basis, BASIS_UPN)
@@ -782,7 +782,7 @@ class CheckGateCliTest(unittest.TestCase):
 
     def test_unauthorized_approver_fails_through_the_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = self.write(tmp, approved_evidence(approver="random.dev@cardworks.com"))
+            path = self.write(tmp, approved_evidence(approver="random.dev@example.com"))
             code = self.run_cli(
                 path, "--approver-group", GROUP, "--approver-group-member", APPROVER
             )

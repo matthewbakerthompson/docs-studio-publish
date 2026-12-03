@@ -93,7 +93,7 @@ means adding another parser or another copy of the content.
 
 ---
 
-## 3. One-Time Setup (CardWorks)
+## 3. One-Time Setup (the organization)
 
 > Most of the work in this section happens in a portal rather than in this
 > repository, and the portal steps are collected — ordered, with who does each
@@ -204,11 +204,11 @@ legitimately granted approval unspendable after the merge, with no recovery,
 because `refs/pull/N/merge` is not rebuilt. Nothing on the `Validate` path may
 raise a build warning; see section 5.
 
-### 3.6 Customize starter content for CardWorks
+### 3.6 Customize starter content for the organization
 
 The starter content — the standards, principles, and patterns this repository
 ships with — was copied from another organization's architecture method.
-CardWorks has not adopted any of it. Until it does, none of it may reach AuditBoard as a control
+The organization has not adopted any of it. Until it does, none of it may reach AuditBoard as a control
 row, because a published standard is read by an auditor as a control the company
 has asserted and will be asked to evidence.
 
@@ -217,7 +217,7 @@ from a fixed vocabulary, and only `Adopted` content becomes a control:
 
 | Status | Meaning to a risk function | AuditBoard | SharePoint site | Static site | Backstage |
 |---|---|---|---|---|---|
-| `Adopted` | In force. A control CardWorks asserts. | Control row | Published | Published | Published |
+| `Adopted` | In force. A control the organization asserts. | Control row | Published | Published | Published |
 | `Proposed` | Written and offered, decision not taken. | Excluded | Published, marked | Published, marked | Published, labelled |
 | `Draft` | Incomplete. Not offered for a decision. | Excluded | Published, marked | Published, marked | Published, labelled |
 | `Deferred` | Considered and deliberately not adopted. | Excluded, named | Withheld | Published, marked | Published, labelled |
@@ -233,7 +233,7 @@ build keeps working while you make the decisions.
 
 1. Open the standard under `standards/<domain>/`.
 2. Set the real accountable group. `owner: EA` is a placeholder from the source
-   method and will block adoption; use the CardWorks team that will answer for
+   method and will block adoption; use the organization's team that will answer for
    the control, for example `owner: Card Platform Engineering`.
 3. Populate `evidence_types` with something an auditor can collect — `Link`,
    `Attestation`, `ReferenceId`. `None` blocks adoption.
@@ -245,7 +245,7 @@ build keeps working while you make the decisions.
 
 #### Deferring or drafting the rest
 
-Set `status: Deferred` for content CardWorks has looked at and decided against,
+Set `status: Deferred` for content the organization has looked at and decided against,
 and `status: Draft` for content nobody has assessed yet. `Deferred` is the
 stronger evidence position: it records that a decision was taken. Leaving
 content at the inherited `Active` is not neutral — it reads as `Proposed`, which
@@ -254,7 +254,7 @@ claims the standard has been offered for a decision it has not.
 `standards/platform/PLAT-09_*.v1.md` is marked `Deferred` as a worked
 example; `.../integration/INT-14_*.v1.md` already carried `status: Draft` and
 shows the other path. Nothing is marked `Adopted`, deliberately: adopting starter
-content on CardWorks' behalf would create exactly the asserted control the audit
+content on the organization's behalf would create exactly the asserted control the audit
 objected to. The `Adopted` path is exercised in
 `scripts/testing/publish/test_lifecycle_and_adoption.py`.
 
@@ -272,7 +272,7 @@ Every build prints the adoption position and writes it to
 ```
 
 Run a build to see the real figures. They are not reproduced here on purpose: an
-adoption position copied into a document is a claim about what CardWorks asserts,
+adoption position copied into a document is a claim about what the organization asserts,
 and a stale one is the worst kind of wrong.
 
 To check a model without a full build:
@@ -281,14 +281,14 @@ To check a model without a full build:
 python -m docs_studio_publish.cli quality --model artifacts/doc_system/catalog/model.v1.json --config config/publish.config.json
 ```
 
-Pass `--config` so the CardWorks vocabulary and placeholder lists apply; without
+Pass `--config` so the organization's vocabulary and placeholder lists apply; without
 it the built-in defaults are used, which are stricter but not necessarily right.
 
 #### Adjusting the policy
 
 The `governance` section of `config/publish.config.json` owns
 the vocabulary and the placeholder lists. Replace `placeholders.owner_groups`
-with CardWorks' actual placeholder strings once real owning teams exist, and add
+with the organization's actual placeholder strings once real owning teams exist, and add
 to `placeholders.text_patterns` (regular expressions) as you find other markers
 left by the source method. Setting `placeholders.block_adoption` to `false`
 downgrades every placeholder error to a warning — it exists for a migration

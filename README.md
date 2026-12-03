@@ -20,7 +20,7 @@ this one reads it through that repository's `governance.yaml`. See
 - `docs_studio_publish/targets/`: one module per publish destination (SharePoint document library, SharePoint site pages, offline static site, Backstage, AuditBoard).
 - `docs_studio_publish/model.py`: the canonical model contract and its schema validator.
 - `docs_studio_publish/quality.py`: the content quality gate that runs before anything is published.
-- `docs_studio_publish/lifecycle.py`: the governed status vocabulary that decides what CardWorks asserts as a control.
+- `docs_studio_publish/lifecycle.py`: the governed status vocabulary that decides what the organization asserts as a control.
 - `docs_studio_publish/fingerprint.py`: reproducible fingerprints that drive approval from published output.
 - `docs_studio_publish/register.py`: the tamper-evident publication register, written after a publish and read by nothing that gates one.
 - `docs_studio_publish/credentials.py`: the two app-only credential types, client secret and certificate.
@@ -431,7 +431,7 @@ The vocabulary, its aliases, and the placeholder lists that block adoption are
 configurable from the top-level `governance` section of the build config. A
 `publishing.<target>.governance` block overrides it for one target; nothing ships
 with one. See `docs_studio_publish/lifecycle.py` and
-[`docs/operations_guide.md`](docs/operations_guide.md#36-customize-starter-content-for-cardworks).
+[`docs/operations_guide.md`](docs/operations_guide.md#36-customize-starter-content-for-the-organization).
 
 ## Governance Approval
 

@@ -1,7 +1,7 @@
 """Tests for the governance lifecycle: what is adopted, and what that permits.
 
 The property under test throughout is that content copied from another
-organization cannot become a control CardWorks has asserted. Several of these
+organization cannot become a control the organization has asserted. Several of these
 tests would have passed before the change for the wrong reason -- the old
 AuditBoard filter looked for exactly the value the inherited content carries --
 so they are written against the inherited value specifically rather than against
@@ -268,7 +268,7 @@ class PlaceholderDetectionTest(unittest.TestCase):
                 self.assertEqual(self.policy.placeholder_hits(text), [])
 
     def test_owner_list_is_configurable(self):
-        """CardWorks adopting the name takes it off the list."""
+        """The organization adopting the name takes it off the list."""
         policy = GovernancePolicy.from_mapping(
             {"placeholders": {"owner_groups": ["TBD"]}}
         )

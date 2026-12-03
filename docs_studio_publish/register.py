@@ -243,7 +243,7 @@ def control_text_digest(standard: Mapping[str, Any]) -> str:
 def adopted_population(
     model: Mapping[str, Any], policy: GovernancePolicy | None = None
 ) -> List[Dict[str, Any]]:
-    """The standards CardWorks was asserting as controls, at the moment of a publish.
+    """The standards the organization was asserting as controls, at the moment of a publish.
 
     Deliberately the same question `targets/auditboard.py` asks -- `is_adopted`
     under the same policy -- so the register and the control export cannot
@@ -289,7 +289,7 @@ def adoption_position(
 
     The policy travels with the counts because "Adopted" is a configured word.
     A register that recorded 12 adopted standards without recording which value
-    counted as adopted would be unreadable the day CardWorks decides `Active` is
+    counted as adopted would be unreadable the day the organization decides `Active` is
     its own word for adopted.
     """
     active = policy or GovernancePolicy()

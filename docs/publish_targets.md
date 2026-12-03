@@ -144,7 +144,7 @@ re-deriving it.
 That single implementation is a fixed bug. `backstage` and `auditboard` each read
 the policy from their own `publishing.<target>.governance`, which the shipped
 config does not have, so both silently fell back to the built-in default policy
-and CardWorks' configured vocabulary reached neither of them. The defaults are
+and the organization's configured vocabulary reached neither of them. The defaults are
 the safe position, which is exactly why nothing looked wrong. If you add a target
 that resolves lifecycle status, call `self.governance_policy_config(context)` —
 never `context.target_config["governance"]`.
@@ -308,7 +308,7 @@ which is why tests never reach the network.
 
 This is the reader-facing destination, so it withholds `Deferred` and `Retired`
 content: a reader arriving at an official governance page should not find
-material CardWorks decided against. `Draft` and `Proposed` pages do publish, with
+material the organization decided against. `Draft` and `Proposed` pages do publish, with
 a notice stating the content is not in force, because review needs readers.
 Change the withheld set with `withheld_statuses` on the target config.
 

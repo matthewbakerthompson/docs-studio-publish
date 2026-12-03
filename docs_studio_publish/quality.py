@@ -10,7 +10,7 @@ Most checks apply to everything, because a duplicate id or a dangling reference
 is broken regardless of whether anyone adopted it. A second tier applies only to
 content whose status is Adopted, and those findings are errors.
 
-The asymmetry is the point. An adopted standard is a control CardWorks has
+The asymmetry is the point. An adopted standard is a control the organization has
 asserted, and a control with no owner, no evidence type or no test procedure is
 one an auditor will ask about and nobody can answer. A draft with the same gaps
 is just a draft. Holding drafts to control standards would mean the ~130
@@ -446,7 +446,7 @@ def _adoption_defects(
                         "adopted_placeholder_text",
                         f"{entity_id}.{key} still carries placeholder text from the "
                         f"source method ({', '.join(repr(h) for h in hits)}). Adopted "
-                        "content is read as a CardWorks assertion, so it must not "
+                        "content is read as an organization's assertion, so it must not "
                         "contain another organization's placeholders.",
                     )
                 )
@@ -468,7 +468,7 @@ def _adoption_defects(
             (
                 "adopted_placeholder_owner",
                 f"{entity_id} is owned by {owner!r}, which is a placeholder carried "
-                "over from the source method rather than a CardWorks group. Name a "
+                "over from the source method rather than an organization's group. Name a "
                 "real owner, or remove the value from "
                 "governance.placeholders.owner_groups if it is now a real group.",
             )

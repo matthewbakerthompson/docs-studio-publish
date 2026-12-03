@@ -36,7 +36,7 @@ are the ones worth checking rather than assuming.
 | **Entra admin** | Microsoft Entra ID Application Administrator, plus a Privileged Role Administrator or Global Administrator to grant tenant-wide admin consent |
 | **SharePoint admin** | SharePoint Administrator in the Microsoft 365 admin centre |
 | **Site owner** | Owner of the specific SharePoint site being published to |
-| **Records management** | Whoever owns Microsoft Purview retention policy at CardWorks |
+| **Records management** | Whoever owns Microsoft Purview retention policy at the organization |
 | **ADO project admin** | Azure DevOps Project Administrator |
 | **Build engineer** | Whoever maintains this repository and its pipelines |
 
@@ -215,7 +215,7 @@ can see Purview.
 
 Suggested `EA Governance Evidence - 7 Years`, retain-then-delete, **marked as a
 record** so the label cannot be removed or shortened by the identity that writes
-the files. **Seven years is a starting point for a conversation with CardWorks
+the files. **Seven years is a starting point for a conversation with the organization
 records management, not a decision this repository can make.**
 
 ### 3.2 Decide the retention trigger
@@ -374,26 +374,26 @@ python -m docs_studio_publish.register_cli preflight --config config\publish.con
 
 ### 5.3 Turn on `requireEvidenceArchive`
 
-**Who:** build engineer, once CardWorks has decided
+**Who:** build engineer, once the organization has decided
 **Until done:** a publish proceeds with no durable evidence destination.
 
 Set `requireEvidenceArchive: "true"` in
-`azure-pipelines/governance-approval.yml` once the archive is live and CardWorks
+`azure-pipelines/governance-approval.yml` once the archive is live and the organization
 has decided that publishing without durable evidence is itself a control failure.
 The preflight runs **before** the upload, because that is the only moment at
 which withholding a publish is coherent.
 
 ### 5.4 Adopt content deliberately
 
-**Who:** CardWorks content owners
+**Who:** The organization's content owners
 **Until done:** ⚠ **this is the safe state, not a defect.** Nothing reaches
 AuditBoard as a control row.
 
 The starter content was copied from another organization's architecture method
-and CardWorks has adopted none of it. Inherited `Active` and `Approved` values
+and the organization has adopted none of it. Inherited `Active` and `Approved` values
 resolve to `Proposed`, never to `Adopted`, so nothing can become an asserted
 control by accident. See
-[`operations_guide.md`](operations_guide.md#36-customize-starter-content-for-cardworks).
+[`operations_guide.md`](operations_guide.md#36-customize-starter-content-for-the-organization).
 
 ---
 

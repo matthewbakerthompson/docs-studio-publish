@@ -48,7 +48,7 @@ def setUpModule():
     require_corpus()
 APP_01 = "standards/application/APP-01_application_ownership_must_be_defined.v1.md"
 
-# A real CardWorks-shaped owner and a real evidence type, taken from what the
+# A realistic owner and a real evidence type, taken from what the
 # corpus already uses so the fix under test is the fix an author would make.
 REAL_OWNER = "Enterprise Architecture Council"
 REAL_EVIDENCE = "Config"

@@ -30,8 +30,8 @@ lifecycle status. The editor inherits that asymmetry rather than inventing a
 stricter one.
 
 **Gated.** Exactly one act is gated: setting `status` to the adopted status while
-`quality._adoption_defects` returns anything. That is the one write which is a
-CardWorks assertion rather than a draft, and it is the one the build turns into
+`quality._adoption_defects` returns anything. That is the one write which is an
+organization's assertion rather than a draft, and it is the one the build turns into
 an error. The refusal names every blocker and the response offers the
 alternative, so the author's other edits are never lost.
 

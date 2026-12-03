@@ -95,7 +95,7 @@ STANDARD_FIELDS: Tuple[Field, ...] = (
         TEXT,
         READINESS,
         help=(
-            "The accountable CardWorks group. A placeholder inherited from the "
+            "The accountable the organization's group. A placeholder inherited from the "
             "source method blocks adoption."
         ),
         vocabulary="owner_groups",

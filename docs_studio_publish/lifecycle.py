@@ -10,7 +10,7 @@ That distinction matters, because the exposure is not the one it looks like from
 the outside. The ~100 standards copied from the source architecture method do
 not declare nothing: every one of them declares `Active`, and the twelve
 patterns declare `Approved`. So the pipeline was already reading a
-sentence-shaped assertion made by a *different organization* as CardWorks having
+sentence-shaped assertion made by a *different organization* as the organization having
 adopted a control. A default of "unstated means unpublished" would have changed
 nothing, because nothing was unstated.
 
@@ -20,14 +20,14 @@ authored values into it, and records what the author actually wrote so the
 translation is auditable. Two properties do the real work:
 
 * The adopted state is spelled with a word that appears nowhere in the
-  inherited content, so no copied value can be mistaken for a CardWorks
+  inherited content, so no copied value can be mistaken for an organization's
   decision.
 * `Active` and `Approved` resolve to `Proposed`, not to `Adopted`. The source
   method's assertion survives as "someone thinks this is ready", which is what
-  it honestly is here, and stops short of "CardWorks asserts this control".
+  it honestly is here, and stops short of "The organization asserts this control".
 
 Everything is configurable from the `governance` section of the build config,
-because CardWorks will have its own org strings and may well decide that
+because the organization will have its own org strings and may well decide that
 `Active` is its own word for adopted.
 """
 
@@ -43,7 +43,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 # Chosen for a reader who is a second-line risk reviewer or an external
 # auditor, because that is who eventually reads these words in evidence.
 #
-# Adopted   An affirmative act by CardWorks. "Active" describes a document;
+# Adopted   An affirmative act by the organization. "Active" describes a document;
 #           "Adopted" describes a decision, and only a decision can be the
 #           basis of an asserted control. It is also absent from all inherited
 #           content, so it cannot be arrived at by accident.
@@ -84,7 +84,7 @@ DEFAULT_STATUS = STATUS_DRAFT
 
 # Inherited values map to Proposed rather than Adopted. See the module docstring:
 # this single line is what stops ~100 copied standards from being asserted
-# controls, and it is overridable because CardWorks may adopt the word `Active`.
+# controls, and it is overridable because the organization may adopt the word `Active`.
 DEFAULT_STATUS_ALIASES: Dict[str, str] = {
     "wip": STATUS_DRAFT,
     "work in progress": STATUS_DRAFT,
@@ -113,7 +113,7 @@ SOURCE_UNRECOGNIZED = "unrecognized"
 
 # Owner values inherited from the source method. `Enterprise Architecture` and
 # `EA` are on this list precisely because they are the audit finding, and they
-# are the entries most likely to need removing: if CardWorks stands up a real
+# are the entries most likely to need removing: if the organization stands up a real
 # group by that name, take it out of the config and the check stops firing.
 DEFAULT_PLACEHOLDER_OWNERS: Tuple[str, ...] = (
     "EA",
@@ -174,7 +174,7 @@ class StatusResolution:
 
 @dataclass(frozen=True)
 class GovernancePolicy:
-    """Everything about lifecycle and placeholders that CardWorks can tune.
+    """Everything about lifecycle and placeholders that the organization can tune.
 
     Read from the `governance` section of `doc_system_config.v1.json`. Defaults
     are the safe position rather than the current content's position: nothing
