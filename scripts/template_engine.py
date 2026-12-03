@@ -92,6 +92,14 @@ class TemplateEngine:
     ) -> Tuple[str, Dict[str, Any]]:
         """Process raw markdown text."""
         meta, body = _parse_frontmatter(text)
+        if not meta:
+            # A document without frontmatter (a pattern, an enterprise document)
+            # gives its fields as `**Field**: value` lines.
+            meta = {re.sub(r"[^a-z0-9]+", "_", k.strip().lower()).strip("_"): v.strip().strip("`")
+                    for k, v in re.findall(r"(?m)^[ \t]*(?:[-*][ \t]+)?\*\*([^*\r\n]+)\*\*:[ \t]*(.*?)[ \t]*$", body)
+                    if v.strip()}
+            if "owner" not in meta and meta.get("owner_group"):
+                meta["owner"] = meta["owner_group"]
         resolved_body = self._resolve_chunks(body, source_dir or Path("."), depth=0)
         resolved_body = self._resolve_includes(resolved_body, source_dir or Path("."), depth=0)
         resolved_body = self._resolve_foreach(resolved_body, meta)

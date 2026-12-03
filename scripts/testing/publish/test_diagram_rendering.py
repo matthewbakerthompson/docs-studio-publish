@@ -456,11 +456,16 @@ class PublishedSourceDocumentsTest(unittest.TestCase):
             for copy in published:
                 with self.subTest(document=copy.name):
                     original = GOVERNANCE_ROOT / "patterns" / copy.name
-                    self.assertEqual(
-                        copy.read_text(encoding="utf-8"),
-                        original.read_text(encoding="utf-8"),
-                    )
-                    self.assertTrue(find_diagrams(copy.read_text(encoding="utf-8")))
+                    source_text = original.read_text(encoding="utf-8")
+                    published_text = copy.read_text(encoding="utf-8")
+                    # The governance blocks are resolved, not printed as directives ...
+                    self.assertNotIn("{{chunk:", published_text)
+                    # ... while every diagram is carried exactly as authored.
+                    self.assertEqual([d.source_sha256 for d in find_diagrams(published_text)],
+                                     [d.source_sha256 for d in find_diagrams(source_text)])
+                    self.assertTrue(find_diagrams(published_text))
+                    # And the source is untouched.
+                    self.assertIn("{{chunk:cross.governance.approval_record.v1}}", source_text)
 
 
 class DiagramStageReportingTest(unittest.TestCase):

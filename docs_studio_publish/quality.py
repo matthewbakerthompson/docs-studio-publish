@@ -529,6 +529,16 @@ def _adoption_defects(
             )
         )
 
+    undated = [str(v) for v in entity.get("review_dates_missing") or []]
+    if undated:
+        defects.append(
+            (
+                "adopted_review_dates_missing",
+                f"{entity_id} states no {' or '.join(u.replace('_', ' ') for u in undated)} as a date "
+                "(YYYY-MM-DD); its review cadence starts there.",
+            )
+        )
+
     unresolved = [str(v) for v in entity.get("unresolved_variables") or []]
     if unresolved:
         defects.append(

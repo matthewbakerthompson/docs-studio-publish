@@ -363,7 +363,7 @@ class DocumentReadTest(unittest.TestCase):
 
     def test_a_standalone_directive_carries_its_provenance(self):
         self.assertIn("composed from", self.document.html)
-        self.assertIn("include:change_history_block.md", self.document.html)
+        self.assertIn("chunk:cross.governance.change_history.v1", self.document.html)
 
     def test_a_directive_inside_a_heading_stays_a_heading(self):
         """`APP-01` line 20 is `# {{chunk:...}}`. Wrapping that directive in

@@ -42,7 +42,12 @@ _FIELD_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\*\*([^*\r\n]+)\*\*:[ \t]*(.*?)[ 
 #: fills it; a board's sign-off replaces these.
 NOT_YET = {"approval_date": "Not approved yet", "approved_by": "Not approved yet",
            "approval_reference": "None yet", "approval_evidence_link": "None yet",
-           "circulated_to_groups": "Not circulated yet", "review_window": "Not set"}
+           "circulated_to_groups": "Not circulated yet", "review_window": "Not set",
+           # A record's version control record before it is in force; one in
+           # force must state real dates (quality: adopted_review_dates_missing).
+           "change_type": "Not set", "supersedes_version": "None",
+           "effective_date": "Not yet effective", "next_review_date": "Not set"}
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: Worked out from the records, never typed: always has a value.
 _RELATIONS = ("related_principles", "related_standards", "related_patterns")
 _DECISION_WORDS = {"approved": "Approved", "approved_with_conditions": "Approved with conditions",
@@ -174,6 +179,17 @@ class RecordGovernance:
                 parts.append(_parse_frontmatter(chunk.read_text(encoding="utf-8"))[1])
         return "\n".join(parts)
 
+    def undated(self, path: Path) -> List[str]:
+        """The review dates the record does not state as dates (YYYY-MM-DD)."""
+        from .parsing import _parse_frontmatter
+
+        if not path.is_file():
+            return []
+        meta, body = _parse_frontmatter(path.read_text(encoding="utf-8"))
+        if not meta:
+            meta = {_snake(label): value for label, value in _FIELD_RE.findall(body)}
+        return [k for k in ("effective_date", "next_review_date") if not _DATE.match(str(meta.get(k) or "").strip())]
+
     def unresolved(self, entity: Mapping[str, Any], path: Path) -> List[str]:
         """The variables in the record's text that nothing gives a value to."""
         from .parsing import _parse_frontmatter
@@ -216,6 +232,7 @@ class RecordGovernance:
         placed = placed_chunks(self.manifest, source) if needed else set()
         entity["missing_required_chunks"] = [c for c in needed if c not in placed]
         entity["unresolved_variables"] = self.unresolved(entity, source)
+        entity["review_dates_missing"] = self.undated(source)
 
     def attach_all(self, collections: Mapping[str, List[Dict[str, Any]]]) -> None:
         for collection, entities in collections.items():

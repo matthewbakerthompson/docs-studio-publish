@@ -53,13 +53,15 @@ APP_01 = "standards/application/APP-01_application_ownership_must_be_defined.v1.
 REAL_OWNER = "Enterprise Architecture Council"
 REAL_EVIDENCE = "Config"
 
-#: What adoption needs that no edit to a standard's own fields can give it: the
-#: repository naming its organization, the governance blocks the doctype
-#: requires, and the board's sign-off. terrane-governance holds it to the same.
+#: What adoption needs that the form's fields cannot give it: the repository
+#: naming its organization, the board's sign-off, and the effective and next
+#: review dates its version control record shows (the record already places
+#: every governance block its doctype requires). terrane-governance holds it
+#: to the same.
 REPOSITORY_BLOCKERS = {
     "adopted_organization_unnamed",
     "adopted_signoff_missing",
-    "adopted_missing_required_chunks",
+    "adopted_review_dates_missing",
 }
 
 

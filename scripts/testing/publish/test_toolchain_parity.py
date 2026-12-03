@@ -137,6 +137,7 @@ ADOPTION_REASONS = {
     "signoff.missing": "adopted_signoff_missing",
     "signoff.stale": "adopted_signoff_missing",
     "single_source.unresolved_variable": "adopted_unresolved_variables",
+    "adopted.review_dates": "adopted_review_dates_missing",
 }
 
 
@@ -228,8 +229,9 @@ class AdoptionAcceptedParityTest(unittest.TestCase):
             (root / "schemas/doctype_registry.v1.json").read_text(encoding="utf-8"))["doctypes"] if d["id"] == "ea_standard")
         cls.doc = next((root / "standards").rglob("AI-07_*.md"))
         text = cls.doc.read_text(encoding="utf-8")
-        text = re.sub(r"\{\{include:[^}]+\}\}\s*", "", text).rstrip() + "\n\n" + "\n\n".join(
-            "{{chunk:%s}}" % c for c in blocks) + "\n"
+        missing = [c for c in blocks if "{{chunk:%s}}" % c not in text]
+        if missing:
+            text = text.rstrip() + "\n\n" + "\n\n".join("{{chunk:%s}}" % c for c in missing) + "\n"
         text = text.replace("\nversion: v0.1\n", '\nversion: v1.0\nchange_type: major\nsupersedes_version: "v0.1"\n'
                             'effective_date: "2027-01-04"\nnext_review_date: "2028-01-04"\n', 1)
         text = text.replace("\nowner: InfoSec\n", "\nowner: Information Security\n", 1)

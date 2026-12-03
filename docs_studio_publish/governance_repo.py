@@ -240,7 +240,12 @@ def apply_manifest(cfg: Mapping[str, Any], manifest: GovernanceManifest) -> Dict
         if rel and not engine.get(key):
             engine[key] = rel
     if manifest.variables and not engine.get("global_variables"):
-        engine["global_variables"] = copy.deepcopy(manifest.variables)
+        from .record_governance import NOT_YET
+
+        # What an unapproved record's approval and version records show, under
+        # the manifest's variables; a record's own fields override both.
+        engine["global_variables"] = {**NOT_YET, "approval_status": "Not approved yet",
+                                      **copy.deepcopy(manifest.variables)}
 
     templates_rel = manifest.rel("export_templates")
     if templates_rel:

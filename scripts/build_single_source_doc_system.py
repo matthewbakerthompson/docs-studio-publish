@@ -1017,6 +1017,38 @@ def collect_source_documents(cfg: Dict[str, Any]) -> List[Path]:
     return found
 
 
+_FENCE_RE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.M | re.S)
+
+
+def resolve_outside_fences(engine: TemplateEngine, text: str, base_dir: Path) -> str:
+    """The document with its chunk placements, includes and variables resolved,
+    everywhere but inside code fences.
+
+    An authored document places shared governance blocks (its classification,
+    version control and approval records) like any other, so the published copy
+    shows them rather than the directives. The fences are left exactly as
+    written: a mermaid diagram or a code sample is not a template, and running a
+    substitution pass over one is a way to corrupt it.
+    """
+    _, meta = engine.process_text(text, source_dir=base_dir)
+    out: List[str] = []
+    last = 0
+    for fence in _FENCE_RE.finditer(text):
+        out.append(_resolve_prose(engine, text[last:fence.start()], base_dir, meta))
+        out.append(fence.group(0))
+        last = fence.end()
+    out.append(_resolve_prose(engine, text[last:], base_dir, meta))
+    return "".join(out)
+
+
+def _resolve_prose(engine: TemplateEngine, text: str, base_dir: Path, meta: Dict[str, Any]) -> str:
+    if "{{" not in text:
+        return text
+    text = engine._resolve_chunks(text, base_dir, depth=0)
+    text = engine._resolve_includes(text, base_dir, depth=0)
+    return engine._substitute_variables(text, meta)
+
+
 def publish_source_documents(ctx: BuildContext, cfg: Dict[str, Any]) -> List[Path]:
     """Copy the authored documents into the documents directory, and return them.
 
@@ -1030,7 +1062,8 @@ def publish_source_documents(ctx: BuildContext, cfg: Dict[str, Any]) -> List[Pat
     published: List[Path] = []
     for source in collect_source_documents(cfg):
         target = ctx.docs_dir / source.name
-        write_text(target, source.read_text(encoding="utf-8"))
+        write_text(target, resolve_outside_fences(ctx.template_engine, source.read_text(encoding="utf-8"),
+                                                  source.parent))
         published.append(target)
     if published:
         print(f"[build] Publishing {len(published)} authored source document(s).")
