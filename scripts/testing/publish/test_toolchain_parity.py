@@ -135,6 +135,8 @@ ADOPTION_REASONS = {
     "adopted.placeholder": "adopted_organization_unnamed",
     "doctype.required_chunk": "adopted_missing_required_chunks",
     "signoff.missing": "adopted_signoff_missing",
+    "signoff.stale": "adopted_signoff_missing",
+    "single_source.unresolved_variable": "adopted_unresolved_variables",
 }
 
 
@@ -198,6 +200,94 @@ class AdoptionVerdictParityTest(unittest.TestCase):
     def test_a_deprecated_standard_is_held_to_the_bar_in_both(self):
         self.assertIn(("SEC-04", "adopted_signoff_missing"), self.dsp)
         self.assertIn(("SEC-04", "adopted_signoff_missing"), self.tg)
+
+
+@unittest.skipIf(TG is None, f"terrane-governance not found ({TG_ENV} or a sibling checkout)")
+@unittest.skipIf(ROOT is None, "no governance repository to read")
+class AdoptionAcceptedParityTest(unittest.TestCase):
+    """The whole path, on a copy: the organization is named, AI-07 places its
+    governance blocks and fills its version control record, and the board signs
+    it off with terrane-governance's own command, adopting it. Both toolchains
+    must then accept it, and both must refuse it again once its text changes."""
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import re
+        import shutil
+        import subprocess
+        import tempfile
+
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = cls.root = Path(cls.tmp.name) / "repo"
+        shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns(".git", "artifacts", "__pycache__", "register"))
+        manifest_path = root / "governance.yaml"
+        manifest_path.write_text(manifest_path.read_text(encoding="utf-8").replace("<YOUR_ORG>", "Example Financial"),
+                                 encoding="utf-8")
+        blocks = next(d["required_chunk_ids"] for d in json.loads(
+            (root / "schemas/doctype_registry.v1.json").read_text(encoding="utf-8"))["doctypes"] if d["id"] == "ea_standard")
+        cls.doc = next((root / "standards").rglob("AI-07_*.md"))
+        text = cls.doc.read_text(encoding="utf-8")
+        text = re.sub(r"\{\{include:[^}]+\}\}\s*", "", text).rstrip() + "\n\n" + "\n\n".join(
+            "{{chunk:%s}}" % c for c in blocks) + "\n"
+        text = text.replace("\nversion: v0.1\n", '\nversion: v1.0\nchange_type: major\nsupersedes_version: "v0.1"\n'
+                            'effective_date: "2027-01-04"\nnext_review_date: "2028-01-04"\n', 1)
+        text = text.replace("\nowner: InfoSec\n", "\nowner: Information Security\n", 1)
+        cls.doc.write_text(text, encoding="utf-8")
+        cls.tg_root = Path(sys.modules["terrane_governance"].__file__).resolve().parents[1]
+        cls.tg_cli(["signoff", "record", "AI-07", "--root", str(root), "--decision", "approved",
+                    "--board", "ARB-TEST", "--by", "Chair", "--decided", __import__("datetime").date.today().isoformat(),
+                    "--reference", "ARB-TEST item 1", "--evidence", "https://example.invalid/minutes", "--adopt"])
+        cls.tg_cli(["index", "--root", str(root)])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @classmethod
+    def tg_cli(cls, args):
+        import subprocess
+
+        return subprocess.run([sys.executable, "-m", "terrane_governance", *args], cwd=str(cls.tg_root),
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def tg_errors(self):
+        import re
+
+        run = self.tg_cli(["check", "--root", str(self.root)])
+        return {m.group(1) for m in (re.match(r"^error: ([A-Z]{2,6}-\d{2,3}): ", line)
+                                     for line in run.stdout.splitlines() + run.stderr.splitlines()) if m}
+
+    def dsp_errors(self):
+        from docs_studio_publish.lifecycle import apply_status
+        from docs_studio_publish.quality import evaluate_model_quality
+        from docs_studio_publish.record_governance import RecordGovernance
+
+        manifest = load_manifest(self.root)
+        cfg = apply_manifest(read_config_file(manifest.publish_config), manifest)
+        policy = GovernancePolicy.from_mapping(cfg.get("governance"))
+        standards = parse_individual_standards(cfg["source_of_truth"]["standards_individual_glob"], root=self.root)
+        for entity in standards:
+            apply_status(entity, policy)
+        RecordGovernance(manifest).attach_all({"standards": standards})
+        report = evaluate_model_quality({"principles": [], "standards": standards, "patterns": []}, policy)
+        # Adoption findings only: this model holds the standards alone, so their
+        # links to principles do not resolve here.
+        return {f.entity_id for f in report.errors if f.code.startswith("adopted_")}
+
+    def test_1_both_accept_the_adopted_standard(self):
+        self.assertIn("status: Adopted", self.doc.read_text(encoding="utf-8"))
+        self.assertNotIn("AI-07", self.tg_errors())
+        self.assertNotIn("AI-07", self.dsp_errors())
+
+    def test_2_an_edit_after_approval_is_refused_by_terrane_governance(self):
+        """What this toolchain cannot see (the sign-off's digest) the pipeline's
+        terrane-governance step refuses; the parity of the rest still holds."""
+        original = self.doc.read_text(encoding="utf-8")
+        self.addCleanup(self.doc.write_text, original, encoding="utf-8")
+        self.doc.write_text(original.replace("validated before it is used", "checked before it is used"),
+                            encoding="utf-8")
+        self.assertIn("AI-07", self.tg_errors())
 
 
 if __name__ == "__main__":

@@ -350,9 +350,14 @@ class PublishCliTest(unittest.TestCase):
             },
         )()
 
+        # No governance repository around the run: not the working directory,
+        # and not DOCS_STUDIO_GOVERNANCE_ROOT, which CI and verify.py set.
+        environ = {k: v for k, v in os.environ.items() if k != "DOCS_STUDIO_GOVERNANCE_ROOT"}
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "publish_config.json"
-            with patch.object(cli.Path, "cwd", return_value=Path(tmp)) as cwd, patch.object(
+            with patch.dict(os.environ, environ, clear=True), patch.object(
+                cli.Path, "cwd", return_value=Path(tmp)
+            ) as cwd, patch.object(
                 cli,
                 "build_publish_package",
                 return_value=fake_result,

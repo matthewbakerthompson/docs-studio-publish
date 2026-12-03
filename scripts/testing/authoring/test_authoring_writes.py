@@ -168,8 +168,13 @@ class AdoptionJourneyTest(WriteTestCase):
         governance = record_governance.for_root(REPO_ROOT)
         blocks = governance.required.get("ea_standard", [])
         path = REPO_ROOT / APP_01
-        path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + "\n\n"
-                        + "\n\n".join("{{chunk:%s}}" % c for c in blocks) + "\n", encoding="utf-8")
+        text = path.read_text(encoding="utf-8").rstrip("\n") + "\n\n" + "\n\n".join(
+            "{{chunk:%s}}" % c for c in blocks) + "\n"
+        # ... with the values those blocks show: its version control record ...
+        text = text.replace("\nversion: v1.0\n", "\nversion: v1.0\nchange_type: major\n"
+                            'supersedes_version: "N/A"\neffective_date: "2027-01-04"\n'
+                            'next_review_date: "2028-01-04"\n', 1)
+        path.write_text(text, encoding="utf-8")
         # ... and the board's sign-off is on file.
         self.record_signoff("APP-01")
 

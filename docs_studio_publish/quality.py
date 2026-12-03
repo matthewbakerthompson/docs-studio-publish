@@ -528,6 +528,17 @@ def _adoption_defects(
             )
         )
 
+    unresolved = [str(v) for v in entity.get("unresolved_variables") or []]
+    if unresolved:
+        defects.append(
+            (
+                "adopted_unresolved_variables",
+                f"{entity_id}'s published text would show {len(unresolved)} value(s) nothing gives it: "
+                + ", ".join("{{%s}}" % v for v in unresolved)
+                + ". Set them in its fields (an in-force record shows its effective and next review dates).",
+            )
+        )
+
     requirements = [r for r in entity.get("requirements") or [] if isinstance(r, dict)]
     if requirements and not all(r.get("key") for r in requirements):
         defects.append(
