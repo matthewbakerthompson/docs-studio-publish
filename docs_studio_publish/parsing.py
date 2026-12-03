@@ -409,6 +409,8 @@ def parse_standard_file(path: Path, *, root: Path) -> Dict[str, Any] | None:
         "requirements": requirements,
         "derived_principle_ids": _to_list(meta.get("derived_principles")),
         "reference_ids": _to_list(meta.get("reference_ids")),
+        # The policies the standard implements, by their ids in the policy register.
+        "policy_ids": _to_list(meta.get("policy_ids")),
         "required_fields": _to_list(meta.get("required_fields")),
         "evidence_types": _to_list(meta.get("evidence_types")),
         "verification_summary": meta.get("verification_summary", ""),

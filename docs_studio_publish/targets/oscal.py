@@ -192,6 +192,7 @@ class OscalCatalogTarget(PublishTarget):
         props = [self._prop("label", f"{self._prefix}{sid}", own=True),
                  self._prop("lifecycle-status", status_of(standard, policy)),
                  self._prop("key-control", "true" if standard.get("is_key_control") else "false")]
+        props += [self._prop("policy", pid) for pid in _list(standard, "policy_ids")]
         for name, value in (("severity", _clean(standard.get("severity")).upper()),
                             ("owner", _clean(owner_map.get(owner, owner))),
                             ("version", _clean(standard.get("version"))),

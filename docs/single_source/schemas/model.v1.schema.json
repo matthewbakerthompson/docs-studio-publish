@@ -158,6 +158,11 @@
           "items": { "type": "string" },
           "description": "Individual authored requirements. One item maps to one control row downstream."
         },
+        "policy_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The policies the standard implements, by policy_id in the policy register. Added at 4.0.0."
+        },
         "requirements": {
           "type": "array",
           "description": "The statements as requirements: an authored key that is never renumbered (R01), its id (SEC-03-R01), its stated obligation, and its text. Empty id, key and obligation mean the statement was written without an id.",

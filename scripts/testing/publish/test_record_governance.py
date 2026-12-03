@@ -116,5 +116,38 @@ class AdoptionBarTest(unittest.TestCase):
         self.assertNotIn("adopted_signoff_missing", self.codes(model, relaxed))
 
 
+class PolicyAnchorTest(unittest.TestCase):
+    """A standard names the policy it implements, and the exports carry it."""
+
+    def test_an_unknown_policy_is_an_error(self):
+        model = adopted_model()
+        model["policy_register"] = [{"policy_id": "POL-ARCH-GOV"}]
+        model["standards"][0]["policy_ids"] = ["POL-NOPE"]
+        self.assertIn("unknown_policy", {f.code for f in evaluate_model_quality(model).errors})
+        model["standards"][0]["policy_ids"] = ["POL-ARCH-GOV"]
+        self.assertNotIn("unknown_policy", {f.code for f in evaluate_model_quality(model).errors})
+
+    def test_both_exports_name_the_policy(self):
+        import csv
+        import io
+
+        from docs_studio_publish.targets import PublishContext
+        from docs_studio_publish.targets.auditboard import AuditBoardTarget
+        from docs_studio_publish.targets.oscal import OscalCatalogTarget
+
+        model = adopted_model()
+        model["standards"][0]["policy_ids"] = ["POL-ARCH-GOV"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "model.json").write_text(json.dumps(model), encoding="utf-8")
+            for target, out in ((AuditBoardTarget(), "ab"), (OscalCatalogTarget(), "oscal")):
+                target.publish(PublishContext(target_config={}, model_path=root / "model.json", output_dir=root / out))
+            row = next(csv.DictReader(io.StringIO((root / "ab/controls.csv").read_text(encoding="utf-8"))))
+            catalog = json.loads((root / "oscal/catalog.oscal.json").read_text(encoding="utf-8"))["catalog"]
+        self.assertEqual(row["policies"], "POL-ARCH-GOV")
+        props = catalog["groups"][0]["controls"][0]["props"]
+        self.assertIn("POL-ARCH-GOV", [p["value"] for p in props if p["name"] == "policy"])
+
+
 if __name__ == "__main__":
     unittest.main()

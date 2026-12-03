@@ -176,6 +176,7 @@ def evaluate_model_quality(
     _check_declared_counts(model, report)
     _check_control_readiness(model, report, active_policy)
     _check_requirements(model, report)
+    _check_policy_anchors(model, report)
     _check_status_declarations(model, report, active_policy)
     _check_adopted_content(model, report, active_policy)
     report.adoption = adoption_summary(model, active_policy)
@@ -560,6 +561,23 @@ def _adoption_defects(
         )
 
     return defects
+
+
+def _check_policy_anchors(model: Dict[str, Any], report: QualityReport) -> None:
+    """A policy a standard names must be in the policy register the model
+    carries, so the GRC chain from policy to control never dangles."""
+    register = model.get("policy_register")
+    if not isinstance(register, list):
+        return
+    known = {str(r.get("policy_id") or "") for r in register if isinstance(r, Mapping)}
+    for entity in model.get("standards", []):
+        if not isinstance(entity, dict):
+            continue
+        for pid in entity.get("policy_ids") or []:
+            if str(pid) not in known:
+                report.findings.append(QualityFinding(
+                    SEVERITY_ERROR, "unknown_policy", "standards", _text(entity, "id") or "<no id>",
+                    f"{_text(entity, 'id')} implements {pid}, which is not in the policy register."))
 
 
 def _check_requirements(model: Dict[str, Any], report: QualityReport) -> None:

@@ -90,6 +90,7 @@ _CONTROL_COLUMNS: Sequence[str] = (
     "evidence_types",
     "required_data_fields",
     "framework_references",
+    "policies",
     "related_principles",
     "related_patterns",
     "requirement_count",
@@ -359,6 +360,7 @@ class AuditBoardTarget(PublishTarget):
                     ),
                     "required_data_fields": "; ".join(_id_list(standard, "required_fields")),
                     "framework_references": "; ".join(_id_list(standard, "reference_ids")),
+                    "policies": "; ".join(_id_list(standard, "policy_ids")),
                     "related_principles": "; ".join(
                         _id_list(standard, "derived_principle_ids")
                     ),
