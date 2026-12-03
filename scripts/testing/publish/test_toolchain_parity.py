@@ -282,14 +282,40 @@ class AdoptionAcceptedParityTest(unittest.TestCase):
         self.assertNotIn("AI-07", self.tg_errors())
         self.assertNotIn("AI-07", self.dsp_errors())
 
-    def test_2_an_edit_after_approval_is_refused_by_terrane_governance(self):
-        """What this toolchain cannot see (the sign-off's digest) the pipeline's
-        terrane-governance step refuses; the parity of the rest still holds."""
+    def test_2_an_edit_after_approval_is_refused_by_both(self):
+        """The sign-off binds to the text it approved, and both toolchains now
+        compute the same digest, so both refuse the edited record."""
         original = self.doc.read_text(encoding="utf-8")
         self.addCleanup(self.doc.write_text, original, encoding="utf-8")
         self.doc.write_text(original.replace("validated before it is used", "checked before it is used"),
                             encoding="utf-8")
         self.assertIn("AI-07", self.tg_errors())
+        self.assertIn("AI-07", self.dsp_errors())
+
+
+@unittest.skipIf(TG is None, f"terrane-governance not found ({TG_ENV} or a sibling checkout)")
+@unittest.skipIf(ROOT is None, "no governance repository to read")
+class MovedCodeParityTest(unittest.TestCase):
+    """The index writer and the sign-off digest moved into this toolchain
+    (decision 0003); while terrane-governance still exists they must agree
+    with it exactly."""
+
+    def test_the_index_is_byte_identical(self):
+        content, config, _ = TG
+        import terrane_governance.index as tg_index
+        from docs_studio_publish.governance import config as dsp_config, content as dsp_content
+        from docs_studio_publish.governance import index as dsp_index
+
+        theirs = tg_index.render_index(tg_index.build_index(content.read_corpus(config.load_config(ROOT)))[0])
+        ours = dsp_index.render_index(dsp_index.build_index(dsp_content.read_corpus(dsp_config.load_config(ROOT)))[0])
+        self.assertEqual(ours, theirs)
+
+    def test_every_approval_digest_is_identical(self):
+        from terrane_governance.build import run
+
+        from docs_studio_publish.governance.board import prepare
+
+        self.assertEqual(prepare(ROOT).digests, run(ROOT).digests)
 
 
 if __name__ == "__main__":

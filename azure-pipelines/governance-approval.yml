@@ -26,18 +26,6 @@
 # runs in the toolchain's checkout unless it is about the governance
 # repository's own history, and names the governance repository explicitly.
 
-parameters:
-  # The repository resource holding the terrane-governance release whose check
-  # also gates the build. A board's sign-off is bound to the exact text it
-  # approved by that toolchain (governance repository decision 0003), and only
-  # its check can say a sign-off is still on a record's present text; this
-  # toolchain's gate checks that one is on file. Empty skips the check, so a
-  # governance repository that has not pinned a release still builds; its
-  # pipeline names the resource (and declares it) to turn the check on.
-  - name: governanceCheckRepository
-    type: string
-    default: ""
-
 variables:
   pythonVersion: "3.11"
   # The two checkouts. Build outputs go under the governance repository,
@@ -504,23 +492,10 @@ stages:
             displayName: Collect changed paths
             workingDirectory: $(governanceRoot)
 
-          # The board's sign-offs, checked against each record's present text,
-          # with the rest of terrane-governance's adoption bar. An edit to an
-          # adopted standard after its approval fails here, before anything is
-          # built or published.
-          - ${{ if ne(parameters.governanceCheckRepository, '') }}:
-            - checkout: ${{ parameters.governanceCheckRepository }}
-              path: s/governance-checks
-            - powershell: |
-                $ErrorActionPreference = "Stop"
-                python -m pip install --no-deps "$(Build.SourcesDirectory)/governance-checks"
-                python -m terrane_governance check --root "$(governanceRoot)"
-                if ($LASTEXITCODE -ne 0) {
-                  Write-Host "##vso[task.logissue type=error]terrane-governance refused the governance repository: a sign-off is stale or missing, or a record in force is not fit. See the findings above."
-                  exit 1
-                }
-              displayName: Check sign-offs and the adoption bar (terrane-governance)
-
+          # The build's gate also refuses a stale index, and a record in force
+          # whose board sign-off is missing or on an earlier text: this
+          # toolchain verifies each sign-off against the record's approval
+          # digest (governance repository decision 0003).
           # The build runs its own schema and content quality gate and exits
           # non-zero on any error, so an empty statement can never reach a
           # downstream catalog or risk system. --strict-exports extends the same

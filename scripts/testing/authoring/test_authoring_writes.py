@@ -188,20 +188,26 @@ class AdoptionJourneyTest(WriteTestCase):
         self.assertEqual(entity["status"], _Corpus.policy.adopted_status)
 
     def record_signoff(self, record_id: str) -> None:
+        """The board's sign-off on the record's present text, recorded the way
+        a board's secretary records it (`signoff record`), so it binds to the
+        text's approval digest."""
+        import datetime as dt
+        import shutil
+
+        from docs_studio_publish.governance.board import signoff_report
+
         folder = REPO_ROOT / "register" / "signoffs"
-        # Cleanups run last-registered first: the file goes, then any folder
-        # this test created, innermost first.
+        before = set(folder.glob("*.json")) if folder.exists() else set()
+        # Cleanups run last-registered first: the new files go, then any
+        # folder this test created.
         for created in [d for d in (folder.parent, folder) if not d.exists()]:
-            self.addCleanup(created.rmdir)
-        folder.mkdir(parents=True, exist_ok=True)
-        signoff = folder / f"{record_id}-2026-12-02-abc123.json"
-        signoff.write_text(json.dumps({
-            "format": "governance-signoff/1", "id": f"{record_id}-2026-12-02-abc123", "record": record_id,
-            "version": "v1.0", "approval_sha256": "0" * 64, "decision": "approved",
-            "board": "Architecture Review Board", "decided_by": ["Chair"], "chair_approved": True,
-            "decided": "2026-12-02", "reference": "ARB-TEST", "evidence": "test", "recorded_at": "2026-12-02T00:00:00Z",
-        }), encoding="utf-8")
-        self.addCleanup(signoff.unlink)
+            self.addCleanup(shutil.rmtree, created, True)
+        report = signoff_report(REPO_ROOT, "record", record_id, decision="approved",
+                                board="Architecture Review Board", by="Chair", decided=dt.date.today().isoformat(),
+                                reference="ARB-TEST", evidence="https://example.invalid/minutes")
+        self.assertEqual(report["exit_code"], 0, report["report"])
+        for new in set(folder.glob("*.json")) - before:
+            self.addCleanup(new.unlink, True)
 
     def test_4_the_edit_rewrites_only_the_keys_that_changed(self):
         """A one-field change is a one-line diff, which is what makes it reviewable."""

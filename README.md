@@ -69,9 +69,10 @@ says why. This toolchain finds it, in this order:
 layout. Its publish config (`paths.publish_config`, by default
 `config/publish.config.json`) holds publishing settings only -- outputs, the
 lifecycle policy, export profiles and each target. The content paths, the export
-templates and the document variables are taken from the manifest. The same
-manifest is read by `terrane-governance`, which checks, indexes and draws the
-content.
+templates and the document variables are taken from the manifest. This
+toolchain also writes the repository's index (`index`) and records the board's
+sign-offs (`signoff`), the commands that moved here from terrane-governance
+when it was retired (the governance repository's decision 0003).
 
 Everything a build writes goes under the governance repository's `artifacts/`,
 and `build_summary.v1.json` records both commits: the governance repository's

@@ -510,6 +510,9 @@ def _adoption_defects(
                 "incomplete": f"the board's approval ({signoff.get('id')}) is not in force: "
                 + "; ".join(signoff.get("issues") or []),
                 "declined": f"the board's last decision ({signoff.get('id')}) was {signoff.get('decision')}",
+                "stale": f"the board approved an earlier text ({signoff.get('id')}); record a sign-off on this "
+                "text, or put it back",
+                "revoked": f"the board's approval ({signoff.get('id')}) was revoked",
             }.get(str(signoff.get("state") or ""), "no board sign-off is on file")
             defects.append(
                 (

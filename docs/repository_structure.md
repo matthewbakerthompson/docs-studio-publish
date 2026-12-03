@@ -34,7 +34,7 @@ Nothing here is governance content, and nothing here is generated output.
 Its layout is whatever its `governance.yaml` says. The layout it ships with:
 
 ```text
-governance.yaml             where everything is; read by this toolchain and terrane-governance
+governance.yaml             where everything is; read by this toolchain
 principles/<domain>/        one document per principle
 standards/<domain>/         one document per standard, and a narrative per domain
 patterns/                   one document per reference pattern

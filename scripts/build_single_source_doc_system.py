@@ -1664,8 +1664,16 @@ def derived_text_problems() -> List[str]:
         return []
     from docs_studio_publish.derive import derive_repository, reference_problems
 
+    from docs_studio_publish.governance.board import index_report
+
     stale = [f"{c.path} ({', '.join(c.sections)})" for c in derive_repository(MANIFEST, write=False)]
-    return stale + reference_problems(MANIFEST)
+    index = index_report(MANIFEST.root, check=True)
+    # The index other repositories read (terrane through its pin) is written
+    # by this toolchain; a stale one would tell them something the documents
+    # no longer say.
+    index_problems = [] if index["exit_code"] == 0 else [
+        f"{line} (run docs-studio-publish index)" for line in index["report"] if not line.startswith("note:")]
+    return stale + reference_problems(MANIFEST) + index_problems
 
 
 def resolve_build_config(config_arg: str | None, governance_root_arg: str | None) -> Dict[str, Any]:

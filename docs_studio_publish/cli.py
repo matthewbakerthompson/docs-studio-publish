@@ -138,6 +138,41 @@ def _build_parser() -> argparse.ArgumentParser:
     derive.add_argument("--json", action="store_true")
     derive.set_defaults(handler=_handle_derive)
 
+    index = subparsers.add_parser(
+        "index",
+        help="Write the governance index (governance-index/1), or with --check say whether it is current.",
+    )
+    index.add_argument("--governance-root", type=Path, default=None,
+                       help="The governance repository. Default: DOCS_STUDIO_GOVERNANCE_ROOT, else the one around the working directory.")
+    index.add_argument("--check", action="store_true", help="Write nothing; exit 1 when the index is stale or a reference dangles.")
+    index.add_argument("--json", action="store_true")
+    index.set_defaults(handler=_handle_index)
+
+    signoff = subparsers.add_parser(
+        "signoff",
+        help="Record, revoke or list a board's decisions on records, each bound to the record's present text.",
+    )
+    signoff.add_argument("action", choices=("record", "revoke", "met", "list"),
+                         help="record a decision; revoke one; say its conditions are met; list them")
+    signoff.add_argument("target", nargs="?", default="", help="the record (record, list) or the sign-off (revoke, met)")
+    signoff.add_argument("--governance-root", type=Path, default=None)
+    signoff.add_argument("--date", default=None, help="the date to read standings on, YYYY-MM-DD; today by default")
+    signoff.add_argument("--decision", default="approved",
+                         choices=("approved", "approved_with_conditions", "rejected", "deferred"))
+    signoff.add_argument("--board", default="", help="the board and its sitting: ARB-2026-03-15")
+    signoff.add_argument("--by", default="", help="who decided, comma separated; for revoke and met, who says so")
+    signoff.add_argument("--decided", default="", help="the date of the decision, YYYY-MM-DD")
+    signoff.add_argument("--reference", default="", help="the decision's reference in the board's minutes")
+    signoff.add_argument("--evidence", default="", help="a link to the minutes or the recording")
+    signoff.add_argument("--no-chair", action="store_true", help="the chair has not approved it yet")
+    signoff.add_argument("--conditions", default="", help="the board's conditions, separated by semicolons")
+    signoff.add_argument("--expires", default="", help="the date the approval lapses, YYYY-MM-DD")
+    signoff.add_argument("--adopt", action="store_true", help="set the record's status to Adopted with the approval")
+    signoff.add_argument("--reason", default="", help="why it is revoked, or how the conditions were met")
+    signoff.add_argument("--at", default=None, help="the instant it is recorded; now by default")
+    signoff.add_argument("--json", action="store_true")
+    signoff.set_defaults(handler=_handle_signoff)
+
     targets = subparsers.add_parser("targets", help="List the available publish targets.")
     targets.add_argument("--json", action="store_true")
     targets.set_defaults(handler=_handle_targets)
@@ -685,6 +720,32 @@ def _handle_derive(args: argparse.Namespace) -> Dict[str, Any]:
     }
 
 
+def _governance_root_or_error(given: Path | None) -> Path | None:
+    return find_governance_root(given)
+
+
+def _handle_index(args: argparse.Namespace) -> Dict[str, Any]:
+    from .governance.board import index_report
+
+    root = _governance_root_or_error(args.governance_root)
+    if root is None:
+        return {"ok": False, "exit_code": 4, "error": "no governance repository found; pass --governance-root"}
+    return dict(index_report(root, check=args.check), governance_root=str(root))
+
+
+def _handle_signoff(args: argparse.Namespace) -> Dict[str, Any]:
+    from .governance.board import signoff_report
+
+    root = _governance_root_or_error(args.governance_root)
+    if root is None:
+        return {"ok": False, "exit_code": 4, "error": "no governance repository found; pass --governance-root"}
+    return dict(signoff_report(
+        root, args.action, args.target, date=args.date, decision=args.decision, board=args.board, by=args.by,
+        decided=args.decided, reference=args.reference, evidence=args.evidence, no_chair=args.no_chair,
+        conditions=args.conditions, expires=args.expires, adopt=args.adopt, reason=args.reason, at=args.at,
+    ), governance_root=str(root))
+
+
 def _handle_targets(args: argparse.Namespace) -> Dict[str, Any]:
     return {"ok": True, "targets": describe_targets()}
 
@@ -888,6 +949,14 @@ def _print_result(result: Dict[str, Any], *, json_output: bool) -> None:
         for key in ("message", "reason"):
             if expiry.get(key):
                 print(f"  {expiry[key]}")
+        return
+
+    if isinstance(result.get("report"), list):
+        # A command that reports in lines (derive, index, signoff) says them.
+        for line in result["report"]:
+            print(line)
+        if result.get("error"):
+            print(f"error: {result['error']}")
         return
 
     if "corpus_source" in result:

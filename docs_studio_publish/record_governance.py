@@ -3,26 +3,26 @@
 Two facts, attached to each parsed record so the quality gate can hold an
 in-force record to them without reading the repository itself:
 
-- **Its board sign-off** (`signoff`): the latest decision on file in the
-  sign-off register terrane-governance writes (`paths.signoffs`, one JSON file
-  per sign-off), and whether it approves. An approving decision counts when the
-  chair approved it, it has not expired, its conditions are met and it is not
-  revoked. Whether it is on the record's *present* text -- its approval digest
-  -- is terrane-governance's check; this one does not recompute the digest.
+- **Its board sign-off** (`signoff`): where the record stands with the board,
+  read from the sign-off register (`paths.signoffs`, one JSON file per
+  sign-off) by `governance.signoffs`: an approval counts only while the
+  record's approval digest -- its fields and resolved text, less what the
+  decision moves -- is the one the board signed, the chair approved it, it has
+  not expired, its conditions are met and it is not revoked. An edit after
+  approval leaves it `stale`.
 - **The governance blocks it leaves out** (`missing_required_chunks`): the
   chunks the doctype registry requires of its kind that it does not place,
   itself or through a fragment it includes.
 - **The values its text cannot resolve** (`unresolved_variables`): the
   `{{variables}}` in its body, the fragments it includes and the chunks it
-  places that nothing gives a value to, resolved the way terrane-governance
-  resolves them (the manifest's variables, the record's own fields, the
+  places that nothing gives a value to, resolved the way the single-source
+  resolver (`governance.singlesource`) resolves them (the manifest's variables, the record's own fields, the
   board's sign-off, and the defaults an unapproved record shows). An in-force
   standard's version control record, for one, needs its effective and next
   review dates.
 
-terrane-governance refuses an Adopted record on both, so the build, the
-authoring surface and terrane-governance cannot disagree about what is fit to
-be a control. Attached by the build and by the authoring surface alike.
+Attached by the build and by the authoring surface alike, so the two cannot
+disagree about what is fit to be a control.
 """
 
 from __future__ import annotations
@@ -59,53 +59,32 @@ DOCTYPE_OF = {"principles": "principle", "standards": "ea_standard", "patterns":
 
 
 def signoffs_by_record(manifest: GovernanceManifest, *, today: Optional[dt.date] = None) -> Dict[str, Dict[str, Any]]:
+    """Where each record stands with the board, on its present text.
+
+    Read with the sign-off register's own rules (`governance.signoffs`): a
+    sign-off approves a record only while the record's approval digest (its
+    fields and its resolved text, less what the decision itself moves) is the
+    one the board signed, the chair approved it, it has not expired and its
+    conditions are met. A record edited after its approval is `stale`.
+    """
     folder = manifest.path("signoffs")
-    if folder is None or not folder.is_dir():
+    if folder is None or not folder.is_dir() or not any(folder.glob("*.json")):
         return {}
-    on = (today or dt.date.today()).isoformat()
-    latest: Dict[str, Dict[str, Any]] = {}
-    keys: Dict[str, tuple] = {}
-    for path in sorted(folder.glob("*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+    from .governance.board import prepare
+
+    board = prepare(manifest.root, (today or dt.date.today()).isoformat())
+    words = {"approved": "approved", "incomplete": "incomplete", "stale": "stale", "decided": "declined",
+             "revoked": "revoked"}
+    out: Dict[str, Dict[str, Any]] = {}
+    for rid, st in board.standings.items():
+        if st.state == "none" or st.signoff is None:
             continue
-        if not isinstance(data, dict):
-            continue
-        record = str(data.get("record") or "").strip()
-        if not record or data.get("revoked"):
-            continue
-        # A decision dated after today was not taken yet, as terrane-governance
-        # reads it; the latest is by decision date, then when it was recorded.
-        if str(data.get("decided") or "") > on:
-            continue
-        key = (str(data.get("decided") or ""), str(data.get("recorded_at") or ""))
-        if record in keys and key <= keys[record]:
-            continue
-        decision = str(data.get("decision") or "")
-        issues: List[str] = []
-        if decision in APPROVING:
-            if data.get("chair_approved") is not True:
-                issues.append("the chair has not approved it")
-            expires = str(data.get("expires") or "")
-            if expires and expires < on:
-                issues.append(f"it expired on {expires}")
-            if decision == "approved_with_conditions" and data.get("conditions") and not data.get("conditions_met"):
-                issues.append("its conditions are not met")
-        state = ("approved" if not issues else "incomplete") if decision in APPROVING else "declined"
-        keys[record] = key
-        latest[record] = {"id": str(data.get("id") or ""), "decision": decision,
-                          "decided": str(data.get("decided") or ""), "board": str(data.get("board") or ""),
-                          "state": state, "issues": issues,
-                          # The approval record's values, as the decision fills them.
-                          "values": {"approval_status": _DECISION_WORDS.get(decision, decision),
-                                     "approval_date": str(data.get("decided") or ""),
-                                     "approved_by": ", ".join(str(x) for x in data.get("decided_by") or []),
-                                     "approval_reference": str(data.get("reference") or ""),
-                                     "approval_evidence_link": str(data.get("evidence") or ""),
-                                     "approval_board": str(data.get("board") or ""),
-                                     "approval_conditions": "; ".join(data.get("conditions") or []) or "None"}}
-    return latest
+        s = st.signoff
+        out[rid] = {"id": s.id, "decision": s.decision, "decided": s.decided, "board": s.board,
+                    "state": words.get(st.state, st.state), "issues": list(st.issues),
+                    # The approval record's values, as the decision fills them.
+                    "values": s.values() if st.state == "approved" else {}}
+    return out
 
 
 def required_chunks(manifest: GovernanceManifest) -> Dict[str, List[str]]:
