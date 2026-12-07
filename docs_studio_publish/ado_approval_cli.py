@@ -29,13 +29,15 @@ from .ado_approval import (
     evaluate_promotion,
     find_stage_approval_id,
     load_json,
+    load_json_document,
     parse_environment_approval,
-    pull_request_for_merge_commit,
+    resolve_pull_request,
     unwrap_approval_request,
     write_json,
 )
 from .approval import record_approval_decision
 from .errors import PublishError
+from .platform import HOST_AZURE_REPOS, HOST_GITHUB, HOSTS
 from .fingerprint import load_publication_fingerprint
 
 
@@ -115,8 +117,13 @@ def _cmd_attest_no_approval(args: argparse.Namespace) -> int:
 
 
 def _cmd_resolve_pull_request(args: argparse.Namespace) -> int:
-    pull_request_id, source_commit = pull_request_for_merge_commit(
-        load_json(args.query), merge_commit=args.merge_commit
+    if args.provider == HOST_GITHUB and not args.target_branch.strip():
+        raise ValueError("resolve-pull-request on github needs --target-branch.")
+    pull_request_id, source_commit = resolve_pull_request(
+        args.provider,
+        load_json_document(args.query),
+        merge_commit=args.merge_commit,
+        target_branch=args.target_branch,
     )
     return _emit(
         {
@@ -223,6 +230,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     resolve.add_argument("--query", type=Path, required=True)
     resolve.add_argument("--merge-commit", required=True)
+    resolve.add_argument(
+        "--provider",
+        choices=HOSTS,
+        default=HOST_AZURE_REPOS,
+        help="Which host produced --query (default: azure_repos)",
+    )
+    resolve.add_argument(
+        "--target-branch",
+        default="",
+        help="Branch the pull request merged into; required for github",
+    )
     resolve.add_argument("--json", action="store_true", help="Emit structured JSON")
     resolve.set_defaults(func=_cmd_resolve_pull_request)
 

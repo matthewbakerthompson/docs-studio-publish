@@ -89,6 +89,7 @@ from .approval import (
     validate_approval_evidence,
 )
 from .errors import PublishError
+from .platform import HOST_AZURE_REPOS, HOST_GITHUB, HOSTS
 from .evidence import utc_now_iso
 
 # Record types in the build timeline. A stage that is gated by an Environment
@@ -117,6 +118,17 @@ PROMOTION_FINGERPRINT_MISMATCH = "promotion_attested_fingerprint_mismatch"
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+
+# Shared by both hosts so a direct push reads the same on Azure Repos and GitHub.
+NO_COMPLETED_PULL_REQUEST = (
+    "No completed pull request produced this commit. Governance content reaches "
+    "production through an approved pull request; a commit pushed straight to the "
+    "branch has no approval to consume, so this build cannot publish."
+)
+AMBIGUOUS_PULL_REQUEST = (
+    "More than one pull request claims this commit, so the approval to consume is "
+    "ambiguous."
+)
 
 
 class EnvironmentApprovalError(PublishError):
@@ -570,20 +582,105 @@ def pull_request_for_merge_commit(
 
     if not found:
         raise EnvironmentApprovalError(
-            "No completed pull request produced this commit. Governance content reaches "
-            "production through an approved pull request; a commit pushed straight to the "
-            "branch has no approval to consume, so this build cannot publish.",
+            NO_COMPLETED_PULL_REQUEST,
             details={"merge_commit": _text(merge_commit)},
         )
     if len(found) > 1:
         raise EnvironmentApprovalError(
-            "More than one pull request claims this commit, so the approval to consume is "
-            "ambiguous.",
+            AMBIGUOUS_PULL_REQUEST,
             details={"merge_commit": _text(merge_commit), "pull_requests": sorted(found)},
         )
 
     identifier, head = next(iter(found.items()))
     return identifier, head
+
+
+def github_pull_request_for_merge_commit(
+    payload: Any, *, merge_commit: str, target_branch: str
+) -> Tuple[int, str]:
+    """GitHub's answer to `pull_request_for_merge_commit`, under the same control.
+
+    `payload` is the JSON list returned by
+    `GET /repos/{owner}/{repo}/commits/{sha}/pulls`. That endpoint lists every
+    pull request that merely *contains* the commit, open ones and ones aimed at
+    other branches included, so it cannot be trusted as given. An entry counts
+    only when all three hold:
+
+      * it was merged (`merged_at` is set);
+      * it was merged into `target_branch` (a `refs/heads/` prefix is ignored);
+      * its `merge_commit_sha` is the commit being resolved, so a commit that is
+        merely part of some pull request's history is not mistaken for the merge.
+
+    No such entry fails closed with the same message as Azure Repos; two
+    different pull requests are an ambiguity. Returns the pull request number and
+    the head SHA at merge, the revision the approval must have been granted for.
+    """
+    wanted = _text(merge_commit).casefold()
+    if not _COMMIT.fullmatch(wanted):
+        raise EnvironmentApprovalError(
+            "A merge commit SHA is required to resolve the approving pull request.",
+            details={"merge_commit": _text(merge_commit)},
+        )
+    if not isinstance(payload, list):
+        raise EnvironmentApprovalError(
+            "A GitHub pull request lookup response must be a JSON list.",
+        )
+    branch = _text(target_branch)
+    if branch.startswith("refs/heads/"):
+        branch = branch[len("refs/heads/"):]
+    if not branch:
+        raise EnvironmentApprovalError(
+            "A target branch is required to resolve the approving pull request on GitHub.",
+        )
+
+    found: Dict[int, str] = {}
+    for entry in payload:
+        if not isinstance(entry, Mapping) or not entry.get("merged_at"):
+            continue
+        base = entry.get("base")
+        if not isinstance(base, Mapping) or _text(base.get("ref")) != branch:
+            continue
+        if _text(entry.get("merge_commit_sha")).casefold() != wanted:
+            continue
+        number = entry.get("number")
+        if isinstance(number, bool) or not isinstance(number, int):
+            continue
+        head = entry.get("head")
+        found[number] = _text(head.get("sha")).lower() if isinstance(head, Mapping) else ""
+
+    if not found:
+        raise EnvironmentApprovalError(
+            NO_COMPLETED_PULL_REQUEST,
+            details={"merge_commit": _text(merge_commit)},
+        )
+    if len(found) > 1:
+        raise EnvironmentApprovalError(
+            AMBIGUOUS_PULL_REQUEST,
+            details={"merge_commit": _text(merge_commit), "pull_requests": sorted(found)},
+        )
+
+    number, head = next(iter(found.items()))
+    return number, head
+
+
+def resolve_pull_request(
+    host: str, payload: Any, *, merge_commit: str, target_branch: str = ""
+) -> Tuple[int, str]:
+    """Resolve a commit to its approving pull request on the named host.
+
+    Azure DevOps stays the approval authority on both hosts; only the lookup
+    differs. An unknown host fails closed rather than falling back to one.
+    """
+    if host == HOST_AZURE_REPOS:
+        return pull_request_for_merge_commit(payload, merge_commit=merge_commit)
+    if host == HOST_GITHUB:
+        return github_pull_request_for_merge_commit(
+            payload, merge_commit=merge_commit, target_branch=target_branch
+        )
+    raise EnvironmentApprovalError(
+        "Unknown repository host for pull request resolution.",
+        details={"host": _text(host), "hosts": list(HOSTS)},
+    )
 
 
 @dataclass(frozen=True)
@@ -742,12 +839,17 @@ def evaluate_promotion(
     )
 
 
-def load_json(path: Path) -> Dict[str, Any]:
+def load_json_document(path: Path) -> Any:
+    """Read a JSON file of any shape; GitHub's pull request lookup returns a list."""
     if not path.exists():
         raise EnvironmentApprovalError(
             f"Required file not found: {path}", details={"path": str(path)}
         )
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_json(path: Path) -> Dict[str, Any]:
+    payload = load_json_document(path)
     if not isinstance(payload, dict):
         raise EnvironmentApprovalError(
             f"{path} must contain a JSON object.", details={"path": str(path)}
