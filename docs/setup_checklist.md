@@ -408,7 +408,7 @@ is skipped.
    `self` repository trigger and its pull-request validation.
 2. **Token.** Add the secret `GOVERNANCE-REPOSITORY-TOKEN` to the publish
    variable group: a GitHub App installation token, or a fine-grained token, with
-   read access to the repository's pull requests. Without it the publishing
+   read access to the repository's contents and pull requests. Without it the publishing
    build cannot trace a commit to its pull request and refuses to publish.
 3. **Branch protection.** Protect `main` and require the Azure Pipelines check, so
    a pull request cannot merge before the governance pipeline has run on it.

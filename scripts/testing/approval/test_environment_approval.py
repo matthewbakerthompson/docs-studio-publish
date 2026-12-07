@@ -1013,6 +1013,13 @@ class PipelineWiringTest(unittest.TestCase):
         self.assertIn("/commits/$MergeCommit/pulls", text)
         self.assertIn("GOVERNANCE-REPOSITORY-TOKEN", text)
 
+    def test_the_resolve_script_rejects_an_unlinked_token_macro(self):
+        """An undeclared variable arrives as the literal $(NAME), not as empty."""
+        text = (REPO_ROOT / "scripts/approval/Resolve-ApprovedPullRequest.ps1").read_text(encoding="utf-8")
+        self.assertIn(r"-match '^\$\([A-Za-z0-9_.\-]+\)$'", text)
+        self.assertIn("IsNullOrWhiteSpace($GitHubToken)", text)
+        self.assertIn("GOVERNANCE-REPOSITORY-TOKEN", text.split("IsNullOrWhiteSpace($GitHubToken)")[1].split("}")[0])
+
     def test_the_resolve_script_binds_the_target_branch_on_both_hosts(self):
         """The CLI refuses a resolve without --target-branch, for either provider.
 

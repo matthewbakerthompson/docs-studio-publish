@@ -70,8 +70,11 @@ if ($Provider -eq "github") {
             throw "-$required is required when -Provider is github."
         }
     }
-    if (-not $GitHubToken) {
-        throw "No GitHub token. Map the secret GOVERNANCE-REPOSITORY-TOKEN into the step with 'env: GOVERNANCE_REPOSITORY_TOKEN: `$(GOVERNANCE-REPOSITORY-TOKEN)'. It needs read access to the repository's pull requests. Without it this build cannot tell whether its commit arrived through an approved pull request."
+    # An undeclared variable mapped into `env:` arrives as the literal text
+    # `$(NAME)`, not as empty, so that form counts as missing too (the same
+    # test as templates/require-variables.yml).
+    if ([string]::IsNullOrWhiteSpace($GitHubToken) -or $GitHubToken.Trim() -match '^\$\([A-Za-z0-9_.\-]+\)$') {
+        throw "No GitHub token: the secret GOVERNANCE-REPOSITORY-TOKEN has no value. Link the publish variable group that holds it to this pipeline, or set the secret there. The token needs read access to the repository's contents and pull requests. Without it this build cannot tell whether its commit arrived through an approved pull request."
     }
 }
 else {
