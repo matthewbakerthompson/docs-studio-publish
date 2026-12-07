@@ -22,6 +22,7 @@ Those are exactly the mistakes a rename introduces silently.
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -987,8 +988,14 @@ class PipelineWiringTest(unittest.TestCase):
         """On GitHub the internal PullRequestId is not the number in refs/pull/<n>/merge."""
         steps = self._validate_steps()
         profile = self._step(steps, "Read the platform profile")
-        self.assertIn("System.PullRequest.PullRequestNumber", profile["powershell"])
-        self.assertIn("System.PullRequest.PullRequestId", profile["powershell"])
+        script = profile["powershell"]
+        github_arm, other_arm = re.search(
+            r'-eq "github"\) \{(.*?)\} else \{(.*?)\}', script, re.DOTALL
+        ).groups()
+        self.assertIn("System.PullRequest.PullRequestNumber", github_arm)
+        self.assertNotIn("System.PullRequest.PullRequestId", github_arm)
+        self.assertIn("System.PullRequest.PullRequestId", other_arm)
+        self.assertNotIn("System.PullRequest.PullRequestNumber", other_arm)
         index = steps.index(profile)
         for step in steps[index + 1:]:
             with self.subTest(step=step.get("displayName")):
@@ -1003,7 +1010,12 @@ class PipelineWiringTest(unittest.TestCase):
         step = self._step(
             self._deployment_steps("Publish"), "Resolve the pull request that produced this commit"
         )
-        self.assertIn("-Provider", step["powershell"])
+        script = step["powershell"]
+        self.assertIn(
+            "$repositoryHost = (python -m docs_studio_publish.platform get repository.host", script
+        )
+        self.assertIn("-Provider $repositoryHost", script)
+        self.assertNotRegex(script, r"-Provider\s+(azure_repos|github|\"|')")
         self.assertIn('-TargetBranch "$(Build.SourceBranch)"', step["powershell"])
         self.assertIn("GOVERNANCE_REPOSITORY_TOKEN", step["env"])
 
