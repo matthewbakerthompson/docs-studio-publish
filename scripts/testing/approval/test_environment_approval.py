@@ -965,6 +965,67 @@ class PipelineWiringTest(unittest.TestCase):
         self.assertNotIn("power_automate", sample)
         self.assertFalse(sample["teams_notification"]["required"])
 
+    def _step(self, steps, name):
+        return next(step for step in steps if step.get("displayName") == name)
+
+    def test_validate_reads_the_platform_profile_before_it_uses_a_pull_request_number(self):
+        steps = self._validate_steps()
+        names = [step.get("displayName") for step in steps]
+        self.assertIn("Read the platform profile", names)
+        profile = self._step(steps, "Read the platform profile")
+        self.assertIn("docs_studio_publish.platform get repository.host", profile["powershell"])
+        index = names.index("Read the platform profile")
+        self.assertLess(index, names.index("Collect changed paths"))
+        self.assertGreater(index, names.index("Install pinned Python dependencies"))
+        users = [i for i, step in enumerate(steps) if "pullRequestNumber" in str(step.get("powershell", ""))
+                 and step.get("displayName") != "Read the platform profile"]
+        self.assertTrue(users)
+        for i in users:
+            self.assertLess(index, i)
+
+    def test_github_pull_requests_are_identified_by_their_number(self):
+        """On GitHub the internal PullRequestId is not the number in refs/pull/<n>/merge."""
+        steps = self._validate_steps()
+        profile = self._step(steps, "Read the platform profile")
+        self.assertIn("System.PullRequest.PullRequestNumber", profile["powershell"])
+        self.assertIn("System.PullRequest.PullRequestId", profile["powershell"])
+        index = steps.index(profile)
+        for step in steps[index + 1:]:
+            with self.subTest(step=step.get("displayName")):
+                self.assertNotIn("System.PullRequest.PullRequestId", str(step))
+
+    def test_the_pull_request_link_comes_from_the_profile(self):
+        step = self._step(self._validate_steps(), "Build approval request payload")
+        self.assertIn("docs_studio_publish.platform pull-request-url", step["powershell"])
+        self.assertNotIn("/_git/", step["powershell"])
+
+    def test_publish_resolves_with_the_profile_host(self):
+        step = self._step(
+            self._deployment_steps("Publish"), "Resolve the pull request that produced this commit"
+        )
+        self.assertIn("-Provider", step["powershell"])
+        self.assertIn('-TargetBranch "$(Build.SourceBranch)"', step["powershell"])
+        self.assertIn("GOVERNANCE_REPOSITORY_TOKEN", step["env"])
+
+    def test_the_resolve_script_supports_both_hosts(self):
+        text = (REPO_ROOT / "scripts/approval/Resolve-ApprovedPullRequest.ps1").read_text(encoding="utf-8")
+        self.assertIn('ValidateSet("azure_repos","github")', text)
+        self.assertIn("/commits/$MergeCommit/pulls", text)
+        self.assertIn("GOVERNANCE-REPOSITORY-TOKEN", text)
+
+    def test_the_resolve_script_binds_the_target_branch_on_both_hosts(self):
+        """The CLI refuses a resolve without --target-branch, for either provider.
+
+        One invocation serves both hosts, so --target-branch reaches the
+        azure_repos path as well as the github one.
+        """
+        text = (REPO_ROOT / "scripts/approval/Resolve-ApprovedPullRequest.ps1").read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?s)\[Parameter\(Mandatory = \$true\)\]\s*\[string\]\$TargetBranch")
+        self.assertEqual(text.count("resolve-pull-request"), 1)
+        invocation = text.split("resolve-pull-request", 1)[1].split("--json", 1)[0]
+        self.assertIn("--provider $Provider", invocation)
+        self.assertIn("--target-branch $TargetBranch", invocation)
+
     def test_the_notification_step_carries_no_callback_token(self):
         step = next(
             step for step in self._validate_steps()

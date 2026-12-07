@@ -397,6 +397,43 @@ control by accident. See
 
 ---
 
+## Governance repository on GitHub
+
+Only if the governance repository is on GitHub rather than Azure Repos. Azure
+DevOps still runs the pipeline and still holds the approval; nothing in Phase 4
+is skipped.
+
+1. **Service connection.** Create an Azure Pipelines GitHub service connection
+   for the repository, and have the governance pipeline use it for its
+   `self` repository trigger and its pull-request validation.
+2. **Token.** Add the secret `GOVERNANCE-REPOSITORY-TOKEN` to the publish
+   variable group: a GitHub App installation token, or a fine-grained token, with
+   read access to the repository's pull requests. Without it the publishing
+   build cannot trace a commit to its pull request and refuses to publish.
+3. **Branch protection.** Protect `main` and require the Azure Pipelines check, so
+   a pull request cannot merge before the governance pipeline has run on it.
+4. **Platform profile.** In `platform.yaml` set `repository.host: github` and
+   give both `repository.web_url` and `repository.api_url`.
+
+---
+
+## Corporate network
+
+Behind a proxy or an internal mirror, nothing in the toolchain needs the public
+internet if these are pointed inward:
+
+- **Python and npm installs.** Point them at an internal index or registry through
+  `pip.conf` and `.npmrc`. The lock files are hash-checked, so a mirror cannot
+  substitute a package.
+- **Chrome for Testing.** Set `PUPPETEER_DOWNLOAD_BASE_URL` to an internal
+  mirror, or pre-provision Chrome on the agent.
+- **Pandoc.** Install it from an internal package source.
+
+Afterwards `python -m docs_studio_publish.toolchain --verify --json` confirms
+what was installed.
+
+---
+
 ## Where the detail lives
 
 | Topic | Document |

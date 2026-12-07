@@ -21,19 +21,36 @@
     and removes a whole class of "worked until someone changed the merge
     strategy" failure.
 
+    Two hosts are supported, chosen by -Provider (the platform profile's
+    repository.host). Azure Repos is asked through its pullrequestquery
+    endpoint with the job token. GitHub is asked for the pull requests that
+    contain the commit, with a token the pipeline maps in from the variable
+    group. Either way the answer is the same JSON file and the same resolver,
+    which also binds the pull request to the publishing branch. Azure DevOps
+    remains the approval authority on both hosts; only this lookup differs.
+
     Sets two pipeline variables:
       approvedPullRequestId
       approvedMergeSourceCommit
 #>
 param(
-    [Parameter(Mandatory = $true)]
+    [ValidateSet("azure_repos","github")]
+    [string]$Provider = "azure_repos",
+
+    # Required for azure_repos only; checked below.
     [string]$CollectionUri,
-
-    [Parameter(Mandatory = $true)]
     [string]$Project,
-
-    [Parameter(Mandatory = $true)]
     [string]$RepositoryId,
+
+    # Required for github only: the API base from repository.api_url, and the
+    # owner/name of the repository.
+    [string]$ApiUrl,
+    [string]$Repository,
+
+    # The publishing branch the pull request must have targeted. Required on
+    # both hosts: the resolver refuses a pull request into any other branch.
+    [Parameter(Mandatory = $true)]
+    [string]$TargetBranch,
 
     [Parameter(Mandatory = $true)]
     [string]$MergeCommit,
@@ -41,38 +58,68 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$WorkDir,
 
-    [string]$AccessToken = $env:SYSTEM_ACCESSTOKEN
+    [string]$AccessToken = $env:SYSTEM_ACCESSTOKEN,
+    [string]$GitHubToken = $env:GOVERNANCE_REPOSITORY_TOKEN
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not $AccessToken) {
-    throw "No job access token. Map it into the step with 'env: SYSTEM_ACCESSTOKEN: `$(System.AccessToken)'. Without it this build cannot tell whether its commit arrived through an approved pull request."
+if ($Provider -eq "github") {
+    foreach ($required in @("ApiUrl", "Repository")) {
+        if (-not (Get-Variable -Name $required -ValueOnly)) {
+            throw "-$required is required when -Provider is github."
+        }
+    }
+    if (-not $GitHubToken) {
+        throw "No GitHub token. Map the secret GOVERNANCE-REPOSITORY-TOKEN into the step with 'env: GOVERNANCE_REPOSITORY_TOKEN: `$(GOVERNANCE-REPOSITORY-TOKEN)'. It needs read access to the repository's pull requests. Without it this build cannot tell whether its commit arrived through an approved pull request."
+    }
+}
+else {
+    foreach ($required in @("CollectionUri", "Project", "RepositoryId")) {
+        if (-not (Get-Variable -Name $required -ValueOnly)) {
+            throw "-$required is required when -Provider is azure_repos."
+        }
+    }
+    if (-not $AccessToken) {
+        throw "No job access token. Map it into the step with 'env: SYSTEM_ACCESSTOKEN: `$(System.AccessToken)'. Without it this build cannot tell whether its commit arrived through an approved pull request."
+    }
 }
 
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 $queryFile = Join-Path $WorkDir "pull_request_query.json"
 
-$body = @{
-    queries = @(
-        @{ type = "lastMergeCommit"; items = @($MergeCommit) },
-        @{ type = "commit"; items = @($MergeCommit) }
-    )
-} | ConvertTo-Json -Depth 6
-
-$uri = "$($CollectionUri.TrimEnd('/'))/$($Project.Trim('/'))/_apis/git/repositories/$RepositoryId/pullrequestquery?api-version=7.1"
-$headers = @{
-    Authorization = "Bearer $AccessToken"
-    Accept        = "application/json"
+Write-Host "Resolving commit $MergeCommit to its pull request ($Provider)."
+if ($Provider -eq "github") {
+    $uri = "$($ApiUrl.TrimEnd('/'))/repos/$Repository/commits/$MergeCommit/pulls"
+    $headers = @{
+        Authorization          = "Bearer $GitHubToken"
+        Accept                 = "application/vnd.github+json"
+        "X-GitHub-Api-Version" = "2022-11-28"
+    }
+    $response = Invoke-WebRequest -Method Get -Uri $uri -Headers $headers -UseBasicParsing
 }
+else {
+    $body = @{
+        queries = @(
+            @{ type = "lastMergeCommit"; items = @($MergeCommit) },
+            @{ type = "commit"; items = @($MergeCommit) }
+        )
+    } | ConvertTo-Json -Depth 6
 
-Write-Host "Resolving commit $MergeCommit to its pull request."
-$response = Invoke-WebRequest -Method Post -Uri $uri -Headers $headers -Body $body -ContentType "application/json" -UseBasicParsing
+    $uri = "$($CollectionUri.TrimEnd('/'))/$($Project.Trim('/'))/_apis/git/repositories/$RepositoryId/pullrequestquery?api-version=7.1"
+    $headers = @{
+        Authorization = "Bearer $AccessToken"
+        Accept        = "application/json"
+    }
+    $response = Invoke-WebRequest -Method Post -Uri $uri -Headers $headers -Body $body -ContentType "application/json" -UseBasicParsing
+}
 [System.IO.File]::WriteAllText($queryFile, $response.Content, [System.Text.Encoding]::UTF8)
 
 $stdout = & python -m docs_studio_publish.ado_approval_cli resolve-pull-request `
     --query $queryFile `
     --merge-commit $MergeCommit `
+    --provider $Provider `
+    --target-branch $TargetBranch `
     --json | Out-String
 if ($LASTEXITCODE -ne 0) {
     Write-Host "##vso[task.logissue type=error]This commit cannot be traced to a completed pull request, so there is no governance approval to consume. Publishing is refused. If this was a direct push to the publishing branch, revert it and land the change through a pull request."

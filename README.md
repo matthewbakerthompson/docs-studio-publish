@@ -85,6 +85,15 @@ a "Required template" check keeps the credentials reachable only through that
 template. `pipelines/` is a governed folder, so a toolchain upgrade is reviewed
 like any other governance change.
 
+Which host the governance repository lives on is stated once, in its
+`platform.yaml` (format `platform-profile/1`): `repository.host` is `azure_repos`
+or `github`, with `repository.web_url` or `repository.api_url` for GitHub. The
+pipeline reads the host and the pull-request number from it, so the same template
+serves either. Azure DevOps remains the approval authority on both. The same file
+can carry a top-level `links` block, which turns an artifact into a link to its
+source (placeholders such as `{path}` and `{commit}`) without any address being
+written into this toolchain.
+
 ## Attribution
 
 This repository includes functionality and content copied and adapted with permission from Matthew Baker Thompson's `ArchitectureMethod` repository. See `NOTICE.md`.
