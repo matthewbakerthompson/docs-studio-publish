@@ -15,7 +15,7 @@ metadata:
     architecturemethod.io/canonical-pattern: patterns/PAT-001_standard_api_integration.v1.md
     architecturemethod.io/working-pattern: docs/standards/patterns/PAT-001_standard_api_integration.v1.md
 spec:
-  owner: group:default/ea-platform
+  owner: group:default/<owner-team>
   type: architecture-pattern
   parameters:
     - title: Implementation context
