@@ -107,6 +107,9 @@ class GovernanceManifest:
             rel = self.rel(key)
             if rel:
                 out.append(rel + "/")
+        # The manifest names every other governed path, so it is governed too;
+        # otherwise a pull request that needs no approval could repoint one.
+        out.append(MANIFEST_NAME + "/")
         return tuple(sorted(set(out)))
 
 

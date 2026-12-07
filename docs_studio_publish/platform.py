@@ -82,14 +82,44 @@ def _text(value: Any, key: str) -> str:
     return text
 
 
+def _contained(root: Path, value: str) -> Path:
+    """The profile path, which must stay inside the governance repository.
+
+    The profile decides where the bearer token is sent, so the pointer to it
+    may not reach outside the repository whose changes are approved.
+    """
+    text = value.strip()
+    unix_absolute = text.startswith(("/", "\\"))
+    drive = len(text) > 1 and text[1] == ":" and text[0].isalpha()
+    candidate = (root / text).resolve()
+    root_resolved = root.resolve()
+    if unix_absolute or drive or Path(text).is_absolute() or (
+        candidate != root_resolved and root_resolved not in candidate.parents
+    ):
+        raise PlatformError(
+            f"paths.platform is {value!r}, which is not inside the governance repository; "
+            "it must be a relative path inside it, such as platform.yaml"
+        )
+    return candidate
+
+
 def load_platform(governance_root: os.PathLike | str) -> Platform:
     try:
         manifest = load_manifest(governance_root)
     except GovernanceRepoError as exc:
         raise PlatformError(str(exc)) from exc
-    path = manifest.path("platform")
-    if path is None:
-        raise PlatformError(f"{manifest.root / 'governance.yaml'} sets no paths.platform")
+    raw = manifest.paths.get("platform")
+    if raw in (None, ""):
+        nl = chr(10)
+        raise PlatformError(nl.join([
+            f"{manifest.root / 'governance.yaml'} sets no paths.platform. Add this line under paths: in governance.yaml",
+            "  platform: platform.yaml",
+            "and create platform.yaml at the root of the governance repository with",
+            f"  format: {PLATFORM_FORMAT}",
+            "  repository:",
+            "    host: azure_repos",
+        ]))
+    path = _contained(manifest.root, str(raw))
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except FileNotFoundError as exc:

@@ -130,6 +130,34 @@ class PlatformProfileTests(unittest.TestCase):
         self.assertTrue(approval.is_governance_path("platform.yaml", prefixes))
         self.assertFalse(approval.is_governance_path("platform.yaml.bak", prefixes))
 
+    def test_the_manifest_is_itself_a_governed_path(self):
+        """The pointer to the profile must be governed too, or the profile can be repointed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            prefixes = load_manifest(make_root(tmp)).governed_prefixes()
+        self.assertTrue(approval.is_governance_path("governance.yaml", prefixes))
+
+    def test_a_profile_path_outside_the_governance_root_is_refused(self):
+        for value in ("../elsewhere/platform.yaml", "config/../../platform.yaml", "/etc/platform.yaml",
+                      "C:/elsewhere/platform.yaml"):
+            with self.subTest(value=value):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp) / "gov"
+                    root.mkdir()
+                    (root / "governance.yaml").write_text(
+                        "name: Test\npaths:\n  platform: '" + value + "'\n", encoding="utf-8")
+                    (Path(tmp) / "elsewhere").mkdir()
+                    (Path(tmp) / "elsewhere" / "platform.yaml").write_text(AZURE, encoding="utf-8")
+                    with self.assertRaises(PlatformError) as ctx:
+                        load_platform(root)
+                self.assertIn(value.strip("/"), str(ctx.exception).replace(chr(92), "/"))
+                self.assertIn("inside the governance repository", str(ctx.exception))
+
+    def test_a_missing_paths_platform_message_shows_the_profile_to_add(self):
+        message = self.refused(AZURE, platform_path=None)
+        self.assertIn("platform-profile/1", message)
+        self.assertIn("host: azure_repos", message)
+        self.assertIn("platform: platform.yaml", message)
+
 
 if __name__ == "__main__":
     unittest.main()
