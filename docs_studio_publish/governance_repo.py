@@ -51,7 +51,8 @@ EXPORT_TEMPLATE_FILES: Tuple[Tuple[str, str], ...] = (
 #: reads, and the pipeline files that pin which release of this toolchain
 #: builds it -- the baseline and the head of a pull request are built by the
 #: same release, so a release change is caught here rather than by comparing
-#: their fingerprints.
+#: their fingerprints -- and the platform profile, which says how the gate
+#: resolves pull requests.
 GOVERNED_PATH_KEYS: Tuple[str, ...] = (
     "principles",
     "standards",
@@ -62,6 +63,7 @@ GOVERNED_PATH_KEYS: Tuple[str, ...] = (
     "templates",
     "export_templates",
     "pipelines",
+    "platform",
 )
 
 
