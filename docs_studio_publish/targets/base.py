@@ -42,6 +42,11 @@ class PublishContext:
     # own `governance` block, which wins for that target.
     governance: Mapping[str, Any] = field(default_factory=dict)
 
+    # The build config's top-level `links` block of URL templates. Shared by
+    # every target, so the organization's repository host is named once. A
+    # target section's own templates still win for that target.
+    links: Mapping[str, Any] = field(default_factory=dict)
+
     # Injected by the caller for network targets, so transport stays swappable
     # and tests never reach the network.
     http_client: Any | None = None
