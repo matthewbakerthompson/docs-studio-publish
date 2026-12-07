@@ -346,6 +346,7 @@ class PullRequestResolutionTest(unittest.TestCase):
                 {
                     "pullRequestId": 42,
                     "status": "completed",
+                    "targetRefName": "refs/heads/main",
                     "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT},
                 }
             ]
@@ -353,47 +354,74 @@ class PullRequestResolutionTest(unittest.TestCase):
 
     def test_a_merged_commit_resolves_to_its_pull_request_and_head(self):
         identifier, head = pull_request_for_merge_commit(
-            self._payload(), merge_commit=MERGE_COMMIT
+            self._payload(), merge_commit=MERGE_COMMIT, target_branch="main"
         )
         self.assertEqual(identifier, 42)
         self.assertEqual(head, PR_HEAD_COMMIT)
 
     def test_the_commit_key_is_matched_case_insensitively(self):
         identifier, _ = pull_request_for_merge_commit(
-            self._payload(commit=MERGE_COMMIT.upper()), merge_commit=MERGE_COMMIT
+            self._payload(commit=MERGE_COMMIT.upper()),
+            merge_commit=MERGE_COMMIT,
+            target_branch="main",
         )
         self.assertEqual(identifier, 42)
 
     def test_a_direct_push_resolves_to_nothing_and_fails_closed(self):
         """The whole control against pushing governance content straight to main."""
         with self.assertRaises(EnvironmentApprovalError) as raised:
-            pull_request_for_merge_commit({"results": [{}]}, merge_commit=MERGE_COMMIT)
+            pull_request_for_merge_commit({"results": [{}]}, merge_commit=MERGE_COMMIT, target_branch="main")
         self.assertIn("no completed pull request", str(raised.exception).lower())
 
     def test_two_pull_requests_claiming_one_commit_are_ambiguous(self):
         payload = self._payload(
             entries=[
-                {"pullRequestId": 42, "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}},
-                {"pullRequestId": 43, "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}},
+                {"pullRequestId": 42, "targetRefName": "refs/heads/main", "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}},
+                {"pullRequestId": 43, "targetRefName": "refs/heads/main", "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}},
             ]
         )
         with self.assertRaises(EnvironmentApprovalError):
-            pull_request_for_merge_commit(payload, merge_commit=MERGE_COMMIT)
+            pull_request_for_merge_commit(payload, merge_commit=MERGE_COMMIT, target_branch="main")
 
     def test_the_same_pull_request_reported_by_both_queries_is_not_ambiguous(self):
         """One POST asks lastMergeCommit and commit; both may answer."""
         payload = {
             "results": [
-                {MERGE_COMMIT: [{"pullRequestId": 42, "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}}]},
-                {MERGE_COMMIT: [{"pullRequestId": 42}]},
+                {MERGE_COMMIT: [{"pullRequestId": 42, "targetRefName": "refs/heads/main", "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}}]},
+                {MERGE_COMMIT: [{"pullRequestId": 42, "targetRefName": "refs/heads/main"}]},
             ]
         }
-        identifier, head = pull_request_for_merge_commit(payload, merge_commit=MERGE_COMMIT)
+        identifier, head = pull_request_for_merge_commit(payload, merge_commit=MERGE_COMMIT, target_branch="main")
         self.assertEqual((identifier, head), (42, PR_HEAD_COMMIT))
+
+    def test_a_pull_request_completed_into_another_branch_is_ignored(self):
+        payload = self._payload(
+            entries=[
+                {
+                    "pullRequestId": 42,
+                    "targetRefName": "refs/heads/release",
+                    "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT},
+                }
+            ]
+        )
+        with self.assertRaises(EnvironmentApprovalError) as raised:
+            pull_request_for_merge_commit(payload, merge_commit=MERGE_COMMIT, target_branch="main")
+        self.assertIn("no completed pull request", str(raised.exception).lower())
+
+    def test_an_entry_without_a_target_ref_is_ignored(self):
+        payload = self._payload(
+            entries=[{"pullRequestId": 42, "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT}}]
+        )
+        with self.assertRaises(EnvironmentApprovalError):
+            pull_request_for_merge_commit(payload, merge_commit=MERGE_COMMIT, target_branch="main")
+
+    def test_an_empty_target_branch_is_refused(self):
+        with self.assertRaises(EnvironmentApprovalError):
+            pull_request_for_merge_commit(self._payload(), merge_commit=MERGE_COMMIT, target_branch="")
 
     def test_a_malformed_commit_is_rejected_before_anything_is_searched(self):
         with self.assertRaises(EnvironmentApprovalError):
-            pull_request_for_merge_commit(self._payload(), merge_commit="not-a-sha")
+            pull_request_for_merge_commit(self._payload(), merge_commit="not-a-sha", target_branch="main")
 
 
 class GitHubPullRequestResolutionTest(unittest.TestCase):
@@ -459,24 +487,52 @@ class GitHubPullRequestResolutionTest(unittest.TestCase):
     def test_both_hosts_reach_the_same_decision(self):
         azure_payload = PullRequestResolutionTest._payload(None)
         self.assertEqual(
-            resolve_pull_request("azure_repos", azure_payload, merge_commit=MERGE_COMMIT),
+            resolve_pull_request(
+                "azure_repos", azure_payload, merge_commit=MERGE_COMMIT, target_branch="main"
+            ),
             resolve_pull_request(
                 "github", [self._entry()], merge_commit=MERGE_COMMIT, target_branch="main"
             ),
         )
         with self.assertRaises(EnvironmentApprovalError):
-            resolve_pull_request("azure_repos", {"results": [{}]}, merge_commit=MERGE_COMMIT)
+            resolve_pull_request(
+                "azure_repos", {"results": [{}]}, merge_commit=MERGE_COMMIT, target_branch="main"
+            )
         with self.assertRaises(EnvironmentApprovalError):
             resolve_pull_request("github", [], merge_commit=MERGE_COMMIT, target_branch="main")
+        # Completed into another branch, then pushed to main: both hosts refuse.
+        elsewhere = PullRequestResolutionTest._payload(
+            None,
+            entries=[
+                {
+                    "pullRequestId": 42,
+                    "targetRefName": "refs/heads/release",
+                    "lastMergeSourceCommit": {"commitId": PR_HEAD_COMMIT},
+                }
+            ],
+        )
+        with self.assertRaises(EnvironmentApprovalError):
+            resolve_pull_request(
+                "azure_repos", elsewhere, merge_commit=MERGE_COMMIT, target_branch="main"
+            )
+        with self.assertRaises(EnvironmentApprovalError):
+            resolve_pull_request(
+                "github",
+                [self._entry(base="release")],
+                merge_commit=MERGE_COMMIT,
+                target_branch="main",
+            )
 
     def test_an_unknown_host_is_refused(self):
         with self.assertRaises(EnvironmentApprovalError):
-            resolve_pull_request("bitbucket", [], merge_commit=MERGE_COMMIT)
+            resolve_pull_request("bitbucket", [], merge_commit=MERGE_COMMIT, target_branch="main")
 
-    def _run_cli(self, *extra):
+    def _run_cli(self, *extra, provider="github", payload=None):
         with tempfile.TemporaryDirectory() as tmp:
             query = Path(tmp) / "pulls.json"
-            query.write_text(json.dumps([self._entry()]), encoding="utf-8")
+            query.write_text(
+                json.dumps([self._entry()] if payload is None else payload), encoding="utf-8"
+            )
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = ado_main(
@@ -484,7 +540,7 @@ class GitHubPullRequestResolutionTest(unittest.TestCase):
                         "resolve-pull-request",
                         "--query", str(query),
                         "--merge-commit", MERGE_COMMIT,
-                        "--provider", "github",
+                        "--provider", provider,
                         *extra,
                         "--json",
                     ]
@@ -502,6 +558,15 @@ class GitHubPullRequestResolutionTest(unittest.TestCase):
     def test_the_cli_needs_a_target_branch_for_github(self):
         code, _ = self._run_cli()
         self.assertEqual(code, 2)
+
+
+    def test_the_cli_needs_a_target_branch_for_azure_repos(self):
+        azure = PullRequestResolutionTest._payload(None)
+        code, _ = self._run_cli(provider="azure_repos", payload=azure)
+        self.assertEqual(code, 2)
+        code, out = self._run_cli("--target-branch", "main", provider="azure_repos", payload=azure)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["pull_request_id"], 42)
 
 
 class PromotionGateTest(unittest.TestCase):
@@ -696,6 +761,7 @@ class CommandLineTest(unittest.TestCase):
                     "resolve-pull-request",
                     "--query", str(query),
                     "--merge-commit", MERGE_COMMIT,
+                    "--target-branch", "main",
                     "--json",
                 ]
             )

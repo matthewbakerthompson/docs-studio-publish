@@ -523,12 +523,24 @@ def build_not_required_attestation(
     }
 
 
+def _branch_name(ref: Any) -> str:
+    """A branch name without any `refs/heads/` prefix, for comparing the two spellings."""
+    name = _text(ref)
+    return name[len("refs/heads/"):] if name.startswith("refs/heads/") else name
+
+
 def pull_request_for_merge_commit(
     payload: Mapping[str, Any],
     *,
     merge_commit: str,
+    target_branch: str,
 ) -> Tuple[int, str]:
     """Resolve a commit on `main` back to the pull request that produced it.
+
+    Only a pull request completed into `target_branch` (its `targetRefName`, with
+    any `refs/heads/` prefix ignored) counts, exactly as on GitHub. Otherwise a
+    commit completed into `release` and later pushed to `main` would resolve to
+    that pull request's approval. An entry with no `targetRefName` is skipped.
 
     This is what makes a direct push to `main` fail closed. A commit that no pull
     request completed resolves to nothing here, and the promoting stage stops
@@ -543,6 +555,11 @@ def pull_request_for_merge_commit(
         raise EnvironmentApprovalError(
             "A merge commit SHA is required to resolve the approving pull request.",
             details={"merge_commit": _text(merge_commit)},
+        )
+    branch = _branch_name(target_branch)
+    if not branch:
+        raise EnvironmentApprovalError(
+            "A target branch is required to resolve the approving pull request.",
         )
     if not isinstance(payload, Mapping):
         raise EnvironmentApprovalError("A pull request query response must be a JSON object.")
@@ -563,6 +580,8 @@ def pull_request_for_merge_commit(
                 continue
             for entry in entries:
                 if not isinstance(entry, Mapping):
+                    continue
+                if _branch_name(entry.get("targetRefName")) != branch:
                     continue
                 try:
                     identifier = int(entry.get("pullRequestId"))
@@ -625,12 +644,10 @@ def github_pull_request_for_merge_commit(
         raise EnvironmentApprovalError(
             "A GitHub pull request lookup response must be a JSON list.",
         )
-    branch = _text(target_branch)
-    if branch.startswith("refs/heads/"):
-        branch = branch[len("refs/heads/"):]
+    branch = _branch_name(target_branch)
     if not branch:
         raise EnvironmentApprovalError(
-            "A target branch is required to resolve the approving pull request on GitHub.",
+            "A target branch is required to resolve the approving pull request.",
         )
 
     found: Dict[int, str] = {}
@@ -638,7 +655,7 @@ def github_pull_request_for_merge_commit(
         if not isinstance(entry, Mapping) or not entry.get("merged_at"):
             continue
         base = entry.get("base")
-        if not isinstance(base, Mapping) or _text(base.get("ref")) != branch:
+        if not isinstance(base, Mapping) or _branch_name(base.get("ref")) != branch:
             continue
         if _text(entry.get("merge_commit_sha")).casefold() != wanted:
             continue
@@ -664,15 +681,18 @@ def github_pull_request_for_merge_commit(
 
 
 def resolve_pull_request(
-    host: str, payload: Any, *, merge_commit: str, target_branch: str = ""
+    host: str, payload: Any, *, merge_commit: str, target_branch: str
 ) -> Tuple[int, str]:
     """Resolve a commit to its approving pull request on the named host.
 
     Azure DevOps stays the approval authority on both hosts; only the lookup
-    differs. An unknown host fails closed rather than falling back to one.
+    differs. Both lookups bind the pull request to `target_branch`, so the same
+    commit gets the same decision on either host. An unknown host fails closed rather than falling back to one.
     """
     if host == HOST_AZURE_REPOS:
-        return pull_request_for_merge_commit(payload, merge_commit=merge_commit)
+        return pull_request_for_merge_commit(
+            payload, merge_commit=merge_commit, target_branch=target_branch
+        )
     if host == HOST_GITHUB:
         return github_pull_request_for_merge_commit(
             payload, merge_commit=merge_commit, target_branch=target_branch

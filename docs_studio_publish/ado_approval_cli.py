@@ -37,7 +37,7 @@ from .ado_approval import (
 )
 from .approval import record_approval_decision
 from .errors import PublishError
-from .platform import HOST_AZURE_REPOS, HOST_GITHUB, HOSTS
+from .platform import HOST_AZURE_REPOS, HOSTS
 from .fingerprint import load_publication_fingerprint
 
 
@@ -117,8 +117,6 @@ def _cmd_attest_no_approval(args: argparse.Namespace) -> int:
 
 
 def _cmd_resolve_pull_request(args: argparse.Namespace) -> int:
-    if args.provider == HOST_GITHUB and not args.target_branch.strip():
-        raise ValueError("resolve-pull-request on github needs --target-branch.")
     pull_request_id, source_commit = resolve_pull_request(
         args.provider,
         load_json_document(args.query),
@@ -239,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument(
         "--target-branch",
         default="",
-        help="Branch the pull request merged into; required for github",
+        help="Branch the pull request completed into; required, on both hosts",
     )
     resolve.add_argument("--json", action="store_true", help="Emit structured JSON")
     resolve.set_defaults(func=_cmd_resolve_pull_request)
