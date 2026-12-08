@@ -442,6 +442,28 @@ entities are not emitted at all, and `dependsOn` edges into a withheld entity
 are pruned with it — Backstage rejects an entity referencing something the
 catalog does not contain, so an unpruned edge would fail the whole import.
 
+### Links
+
+The governance repository's `config/publish.config.json` can carry a top-level
+`links` block that turns an artifact into a link back to its source, so no
+repository address is written into this toolchain. (It is not part of
+`platform.yaml`, which accepts only `format` and `repository`.) Each key is a
+URL template:
+
+| Key | Read today by |
+| --- | --- |
+| `source_url_template` | Backstage, as the fallback for `backstage.io/view-url` |
+| `edit_url_template` | Backstage, as the fallback for `backstage.io/edit-url` |
+| `source_at_commit_url_template` | No target yet; reserved for later targets |
+| `backstage_entity_url_template` | No target yet; reserved for later targets |
+
+The placeholders are `{path}`, `{commit}`, `{ref}`, `{version}`, `{kind}`, `{id}`,
+`{id_lower}` and `{name}`. A template that uses any other placeholder, or one the
+target cannot supply, is refused. `{path}` is normalized to forward slashes and
+percent-encoded, so a file name with a space or `#` still makes a working link.
+A target's own template (for example `publishing.backstage.source_url_template`)
+wins over the shared one.
+
 ### auditboard
 
 Only `Adopted` standards become controls. A non-adopted standard is omitted from

@@ -21,6 +21,7 @@ from .evidence import build_evidence, write_evidence
 from .manifest import validate_package
 from .model import load_model
 from .lifecycle import GovernancePolicy
+from .links import LinkTemplates
 from .quality import (
     entity_adoption_gaps,
     evaluate_model_quality,
@@ -580,6 +581,9 @@ def _run_target(args: argparse.Namespace, *, mode: str) -> Dict[str, Any]:
     target = get_target(args.target)
 
     document = read_config_file(args.config)
+    # Validate the shared link templates up front, so a bad block fails before
+    # any target runs.
+    LinkTemplates.from_config(document)
     section, resolution = resolve_target_section(
         load_target_config(args.config, args.target),
         TargetOverride.from_args(args),
@@ -597,6 +601,7 @@ def _run_target(args: argparse.Namespace, *, mode: str) -> Dict[str, Any]:
         evidence_path=_resolve_evidence_path(args, mode=mode),
         overrides={"remote_folder": args.remote_folder},
         governance=document.get("governance") or {},
+        links=document.get("links") or {},
         http_client=http_client,
     )
 

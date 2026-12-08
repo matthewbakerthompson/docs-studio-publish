@@ -241,6 +241,18 @@ Instead:
 | `azure_devops.source_commit_sha` | The pull request's `lastMergeSourceCommit` | An approval granted for revision 1 being spent on the revision 2 that merged |
 | `package.publication_fingerprint.combined_sha256` | Recomputed by this build | Publishing content the approver never saw |
 
+### The same authority on both repository hosts
+
+The approval authority is the Azure DevOps Environment check on either host
+(Azure Repos or GitHub); the segregation-of-duties rule, the evidence and the
+fingerprint binding are identical. Only the pull-request lookup changes. The
+platform profile names the host: on Azure Repos the publishing build asks the
+Pull Request Query API, and on GitHub it asks for the pull requests that contain
+the merge commit, using a read token from the publish variable group. Both
+answers go through the same resolver, which still requires a completed pull
+request into the publishing branch and still yields the head commit the approval
+has to name.
+
 ## The main path
 
 A merge to `main` no longer opens a second governance cycle. It consumes the one

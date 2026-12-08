@@ -85,6 +85,17 @@ a "Required template" check keeps the credentials reachable only through that
 template. `pipelines/` is a governed folder, so a toolchain upgrade is reviewed
 like any other governance change.
 
+Which host the governance repository lives on is stated once, in its
+`platform.yaml` (format `platform-profile/1`): `repository.host` is `azure_repos`
+or `github`, and GitHub needs both `repository.web_url` and `repository.api_url`.
+The pipeline reads the host from it, and the host decides which pipeline variable
+carries the pull-request number (`PullRequestNumber` on GitHub, `PullRequestId`
+on Azure Repos), so the same template serves either. Azure DevOps remains the
+approval authority on both. The profile accepts only `format` and `repository`.
+Links back to the source are a different thing: they go in a top-level `links`
+block of the governance repository's `config/publish.config.json`, not in
+`platform.yaml` (see [`docs/publish_targets.md`](docs/publish_targets.md#links)).
+
 ## Attribution
 
 This repository includes functionality and content copied and adapted with permission from Matthew Baker Thompson's `ArchitectureMethod` repository. See `NOTICE.md`.
@@ -554,7 +565,7 @@ standard to principle and from pattern to standard expressed through
 | Key | Effect |
 | --- | --- |
 | `annotation_prefix` | One prefix for every governance annotation, on a domain the organization controls |
-| `source_url_template`, `edit_url_template` | `backstage.io/view-url` and `edit-url` on each entity, from the record's file path (`{path}`) |
+| `source_url_template`, `edit_url_template` | `backstage.io/view-url` and `edit-url` on each entity, from the record's file path (`{path}`). When unset they fall back to `source_url_template` and `edit_url_template` in the shared top-level `links` block |
 | `docs_url_template` | The record's published page (`{kind}`, `{id}`, `{id_lower}`, `{name}`); a bare `docs_base_url` means the `site` target's pages |
 | `owner_map` | Owner groups as the content writes them, mapped to the organization's Backstage groups |
 | `generate_groups` | `false` once every owner maps, so the catalog stops creating groups of its own |

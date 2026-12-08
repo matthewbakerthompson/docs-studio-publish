@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Mapping
 import yaml
 
 from ..lifecycle import GovernancePolicy, is_adopted, is_retired, status_of
+from ..links import LinkTemplates
 from ..model import load_model
 from .base import (
     MODE_DRY_RUN,
@@ -154,8 +155,14 @@ class BackstageTarget(PublishTarget):
         self._prefix = _clean(cfg.get("annotation_prefix")) or _ANNOTATION_PREFIX
         self._docs_url_template = _clean(cfg.get("docs_url_template"))
         self._docs_base_url = docs_base_url
-        self._source_url_template = _clean(cfg.get("source_url_template"))
-        self._edit_url_template = _clean(cfg.get("edit_url_template"))
+        # The target's own templates win; the shared `links` block fills any
+        # that are empty. Both render through LinkTemplates, so path encoding
+        # applies to either source.
+        shared = LinkTemplates.from_mapping(context.links)
+        self._source_links = LinkTemplates(
+            source_url_template=_clean(cfg.get("source_url_template")) or shared.source_url_template,
+            edit_url_template=_clean(cfg.get("edit_url_template")) or shared.edit_url_template,
+        )
         # Owners map to the organization's own groups, which Backstage loads
         # from the identity provider; generating Groups here would compete with
         # them. Generation stays the default so a bare catalog still resolves.
@@ -346,10 +353,12 @@ class BackstageTarget(PublishTarget):
             # Where the record is authored, so "View source" and "Edit" in
             # Backstage open the governance repository's file. Backstage sets
             # managed-by-location itself and an entity must not.
-            if self._source_url_template:
-                annotations["backstage.io/view-url"] = self._source_url_template.format(path=source_path)
-            if self._edit_url_template:
-                annotations["backstage.io/edit-url"] = self._edit_url_template.format(path=source_path)
+            view_url = self._source_links.render("source_url_template", path=source_path)
+            if view_url:
+                annotations["backstage.io/view-url"] = view_url
+            edit_url = self._source_links.render("edit_url_template", path=source_path)
+            if edit_url:
+                annotations["backstage.io/edit-url"] = edit_url
         if extra_annotations:
             annotations.update({k: v for k, v in extra_annotations.items() if v})
 

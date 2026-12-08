@@ -397,6 +397,110 @@ control by accident. See
 
 ---
 
+## Governance repository on GitHub
+
+Only if the governance repository is on GitHub rather than Azure Repos. Azure
+DevOps still runs the pipeline and still holds the approval; nothing in Phase 4
+is skipped.
+
+1. **Service connection.** Create an Azure Pipelines GitHub service connection
+   for the repository, and have the governance pipeline use it for its
+   `self` repository trigger and its pull-request validation.
+2. **Token.** Add the secret `GOVERNANCE-REPOSITORY-TOKEN` to the
+   `docs-studio-governance-secrets` variable group (the Key Vault-linked group
+   from [4.3](#43-create-the-variable-groups), which is why the name uses dashes
+   and not underscores). Use a fine-grained personal access token with read
+   access to the repository's contents and pull requests, and put a calendar
+   reminder on its expiry like any other credential (1.8). Do not use a GitHub
+   App installation token: it expires after one hour, so every publish after the
+   first hour would be refused. A GitHub App works only if a step mints a fresh
+   installation token on each run. Without the secret the publishing build
+   cannot trace a commit to its pull request and refuses to publish.
+3. **Branch protection.** Apply the same policy as [4.6](#46-apply-the-main-branch-policy)
+   on GitHub: require pull-request reviews, dismiss stale approvals when new
+   commits are pushed, block force pushes, and do not allow bypassing, including
+   for administrators. Require the pipeline's **overall** check, the one that
+   stays pending until the GovernanceApproval stage has finished, and not only
+   the Validate check, so a pull request cannot merge before approval.
+4. **Platform profile.** In `platform.yaml` set `repository.host: github` and
+   give both `repository.web_url` and `repository.api_url`. These are the
+   host's base URLs, not the repository's URL:
+
+   | | `web_url` | `api_url` |
+   | --- | --- | --- |
+   | github.com | `https://github.com` | `https://api.github.com` |
+   | GitHub Enterprise Server | `https://<host>` | `https://<host>/api/v3` |
+
+   (`https://github.com/api/v3` does not work.)
+5. **Which pipeline file.** Use `pipelines/azure-pipelines.yml` or
+   `pipelines/azure-pipelines.github.yml` according to where the *toolchain*
+   repository is hosted (the `resources.repositories` entry that pins the
+   release), not according to the host named in `platform.yaml`.
+
+### First-pull-request verification
+
+On the first pull request and the first publish with a GitHub-hosted governance
+repository, confirm each of these before relying on the gate:
+
+- `System.PullRequest.PullRequestNumber` and `System.PullRequest.SourceCommitId`
+  are populated, and `Build.Reason` is `PullRequest`. (The log of the *Read the
+  platform profile* step shows the number it chose.)
+- `Build.RequestedForEmail` is populated. If it is empty the request step exits 1.
+  It must also be in the same identity form as the approver (the user principal
+  name). If it is not, the separation-of-duties check reads `unresolved` and
+  every approval is refused.
+- In the Publish stage, the artifact download finds the approval on
+  `refs/pull/<number>/merge`.
+
+---
+
+## Upgrading to this release
+
+For an existing Azure Repos adopter moving to the release that introduced the
+platform profile. After the pinned release is bumped, every run, including
+non-pull-request builds on `main`, fails at *Read the platform profile* until the
+governance repository has both of these:
+
+1. `platform.yaml` at the repository root:
+
+   ```yaml
+   format: platform-profile/1
+   repository:
+     host: azure_repos
+   ```
+
+2. `paths.platform: platform.yaml` in `governance.yaml`.
+
+Both files are governed, so the upgrade pull request needs approval like any
+other governance change. The governance repository's change can land before the
+toolchain bump, because the old release ignores both. Also note:
+
+- `resolve-pull-request` now requires `--target-branch`. This matters only to
+  anyone calling it outside the shipped pipeline template.
+- Backstage view and edit URLs are now percent-encoded, so a path with a space or
+  `#` changes its generated link.
+- `GOVERNANCE-REPOSITORY-TOKEN` is not needed on Azure Repos.
+
+---
+
+## Corporate network
+
+Behind a proxy or an internal mirror, nothing in the toolchain needs the public
+internet if these are pointed inward:
+
+- **Python and npm installs.** Point them at an internal index or registry through
+  `pip.ini` (Windows agents) or `pip.conf` (Linux and macOS agents), and
+  `.npmrc`. The lock files are hash-checked, so a mirror cannot
+  substitute a package.
+- **Chrome for Testing.** Set `PUPPETEER_DOWNLOAD_BASE_URL` to an internal
+  mirror, or pre-provision Chrome on the agent.
+- **Pandoc.** Install it from an internal package source.
+
+Afterwards `python -m docs_studio_publish.toolchain --verify --json` confirms
+what was installed.
+
+---
+
 ## Where the detail lives
 
 | Topic | Document |

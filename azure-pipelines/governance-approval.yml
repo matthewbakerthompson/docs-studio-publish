@@ -477,6 +477,37 @@ stages:
             displayName: Run unit tests
             workingDirectory: $(toolchainRoot)
 
+          # Where the governance repository lives is a fact of the platform
+          # profile (platform.yaml), not of this pipeline. The profile says which
+          # host it is on, and that decides which number identifies a pull
+          # request: on Azure Repos it is System.PullRequest.PullRequestId; on
+          # GitHub that variable is an internal id, and the number used in
+          # refs/pull/<n>/merge and in the GitHub UI is PullRequestNumber.
+          # Choosing once here keeps every later step host-neutral.
+          # The approval authority does not change with the host: it is still
+          # the Azure DevOps Environment check. A missing or invalid profile
+          # makes `platform get` exit non-zero, so this step fails the run.
+          # No warnings are logged: a warning on this stage's path would make the
+          # run PartiallySucceeded, which the publishing build rejects.
+          # Variables set here are job-scoped; the steps that read them are in
+          # this same job.
+          - powershell: |
+              $repositoryHost = (python -m docs_studio_publish.platform get repository.host --governance-root "$(governanceRoot)" | Out-String).Trim()
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              if ($repositoryHost -eq "github") {
+                $number = '$(System.PullRequest.PullRequestNumber)'
+              } else {
+                $number = '$(System.PullRequest.PullRequestId)'
+              }
+              # Single quotes above: on a build that is not a pull request the
+              # macro stays literal, and an unexpanded macro is read as empty.
+              if ($number.StartsWith('$' + '(')) { $number = "" }
+              Write-Host "Governance repository host: $repositoryHost"
+              Write-Host "##vso[task.setvariable variable=repositoryHost]$repositoryHost"
+              Write-Host "##vso[task.setvariable variable=pullRequestNumber]$number"
+            displayName: Read the platform profile
+            workingDirectory: $(toolchainRoot)
+
           - powershell: |
               if ("$(Build.Reason)" -ne "PullRequest") {
                 Write-Host "Non-PR build. Skipping changed-path detection."
@@ -808,9 +839,14 @@ stages:
           - powershell: |
               $collectionUri = "$(System.TeamFoundationCollectionUri)".TrimEnd('/')
               $project = "$(System.TeamProject)"
-              $repo = "$(Build.Repository.Name)"
-              $prId = "$(System.PullRequest.PullRequestId)"
-              $pullRequestUrl = "$collectionUri/$project/_git/$repo/pullrequest/$prId"
+              $prId = "$(pullRequestNumber)"
+              $pullRequestUrl = (python -m docs_studio_publish.platform pull-request-url `
+                --governance-root "$(governanceRoot)" `
+                --number $prId `
+                --repository "$(Build.Repository.Name)" `
+                --collection-uri "$(System.TeamFoundationCollectionUri)" `
+                --project "$(System.TeamProject)" | Out-String).Trim()
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
               $author = "$(Build.RequestedForEmail)".Trim()
               if (-not $author) {
@@ -877,7 +913,7 @@ stages:
           - powershell: |
               python -m docs_studio_publish.ado_approval_cli attest-no-approval `
                 --head-fingerprint "$(headFingerprintFile)" `
-                --pull-request-id "$(System.PullRequest.PullRequestId)" `
+                --pull-request-id "$(pullRequestNumber)" `
                 --commit-sha "$(Build.SourceVersion)" `
                 --source-commit "$(System.PullRequest.SourceCommitId)" `
                 --reason no_publication_changes `
@@ -1261,17 +1297,34 @@ stages:
 
                 # Fails closed on a direct push: a commit no pull request
                 # completed has no approval to consume.
+                #
+                # The host and the API base come from the platform profile. On
+                # GitHub the lookup uses a read token from the variable group;
+                # Azure DevOps stays the approval authority either way.
                 - powershell: |
+                    $repositoryHost = (python -m docs_studio_publish.platform get repository.host --governance-root "$(governanceRoot)" | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    $apiUrl = ""
+                    if ($repositoryHost -eq "github") {
+                      $apiUrl = (python -m docs_studio_publish.platform get repository.api_url --governance-root "$(governanceRoot)" | Out-String).Trim()
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    }
                     & "$(toolchainRoot)\scripts\approval\Resolve-ApprovedPullRequest.ps1" `
+                      -Provider $repositoryHost `
+                      -ApiUrl $apiUrl `
+                      -Repository "$(Build.Repository.Name)" `
+                      -TargetBranch "$(Build.SourceBranch)" `
                       -CollectionUri "$(System.TeamFoundationCollectionUri)" `
                       -Project "$(System.TeamProject)" `
                       -RepositoryId "$(Build.Repository.ID)" `
                       -MergeCommit "$(Build.SourceVersion)" `
                       -WorkDir "$(Agent.TempDirectory)/promotion"
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                   displayName: Resolve the pull request that produced this commit
                   workingDirectory: $(toolchainRoot)
                   env:
                     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+                    GOVERNANCE_REPOSITORY_TOKEN: $(GOVERNANCE-REPOSITORY-TOKEN)
 
                 # A pipeline artifact, not a tag and not a file in the repository.
                 # Artifacts on a completed run can only have been written by that
