@@ -12,6 +12,14 @@ its items run together on one line. The build now names its reader explicitly,
 with `lists_without_preceding_blankline`, in the one place every export of source
 markdown takes its argv from.
 
+The same corpus ends some lines in two spaces, markdown's hard line break. Under
+the old reader those breaks were what put each run-together item on a line of
+its own; once the items became a list, each break sat at the very end of a list
+item, and Word shows a break there as an empty line inside the item. CommonMark
+ignores a hard break at the end of a block for exactly that reason, and the build
+now drops it with a Lua filter that every export runs. A break between two lines
+of one paragraph is the author's and stays.
+
 The argv tests need nothing installed. The rendering tests run the pinned pandoc
 for real and read the export back, because the property that matters is what a
 reader of the document sees, and only pandoc can say how pandoc read it.
@@ -19,11 +27,13 @@ reader of the document sees, and only pandoc can say how pandoc read it.
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -75,6 +85,25 @@ A closing paragraph that wraps onto a second line which mentions a range like
 """
 
 
+# Shaped like PAT-007's `**Key decisions**`: the label and every item end in two
+# spaces. The last paragraph keeps a hard break between its two lines, which is
+# the one place a hard break means something.
+TRAILING_BREAKS = (
+    "# Trailing breaks\n"
+    "\n"
+    "**Key decisions**  \n"
+    "- Keep the gateway stateless.  \n"
+    "- Version the contract.  \n"
+    "\n"
+    "A paragraph that ends in a hard break.  \n"
+    "\n"
+    "First line of an address  \n"
+    "Second line of an address\n"
+)
+
+TRAILING_BREAK_FILTER_NAME = "drop_trailing_line_breaks.lua"
+
+
 class RecordedRun:
     """Stand-in for `run_hidden` that records argv instead of spawning anything."""
 
@@ -122,6 +151,18 @@ class ReaderNamedInEveryExportTests(unittest.TestCase):
         ):
             readers = [arg for arg in argv if arg.startswith(("--from", "-f", "--read", "-r"))]
             self.assertEqual(readers, [READER_FLAG], argv)
+
+    def test_every_export_runs_the_trailing_break_filter(self):
+        for argv in (
+            self.export_argv("docx"),
+            self.export_argv("html"),
+            BUILD.branded_html_command("pandoc.exe", Path("doc.md"), Path("doc.html")),
+        ):
+            filters = [arg for arg in argv if arg.startswith("--lua-filter=")]
+            self.assertEqual(len(filters), 1, argv)
+            named = Path(filters[0].split("=", 1)[1])
+            self.assertEqual(named.name, TRAILING_BREAK_FILTER_NAME, argv)
+            self.assertTrue(named.is_file(), named)
 
     def test_input_and_output_keep_their_positions(self):
         # Other tests and tools read argv[1] and argv[3] as the input and output.
@@ -213,6 +254,57 @@ class LabelledListRendersAsAListTests(unittest.TestCase):
 
     def test_html_shared_with_the_pdf(self):
         self.assert_lists_survive(self.read_back("html"))
+
+
+@unittest.skipIf(PANDOC is None, "pandoc is not installed")
+class TrailingLineBreakTests(unittest.TestCase):
+    """A hard break at the end of a block is dropped; one inside a block is kept."""
+
+    def export(self, fmt: str, root: Path) -> Path:
+        source = root / "trailing_breaks.md"
+        source.write_text(TRAILING_BREAKS, encoding="utf-8")
+        out = root / f"trailing_breaks.{fmt}"
+        self.assertEqual(BUILD.branded_pandoc_export(source, out, fmt), f"ok:{fmt}:pandoc")
+        return out
+
+    def test_docx_has_no_paragraph_ending_in_a_break(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with zipfile.ZipFile(self.export("docx", Path(tmp))) as docx:
+                xml = docx.read("word/document.xml").decode("utf-8")
+        # What Word draws as an empty line: a break that is the last run of a
+        # paragraph. List items are paragraphs in WordprocessingML.
+        trailing = re.findall(r"<w:br\s*/>\s*</w:r>\s*</w:p>", xml)
+        self.assertEqual(trailing, [])
+        # The address keeps its break, so the filter did not drop them all.
+        self.assertEqual(len(re.findall(r"<w:br\s*/>", xml)), 1, xml)
+
+    def test_html_shared_with_the_pdf_has_no_block_ending_in_a_break(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            html = self.export("html", Path(tmp)).read_text(encoding="utf-8")
+        body = html.split("<body", 1)[1]
+        self.assertEqual(re.findall(r"<br\s*/?>\s*</(?:p|li)>", body), [])
+        self.assertRegex(body, r"First line of an address<br\s*/?>\s*Second line")
+
+    def test_items_and_text_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.export("docx", Path(tmp))
+            read = run_hidden(
+                [PANDOC, str(out), "-f", "docx", "-t", "json"],
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=120,
+            )
+        blocks = json.loads(read.stdout)["blocks"]
+        bullets = [
+            [_text(item) for item in b["c"]] for b in _blocks(blocks) if b["t"] == "BulletList"
+        ]
+        self.assertIn(["Keep the gateway stateless.", "Version the contract."], bullets)
+        paragraphs = [_text(b["c"]) for b in _blocks(blocks) if b["t"] == "Para"]
+        self.assertIn("Key decisions", paragraphs)
+        self.assertIn("A paragraph that ends in a hard break.", paragraphs)
+        self.assertIn("First line of an address Second line of an address", paragraphs)
 
 
 if __name__ == "__main__":

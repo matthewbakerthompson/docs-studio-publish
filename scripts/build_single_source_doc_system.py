@@ -765,13 +765,21 @@ PDF_ENGINE_TIMEOUT_SECONDS = 300
 # literal leading hyphen escapes it as `\-`.
 PANDOC_MARKDOWN_READER = "markdown+lists_without_preceding_blankline"
 
+# Drops a hard line break (two trailing spaces) left at the very end of a
+# paragraph or list item, which Word draws as an empty line; a break between two
+# lines of one paragraph is kept. The corpus has hundreds of these on list items,
+# and the reader above turned more lines into list items. Part of the toolchain,
+# not of the export templates a governance repository can replace, because it
+# corrects how markdown is read rather than how a document is branded.
+TRAILING_BREAK_FILTER = TOOL_ROOT / "scripts" / "pandoc_filters" / "drop_trailing_line_breaks.lua"
+
 
 def pandoc_source_command(pandoc: str, source_md: Path, out_file: Path) -> List[str]:
     """The argv every pandoc export of source markdown starts from.
 
-    One definition for the DOCX, the HTML and the PDF, so a reader flag cannot
-    reach one export and miss another. Input and output stay at argv[1] and
-    argv[3], where the export tests read them.
+    One definition for the DOCX, the HTML and the PDF, so a reader flag or filter
+    cannot reach one export and miss another. Input and output stay at argv[1]
+    and argv[3], where the export tests read them.
     """
     return [
         pandoc,
@@ -780,6 +788,7 @@ def pandoc_source_command(pandoc: str, source_md: Path, out_file: Path) -> List[
         str(out_file),
         "--standalone",
         f"--from={PANDOC_MARKDOWN_READER}",
+        f"--lua-filter={TRAILING_BREAK_FILTER}",
     ]
 
 
