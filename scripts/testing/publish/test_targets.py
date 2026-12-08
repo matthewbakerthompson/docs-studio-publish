@@ -787,3 +787,35 @@ class BackstageContractTest(unittest.TestCase):
             if entity["kind"] == "Resource":
                 with self.subTest(entity=entity["metadata"]["name"]):
                     self.assertIn(entity["spec"]["owner"].split("/")[-1], groups)
+
+    def publish_with_links(self, config, links):
+        out = self.root / "out"
+        BackstageTarget().publish(
+            PublishContext(target_config=config, links=links, model_path=write_model(self.root), output_dir=out)
+        )
+        entities = []
+        for path in sorted(out.rglob("*.yaml")):
+            entities += [d for d in yaml.safe_load_all(path.read_text(encoding="utf-8")) if isinstance(d, dict)]
+        return self.named(entities, "standard-app-01")["metadata"]["annotations"]
+
+    def test_backstage_uses_the_shared_source_and_edit_links_when_its_own_are_empty(self):
+        annotations = self.publish_with_links(
+            {"annotation_prefix": "governance.example.com", "source_url_template": ""},
+            {
+                "source_url_template": "https://git.example.test/gov?path=/{path}",
+                "edit_url_template": "https://git.example.test/gov/edit?path=/{path}",
+            },
+        )
+        source = annotations["governance.example.com/source-path"]
+        self.assertEqual(annotations["backstage.io/view-url"], f"https://git.example.test/gov?path=/{source}")
+        self.assertEqual(annotations["backstage.io/edit-url"], f"https://git.example.test/gov/edit?path=/{source}")
+
+    def test_backstage_keeps_its_own_link_when_both_are_set(self):
+        annotations = self.publish_with_links(
+            {
+                "annotation_prefix": "governance.example.com",
+                "source_url_template": "https://own.example.test/{path}",
+            },
+            {"source_url_template": "https://git.example.test/gov?path=/{path}"},
+        )
+        self.assertTrue(annotations["backstage.io/view-url"].startswith("https://own.example.test/"))

@@ -15,7 +15,7 @@ Configuration (in doc_system_config.v1.json):
         "environment": "production",
         "tenant_id": "...",
         "client_id": "...",
-        "site_url": "https://org.sharepoint.com/sites/architecture",
+        "site_url": "https://<tenant>.sharepoint.com/sites/<site>",
         "document_library": "Enterprise Architecture",
         "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
         "remote_folder": "Architecture/Published"
