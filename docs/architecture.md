@@ -23,43 +23,8 @@ every consuming system.
   [`setup_checklist.md`](setup_checklist.md).
 - For decisions recorded on their own, such as the PDF export engine, see
   [`decisions/`](decisions/README.md).
-- For what this system was split out of, and what still lives there, see
-  [`inherited_system_comparison.md`](inherited_system_comparison.md).
-
-### Where this system came from, and what is still on the other side
-
-This repository was **split out of** the `ArchitectureMethod` repository
-("ArchPort"). The rest of this document describes the build, the contract, and
-the publish targets as though they were the whole system. They are not, and two
-facts change how the diagrams below should be read.
-
-**ArchPort has the authoring application.** `ui/docs_studio.html`,
-`ui/docs_studio.js` and `ui/docs_studio.css`, served by
-`scripts/archport_studio_server.py`, are a Docs Studio editor built on Quill: it
-edits standards as markdown or WYSIWYG, creates documents from templates,
-inserts reusable chunks, runs a metadata guard before saving, exports single
-documents and domain packages, and writes files back to disk through
-`POST /api/docs/file`.
-
-**The two are already integrated, and were before this repository existed.**
-ArchPort's `scripts/sharepoint_connector.py:51` imports
-`docs_studio_publish.cli` and forwards to it, so ArchPort's server already
-consumes this package as a library for SharePoint publishing. The integration
-point is not hypothetical and did not have to be invented.
-
-**This repository has no editor today. That is a known gap, not a design
-choice.** Authoring here is editing markdown in an IDE, and nothing in the
-architecture was arranged to make that so. Extracting the editor into this
-repository is planned work; see
-[`inherited_system_comparison.md`](inherited_system_comparison.md) §6.
-
-One thing this document should not be read as claiming: branded DOCX, PDF and
-HTML exports are **not** a contribution of this repository. ArchPort already
-drove pandoc with the same `reference.docx` and `export_template.html`. What is
-new here is that the toolchain is **pinned** and the pin is a governed input,
-that diagrams are **rendered** rather than shipped as fence source, and that the
-build **reports the export route** each format took. Those three are real and
-are described in section 4; the branding is inherited.
+- For the local authoring surface, `author`, see section 4.2a of
+  [`operations_guide.md`](operations_guide.md).
 
 ### A note on the diagrams
 
@@ -1156,12 +1121,12 @@ for the citations and the full list of what could not be verified.
 
 ## 11. Known Gaps
 
-- **There is no authoring surface in this repository.** Editing a standard,
-  creating one from a template, authoring a reusable chunk, running the metadata
-  guard interactively, and exporting a single document on demand are all things
-  ArchPort's Docs Studio does and nothing here does. `cli build` and
-  `cli quality` cover the batch cases only. This is a gap, not a decision — see
-  [the note at the top of this document](#where-this-system-came-from-and-what-is-still-on-the-other-side).
+- **The authoring surface edits fields, not text.** `author` browses the
+  corpus and edits the frontmatter the build reads (section 4.2a of
+  [`operations_guide.md`](operations_guide.md)). Editing a document's body,
+  creating one from a template, authoring a reusable chunk and exporting a
+  single document on demand are not built; `cli build` and `cli quality` cover
+  the batch cases.
 - Live SharePoint publishing is disabled until `tenant_id`, `client_id`, and
   `site_url` are populated in the build config, for both `publishing.sharepoint`
   and `publishing.sharepoint_site` — and until the app registration, grants,

@@ -4,11 +4,10 @@ Two things live here, and they are together because one is meaningless without
 the other: the list of directories this surface will show, and the function that
 decides whether a requested path is inside one of them.
 
-**Seventeen roots, not twenty-nine.** The plan's section 2.2 audited ArchPort's
-twenty-five server-side keys and twenty-nine sidebar options against this
-repository's tree and kept the ones that exist here and hold governance content.
-Dropped: the six `enterprise_docs` types and the legacy standards tree, because
-those directories do not exist here; `ea_reference`, because it holds content
+**Seventeen roots.** Each is a directory a governance repository has and that
+holds governance content. Left out: the six `enterprise_docs` types and the
+legacy standards tree, because those directories do not exist here;
+`ea_reference`, because it holds content
 already marked for regeneration or deletion; and the generated build output,
 because browsing build output from an authoring surface is how someone ends up
 editing a generated file. Deferred: templates, fragments, the duplicate chunk
@@ -16,21 +15,17 @@ key, and the export templates -- the last of which must stay unreadable-for-writ
 forever, because every file in it is covered by `presentation_sha256`.
 
 The roots are declared once, here, and served to the front end from
-`/api/model`. ArchPort declared them twice -- once in `_docs_scope_map` and once
-as `<option>` elements -- which is why its sidebar and its server disagreed
-about whether `ea_reference` existed.
+`/api/model`, so the sidebar and the server cannot disagree about whether a
+root exists.
 
-**Containment resolves first and checks second.** `resolve_repo_path` is ported
-from ArchPort's `_resolve_docs_path`
-(`scripts/archport_studio_server.py:168-181`) with its shape intact, because the
-order is the part hand-written path validators get wrong: it resolves the
-candidate and *then* asks whether the resolved path is inside an allowed root,
-so `..` segments and symlinks that escape are caught after resolution rather
-than by pattern-matching before it. Two additions, both from the plan's section
-5.2: the suffix allowlist is applied here rather than only to listings, and the
-cases the audit could only reason about -- `..`, `C:\\`, `//server/share`, a path
-resolving onto a root rather than under it -- are covered by tests in
-`scripts/testing/authoring/`.
+**Containment resolves first and checks second.** `resolve_repo_path` keeps
+that order because it is the part hand-written path validators get wrong: it
+resolves the candidate and *then* asks whether the resolved path is inside an
+allowed root, so `..` segments and symlinks that escape are caught after
+resolution rather than by pattern-matching before it. Two more rules: the
+suffix allowlist is applied here rather than only to listings, and the edge
+cases -- `..`, `C:\\`, `//server/share`, a path resolving onto a root rather
+than under it -- are covered by tests in `scripts/testing/authoring/`.
 
 **Write scope is narrower than read scope, and it is narrower by one root.**
 Everything under the sixteen EA foundation roots is writable, because those hold
@@ -267,17 +262,17 @@ def write_roots(repo_root: Path) -> List[Path]:
 def resolve_repo_path(repo_root: Path, rel_path: str, *, for_write: bool = False) -> Path | None:
     """Resolve a repository-relative path, or None if it is out of scope.
 
-    Ported from ArchPort's `_resolve_docs_path` with the order of operations
-    preserved: normalise separators, refuse absolute paths and anything carrying
-    a drive or scheme colon, resolve, and only then test containment against the
-    allowed roots. A path that resolves onto a root directory rather than under
-    it is contained by the same rule ArchPort used, and is refused a step later
-    by the suffix allowlist, since a directory has no `.md` suffix.
+    The order of operations is the safeguard: normalise separators, refuse
+    absolute paths and anything carrying a drive or scheme colon, resolve, and
+    only then test containment against the allowed roots. A path that resolves
+    onto a root directory rather than under it is contained by the same rule,
+    and is refused a step later by the suffix allowlist, since a directory has
+    no `.md` suffix.
 
     `for_write` narrows the roots to the writable ones and is the whole of the
     read/write scope split. Note that the suffix allowlist applies on both
-    paths: ArchPort applied its equivalent to listings only, so its editor could
-    write a `.json` into a directory the build parses as markdown.
+    paths. Applied to listings only, it would let a save write a `.json` into
+    a directory the build parses as markdown.
     """
     raw = str(rel_path or "").strip().replace("\\", "/")
     if not raw or raw.startswith("/") or ":" in raw:

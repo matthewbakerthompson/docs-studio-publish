@@ -1,12 +1,11 @@
 """Markdown to HTML, in Python, so that nothing has to be vendored.
 
-The plan's section 5.4 kept `marked` for preview and its section 7.5 worked out
-that it would have to be vendored -- checked in with a recorded version, upstream
-URL, licence and hash, plus a test that the hash still matches and a test that no
-served asset points at a URL. That is the cost of one library. Rendering here
-removes the cost entirely: no third-party JavaScript is vendored, nothing is
-fetched, `presentation_sha256` has nothing new to consider, and the surface works
-with scripting disabled for everything except interaction.
+Previewing with `marked` would mean vendoring it -- checked in with a recorded
+version, upstream URL, licence and hash, plus a test that the hash still matches
+and a test that no served asset points at a URL. That is the cost of one
+library. Rendering here removes the cost entirely: no third-party JavaScript is
+vendored, nothing is fetched, `presentation_sha256` has nothing new to consider,
+and the surface works with scripting disabled for everything except interaction.
 
 It also buys a property a client-side renderer cannot offer. **Authored HTML is
 escaped, never passed through.** `marked` emits raw HTML from markdown by

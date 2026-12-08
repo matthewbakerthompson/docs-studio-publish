@@ -1,14 +1,14 @@
 """The form, declared once: which frontmatter keys an author may set, and how.
 
-This is the surface phase 2 exists for. ArchPort's editor could not change a
+This is the surface phase 2 exists for. A prose editor cannot change a
 frontmatter key, and every field the adoption decision turns on -- `owner`,
 `evidence_types`, `verification_summary`, `severity`, and `status` itself -- is a
 frontmatter key. So the primary editing surface here is a form over the model's
 fields rather than a pane of prose.
 
 Declared as data, in one place, for the same reason the browsable roots are:
-ArchPort declared its roots twice and its sidebar and its server disagreed about
-whether one of them existed. The server validates against this table, the front
+a list declared twice drifts, until a sidebar and a server disagree about
+whether an entry exists. The server validates against this table, the front
 end renders from this table, and neither holds its own copy.
 
 Three decisions in the table are worth reading as decisions.
@@ -22,10 +22,9 @@ Everything else follows.
 **`supported_by_patterns` is not offered.** `APP-01` declares it and nothing
 reads it: the build's parse takes `supported_by_pattern_ids` from traceability,
 not from this key, so an author who edited it would be typing into a field with
-no effect anywhere. The plan's open question 4 asked whether the form should
-offer it, and offering an unread field is worse than not offering it. It stays
-visible in the authored-frontmatter panel, labelled as read by nothing, so the
-answer is on screen rather than only in this comment.
+no effect anywhere. Offering an unread field is worse than not offering it. It
+stays visible in the authored-frontmatter panel, labelled as read by nothing,
+so the answer is on screen rather than only in this comment.
 
 **Patterns have no form.** A pattern's metadata is a bold definition list in its
 body (`parsing.parse_pattern_file`), not frontmatter, so there is no key to edit
