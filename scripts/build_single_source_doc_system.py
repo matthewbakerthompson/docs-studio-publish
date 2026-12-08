@@ -748,6 +748,40 @@ def resolve_pdf_engine(preferred: str | None = None) -> tuple[str | None, str | 
 PANDOC_TIMEOUT_SECONDS = 300
 PDF_ENGINE_TIMEOUT_SECONDS = 300
 
+# The markdown dialect source documents are read in: pandoc's own, plus one
+# extension. The corpus writes a list directly under a bold label --
+# `**Use this pattern when**` and a `- ` item on the very next line -- and
+# pandoc's default reader requires a blank line before a list, so it read the
+# label and every item as one paragraph and each export showed them run
+# together. `lists_without_preceding_blankline` reads them the way the author,
+# the authoring preview and CommonMark renderers such as GitHub's do.
+#
+# Named rather than left to pandoc's guess from the `.md` suffix, so the dialect
+# is part of the argv this repository controls. Its cost is the other reading
+# of the same rule: a wrapped paragraph line that happens to start with `- ` or
+# `1. ` now starts a list. When the extension was added, every markdown file in
+# the governance corpus was read both ways, and the only paragraphs that changed
+# were a lead-in followed by the list its author wrote. An author who means a
+# literal leading hyphen escapes it as `\-`.
+PANDOC_MARKDOWN_READER = "markdown+lists_without_preceding_blankline"
+
+
+def pandoc_source_command(pandoc: str, source_md: Path, out_file: Path) -> List[str]:
+    """The argv every pandoc export of source markdown starts from.
+
+    One definition for the DOCX, the HTML and the PDF, so a reader flag cannot
+    reach one export and miss another. Input and output stay at argv[1] and
+    argv[3], where the export tests read them.
+    """
+    return [
+        pandoc,
+        str(source_md),
+        "-o",
+        str(out_file),
+        "--standalone",
+        f"--from={PANDOC_MARKDOWN_READER}",
+    ]
+
 
 def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[str]:
     """The pandoc argv that renders the branded HTML.
@@ -761,7 +795,7 @@ def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[s
     the HTML in a separate process where a linked stylesheet path need not
     resolve.
     """
-    cmd = [pandoc, str(source_md), "-o", str(out_html), "--standalone"]
+    cmd = pandoc_source_command(pandoc, source_md, out_html)
     if EXPORT_HTML_TEMPLATE.exists():
         cmd += [f"--template={EXPORT_HTML_TEMPLATE}"]
     if EXPORT_CSS.exists():
@@ -877,7 +911,7 @@ def branded_pandoc_export(
     if fmt == "html":
         cmd = branded_html_command(pandoc, source_md, out_file)
     else:
-        cmd = [pandoc, str(source_md), "-o", str(out_file), "--standalone"]
+        cmd = pandoc_source_command(pandoc, source_md, out_file)
         if fmt == "docx" and REFERENCE_DOCX.exists():
             cmd += [f"--reference-doc={REFERENCE_DOCX}"]
             cmd += ["--toc", "--toc-depth=3"]
