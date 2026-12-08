@@ -2,7 +2,6 @@
 Template engine for the single-source documentation system.
 
 Capabilities:
-  - YAML frontmatter parsing and extraction
   - {{chunk:CHUNK-ID}} reusable chunk insertion via registry
   - {{variable}} substitution from frontmatter + global config
   - {{include:path/to/fragment.md}} for reusable fragment inlining
@@ -23,56 +22,11 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-
-def _parse_frontmatter(text: str) -> Tuple[Dict[str, Any], str]:
-    """Extract YAML frontmatter and return (metadata_dict, body_text).
-
-    Uses a minimal parser to avoid hard dependency on PyYAML at import time,
-    but will prefer PyYAML if available for full YAML support.
-    """
-    stripped = text.lstrip()
-    if not stripped.startswith("---"):
-        return {}, text
-
-    end_match = re.search(r"\n---\s*\n", stripped[3:])
-    if not end_match:
-        return {}, text
-
-    fm_block = stripped[3: 3 + end_match.start()]
-    body = stripped[3 + end_match.end():]
-
-    try:
-        import yaml
-        meta = yaml.safe_load(fm_block)
-        if not isinstance(meta, dict):
-            meta = {}
-    except ImportError:
-        meta = _mini_yaml_parse(fm_block)
-
-    return meta, body
-
-
-def _mini_yaml_parse(block: str) -> Dict[str, Any]:
-    """Minimal key: value parser for simple YAML frontmatter."""
-    result: Dict[str, Any] = {}
-    for line in block.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if ":" not in line:
-            continue
-        key, _, value = line.partition(":")
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if value.lower() in ("true", "yes"):
-            result[key] = True
-        elif value.lower() in ("false", "no"):
-            result[key] = False
-        elif re.match(r"^-?\d+$", value):
-            result[key] = int(value)
-        else:
-            result[key] = value
-    return result
+# Frontmatter is model data, so the parser belongs with the rest of the corpus
+# parsing rather than here. Imported rather than copied: a template engine that
+# read frontmatter differently from the build would be a second answer to what
+# a document declares.
+from docs_studio_publish.parsing import _parse_frontmatter
 
 
 def _deep_get_raw(data: Dict[str, Any], dotted_key: str, default: Any = None) -> Any:
@@ -138,6 +92,14 @@ class TemplateEngine:
     ) -> Tuple[str, Dict[str, Any]]:
         """Process raw markdown text."""
         meta, body = _parse_frontmatter(text)
+        if not meta:
+            # A document without frontmatter (a pattern, an enterprise document)
+            # gives its fields as `**Field**: value` lines.
+            meta = {re.sub(r"[^a-z0-9]+", "_", k.strip().lower()).strip("_"): v.strip().strip("`")
+                    for k, v in re.findall(r"(?m)^[ \t]*(?:[-*][ \t]+)?\*\*([^*\r\n]+)\*\*:[ \t]*(.*?)[ \t]*$", body)
+                    if v.strip()}
+            if "owner" not in meta and meta.get("owner_group"):
+                meta["owner"] = meta["owner_group"]
         resolved_body = self._resolve_chunks(body, source_dir or Path("."), depth=0)
         resolved_body = self._resolve_includes(resolved_body, source_dir or Path("."), depth=0)
         resolved_body = self._resolve_foreach(resolved_body, meta)

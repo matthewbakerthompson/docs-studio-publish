@@ -1,0 +1,43 @@
+# The installer and the build backend, pinned for the same reason everything
+# else is: they are fetched from the network on every CI run.
+#
+# `pip install -e .` normally builds the project in an isolated environment that
+# pip populates by downloading whatever satisfies `[build-system] requires` at
+# that moment -- an unpinned, unhashed fetch in the middle of an otherwise
+# hash-checked install. Installing these first and then passing
+# `--no-build-isolation` removes that fetch entirely.
+#
+# pip itself is pinned because the resolver is part of what makes an install
+# reproducible. `pip install --upgrade pip` takes whatever shipped this week.
+#
+# Compiled to build.txt by scripts/tools/lock_dependencies.py --compile.
+#
+# These bounds were held back deliberately for a while, on the argument that the
+# software that installs software cannot be verified from a developer machine:
+# its failure mode is a pipeline that no longer builds, and
+# `python scripts/verify.py` never exercises it because it does not reinstall the
+# project. That argument was correct and it has been answered rather than
+# overruled. `scripts/tools/verify_locked_environment.py` builds a throwaway
+# interpreter, installs these pins into it with `--require-hashes`, builds the
+# project against them with `--no-build-isolation`, and then runs the whole
+# verification cycle through the result. The bump below was taken only after
+# that run came back clean, so the pins are tested rather than assumed.
+#
+# The floors are security floors and the reason they are this high is worth
+# recording, because the old note understated it. pip 25.3 carries six
+# advisories, not one: CVE-2026-1703 (fixed in 26.0), CVE-2026-3219 and
+# CVE-2026-6357 (26.1), CVE-2026-8643 (26.1.2) and CVE-2026-13346 (26.2). A bump
+# to 26.1.2, which is what the previous note proposed, would have left the last
+# of those open. setuptools 80.10.2 carries CVE-2026-59890, fixed in 83.0.0.
+#
+# setuptools 81 removed `setup.py install` and `easy_install`. Nothing here uses
+# either: the project is built declaratively through `setuptools.build_meta`
+# from `[tool.setuptools.packages.find]`, which is why crossing three majors was
+# testable in one run rather than a migration.
+#
+# The ceiling on setuptools has to stay in step with `[build-system] requires`
+# in pyproject.toml. That range is the compatibility statement and keeps its
+# lower bound; this one is what a reproducible build actually resolves.
+pip>=26.2,<27
+setuptools>=83,<84
+wheel>=0.43,<1

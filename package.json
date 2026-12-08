@@ -1,0 +1,37 @@
+{
+  "name": "docs-studio-publish-node-toolchain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node build tooling for docs-studio-publish. Diagram rendering only.",
+  "license": "UNLICENSED",
+  "//": [
+    "THIS FILE IS GOVERNED. It and package-lock.json are in DEFAULT_PRESENTATION_PATHS, so",
+    "editing either moves presentation_sha256 and requires governance approval, exactly as",
+    "editing export.css does. That is because mermaid-cli renders the diagrams in the",
+    "published pattern DOCX and PDF: a bump here redraws figures in approved documents",
+    "without changing a word of their text. ADR 0006 records this, and reverses the finding",
+    "in ADR 0004 that put mermaid-cli outside the governance boundary -- that reasoning was",
+    "sound while diagrams only ever reached gitignored artifacts/, and stopped being sound",
+    "when they started reaching readers.",
+    "pagedjs-cli is deliberately ABSENT from this file, and its absence is load-bearing.",
+    "It is pinned in docs/single_source/export_templates/export_toolchain.v1.json, which",
+    "presentation_sha256 also covers, so bumping it requires governance approval. Declaring",
+    "it here as well would create a second place that can disagree about which renderer",
+    "paginates every published PDF -- the exact failure the toolchain declaration was built",
+    "to eliminate. scripts/testing/tooling/test_node_toolchain.py asserts it stays absent.",
+    "The same rule runs the other way for mermaid-cli: its version is named HERE and",
+    "nowhere else, because npm has to read it from here to install it. The toolchain",
+    "declaration must never gain a diagram engine role; test_render_reproducibility.py",
+    "asserts it does not.",
+    "puppeteer is declared explicitly rather than left to mermaid-cli's peer range, because",
+    "the puppeteer version selects the Chrome for Testing build that rasterises every",
+    "diagram. Install with `npm ci`, never `npm install`, so package-lock.json is obeyed."
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "11.16.0",
+    "puppeteer": "25.8.0"
+  }
+}

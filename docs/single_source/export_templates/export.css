@@ -348,6 +348,28 @@ pre code {
   font-size: inherit;
 }
 
+/* ── Diagrams ────────────────────────────────────────────────────
+   A mermaid fence is rendered to SVG and inlined here as a <figure>, so what a
+   reader of the PDF sees is a picture rather than the instructions for drawing
+   one. See docs_studio_publish/diagrams.py and ADR 0006.
+
+   The width rule is required, not cosmetic. The diagram config sets
+   `useMaxWidth: false`, which makes mermaid write an absolute pixel width onto
+   the root element -- correct for the raster route, and wider than the print
+   column for several of these diagrams. Overriding it in CSS scales the vector
+   to the text measure instead of letting it run off the page. */
+figure.mermaid-diagram {
+  margin: 1.4em 0;
+  text-align: center;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+figure.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
 /* ── Blockquotes / Callouts ──────────────────────────────────── */
 blockquote {
   margin: 1.2em 0;

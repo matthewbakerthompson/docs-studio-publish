@@ -1,0 +1,171 @@
+# Record what was published, keep the record, and prove the record is intact.
+#
+# Runs at the end of the Publish stage, after the gate and after the upload.
+# Nothing here can influence whether a publish happens: by the time these steps
+# run, `evaluate-promotion` has already decided and the bytes are already in
+# SharePoint. That ordering is the point. A record that could gate a publish
+# would be a second input the gate trusts, and the gate deliberately trusts
+# nothing except a fingerprint it recomputed itself.
+#
+# The register answers the question an auditor asks first -- "what was the
+# published population on this date, and prove it" -- without anybody running
+# the code in this repository. See docs/publication_register.md.
+#
+# Why the register is appended to rather than rebuilt
+# ---------------------------------------------------
+# Each record carries the digest of the record before it, so the chain is what
+# makes a deletion visible. That means this stage needs the previous register,
+# and it gets it from the previous `main` run's artifact. Two things make that
+# safe where it would not be for approval evidence:
+#
+#   * the register is never read by a control, so a wrong one cannot authorize
+#     anything -- the worst case is a broken chain, which `verify` reports;
+#   * the durable copy in the evidence archive is the authoritative one, and a
+#     disagreement between it and the artifact is itself detectable.
+#
+# It is also why the download below sets `allowFailedBuilds: true`, where the
+# `governance-approval` download in the Publish stage must not. A `main` run
+# that published and then failed on an unrelated step still produced a real
+# register entry, and skipping it would break the chain for every run after it.
+
+parameters:
+  - name: registerDir
+    type: string
+  - name: priorRegisterDir
+    type: string
+  - name: configPath
+    type: string
+  - name: modelPath
+    type: string
+  - name: fingerprintFile
+    type: string
+  - name: approvalEvidenceFile
+    type: string
+  - name: publishEvidenceFile
+    type: string
+  - name: pullRequestId
+    type: string
+  - name: mergeSourceCommit
+    type: string
+  - name: runUrl
+    type: string
+
+  # The organization's policy call, not this pipeline's. When true, a register that
+  # cannot be copied to the durable archive fails the run. It never blocks the
+  # publish itself -- by this point there is nothing left to withhold. The
+  # decision that *can* block a publish is the preflight step, which runs before
+  # the upload; see docs/publication_register.md.
+  # A string rather than a boolean so the caller can drive it from a pipeline
+  # variable an operator can override at queue time. It is compared against
+  # "true" in PowerShell, so anything else -- including an unexpanded variable --
+  # reads as "do not require", which is the state that leaves a red build for the
+  # archive rather than a red build for a typo.
+  - name: requireArchive
+    type: string
+    default: "false"
+
+steps:
+  # Absent on the first ever publish, and that is a legitimate state: the record
+  # written then is the genesis of the chain and says so. continueOnError leaves
+  # the run marked "succeeded with issues" in that case, which is the honest
+  # signal -- something the register expected to find was not there.
+  - task: DownloadPipelineArtifact@2
+    displayName: Download the register as it stood before this publish
+    continueOnError: true
+    inputs:
+      buildType: specific
+      project: "$(System.TeamProjectId)"
+      definition: "$(System.DefinitionId)"
+      buildVersionToDownload: latestFromBranch
+      branchName: "refs/heads/main"
+      artifactName: publication-register
+      targetPath: "${{ parameters.priorRegisterDir }}"
+      allowPartiallySucceededBuilds: true
+      allowFailedBuilds: true
+
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+      New-Item -ItemType Directory -Path "${{ parameters.registerDir }}" -Force | Out-Null
+      if (Test-Path "${{ parameters.priorRegisterDir }}") {
+          Copy-Item -Path "${{ parameters.priorRegisterDir }}/*" -Destination "${{ parameters.registerDir }}" -Recurse -Force
+          $records = @(Get-ChildItem -Path "${{ parameters.registerDir }}/records" -Filter *.json -ErrorAction SilentlyContinue)
+          Write-Host "Carried forward $($records.Count) existing register record(s)."
+      } else {
+          Write-Host "No previous register was found. This publish will open the chain as its genesis record."
+      }
+    displayName: Seed the register from the previous publish
+
+  # always(), because a publish that failed halfway is exactly the case the
+  # register has to be able to explain. The command writes an attempt rather than
+  # a publication when the publish did not complete, and exits non-zero so the
+  # run is red either way.
+  - powershell: |
+      python -m docs_studio_publish.register_cli record `
+        --register-dir "${{ parameters.registerDir }}" `
+        --head-fingerprint "${{ parameters.fingerprintFile }}" `
+        --approval-evidence "${{ parameters.approvalEvidenceFile }}" `
+        --model "${{ parameters.modelPath }}" `
+        --config "${{ parameters.configPath }}" `
+        --publish-evidence "${{ parameters.publishEvidenceFile }}" `
+        --pull-request-id "${{ parameters.pullRequestId }}" `
+        --last-merge-source-commit "${{ parameters.mergeSourceCommit }}" `
+        --commit-sha "$(Build.SourceVersion)" `
+        --branch "$(Build.SourceBranch)" `
+        --repository "$(Build.Repository.Name)" `
+        --run-id "$(Build.BuildId)" `
+        --run-url "${{ parameters.runUrl }}" `
+        --json
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "##vso[task.logissue type=error]This run did not produce a publication register entry. Either the publish did not complete, or the approval this build was publishing under does not hold. An attempt record naming the reason has been written to the register so the gap is explained rather than silent."
+        exit $LASTEXITCODE
+      }
+    displayName: Record this publication in the register
+    condition: always()
+
+  # Recomputes every digest and every back-link across the whole register, not
+  # only the record just written. A chain that broke three publishes ago is worth
+  # finding on the next run rather than during an audit.
+  - powershell: |
+      python -m docs_studio_publish.register_cli verify `
+        --register-dir "${{ parameters.registerDir }}" `
+        --json
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "##vso[task.logissue type=error]The publication register does not verify. A record's digest, its back-link, or its recorded population disagrees with its contents, which means the register has been altered or a record has been removed. The problems are named in the output above."
+        exit $LASTEXITCODE
+      }
+    displayName: Verify the register chain
+    condition: always()
+
+  # Published before the archive upload is attempted, so a register exists
+  # somewhere even when the durable copy fails.
+  - task: PublishPipelineArtifact@1
+    displayName: Publish the publication register
+    condition: always()
+    inputs:
+      targetPath: "${{ parameters.registerDir }}"
+      artifact: "publication-register"
+      publishLocation: "pipeline"
+
+  - powershell: |
+      $archiveArgs = @(
+        "-m", "docs_studio_publish.register_cli", "archive",
+        "--register-dir", "${{ parameters.registerDir }}",
+        "--config", "${{ parameters.configPath }}",
+        "--json"
+      )
+      # Passed through the environment rather than composed by a template
+      # expression, because a conditional insertion cannot be spliced into the
+      # middle of a script body and a half-expanded command line is a worse
+      # failure than a branch.
+      if ($env:REQUIRE_EVIDENCE_ARCHIVE -eq "true") { $archiveArgs += "--require" }
+
+      python $archiveArgs
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "##vso[task.logissue type=error]The publication register was not copied to the durable evidence archive. The register still exists as this run's publication-register artifact, so nothing is lost yet -- but that copy inherits pipeline retention, which is measured in days and not in years. Fix the archive configuration in docs/single_source/doc_system_config.v1.json, or create the library described in docs/publication_register.md."
+        exit $LASTEXITCODE
+      }
+    displayName: Copy the register to the durable evidence archive
+    condition: always()
+    env:
+      SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
+      REQUIRE_EVIDENCE_ARCHIVE: ${{ parameters.requireArchive }}

@@ -1,0 +1,141 @@
+# Reject a governance variable that is empty or was never substituted.
+#
+# The failure this exists to stop is quiet. An undeclared Azure DevOps variable
+# is not an error: `$(APPROVER_GROUP)` simply stays in the string, and the literal
+# text "$(APPROVER_GROUP)" then reaches a command as data. The approval request
+# went out naming a group that does not exist, the pipeline went green, and the
+# only evidence was a field in a JSON file nobody reads until an audit.
+#
+# So both symptoms are checked, because they come from different mistakes:
+#
+#   * still a macro  -- the variable group is not linked to this pipeline, or the
+#     name is misspelled. Nothing substituted it.
+#   * empty          -- the group is linked and the value was never set, or the
+#     Key Vault secret is missing or its access policy denies this pipeline.
+#
+# Values arrive through `env:` rather than being interpolated into the script
+# body. That keeps secrets out of the script text, and it works for the macro
+# check too: an undeclared variable mapped into `env:` sets the environment
+# variable to the literal macro, which is exactly what is being looked for.
+#
+# The script never prints a value. It prints the name, the verdict, and how long
+# the value was -- enough to tell "empty" from "set" without leaking either a
+# secret or a URL with a signature in it.
+#
+# This is the same shape as the "Read pinned export toolchain" step: check the
+# declaration before anything depends on it, and name the fix in the error.
+
+parameters:
+  - name: context
+    type: string
+
+  # Names only. Each name is used both as the Azure DevOps variable to expand and
+  # as the environment variable to read it back from, so the two cannot drift.
+  - name: required
+    type: object
+    default: []
+
+  # Declared, checked for the macro symptom, and allowed to be empty. Say in
+  # `degradedWhenMissing` what stops working, so an empty optional reads as a
+  # decision rather than as an oversight.
+  #
+  # An empty optional is reported as information and never as a build warning.
+  # `##vso[task.logissue type=warning]` sets the task to SucceededWithIssues and
+  # the run to PartiallySucceeded, and the Publish stage downloads this run's
+  # approval evidence with `allowPartiallySucceededBuilds: false` -- so warning
+  # about a supported configuration made a granted approval unspendable. The only
+  # optional variable today is TEAMS-NOTIFICATION-FLOW-URL, and
+  # examples/approval_config.sample.json declares that integration not required.
+  # Locked by scripts/testing/approval/test_validate_stage_result.py.
+  - name: optional
+    type: object
+    default: []
+
+  - name: degradedWhenMissing
+    type: string
+    default: "an optional integration is skipped"
+
+steps:
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+
+      function Get-Verdict {
+          param([string]$Name)
+
+          $value = [Environment]::GetEnvironmentVariable($Name)
+          if ($null -eq $value) { $value = "" }
+          if ($value -match '^\$\([A-Za-z0-9_.\-]+\)$') { return @{ state = "unsubstituted"; length = 0 } }
+          if (-not $value.Trim())                       { return @{ state = "empty";         length = 0 } }
+          return @{ state = "set"; length = $value.Length }
+      }
+
+      $problems = @()
+      $notes = @()
+
+      foreach ($name in ($env:GOVERNANCE_REQUIRED_NAMES -split ',' | Where-Object { $_ })) {
+          $verdict = Get-Verdict -Name $name
+          switch ($verdict.state) {
+              "unsubstituted" {
+                  $problems += "$name was never substituted -- it still reads as the literal macro. Link the variable group holding it to this pipeline, or fix the spelling."
+              }
+              "empty" {
+                  $problems += "$name is declared but empty. Set it in the variable group, or check that the Key Vault secret exists and this pipeline's service connection can read it."
+              }
+              default {
+                  Write-Host "$name : set ($($verdict.length) characters)"
+              }
+          }
+      }
+
+      foreach ($name in ($env:GOVERNANCE_OPTIONAL_NAMES -split ',' | Where-Object { $_ })) {
+          $verdict = Get-Verdict -Name $name
+          switch ($verdict.state) {
+              "unsubstituted" {
+                  # Optional means "may be absent", not "may be broken". A macro
+                  # here is a linking mistake whichever way the value was meant
+                  # to go, and letting it through would send the literal text on
+                  # to whatever consumes it.
+                  $problems += "$name was never substituted -- it still reads as the literal macro. Either link the variable group holding it, or remove the reference."
+              }
+              "empty" {
+                  $notes += "$name is not set, so ${{ parameters.degradedWhenMissing }}."
+              }
+              default {
+                  Write-Host "$name : set ($($verdict.length) characters)"
+              }
+          }
+      }
+
+      if ($problems.Count -gt 0) {
+          foreach ($problem in $problems) {
+              Write-Host "##vso[task.logissue type=error]$problem"
+          }
+          Write-Host "##vso[task.logissue type=error]Governance variables for ${{ parameters.context }} are unusable. Failing here, at the cause, rather than letting an unset value reach the approval record as data."
+          exit 1
+      }
+
+      # An absent optional still has to be noticed, so it is said twice: once in
+      # this step's log, and once in the run summary, where an operator reading
+      # the build page sees it without opening a 3000-line log. Neither sets the
+      # task result, which is the whole point -- see the `optional` parameter.
+      if ($notes.Count -gt 0) {
+          foreach ($note in $notes) {
+              Write-Host "GOVERNANCE NOTE: $note"
+          }
+          $summaryPath = Join-Path "$(Agent.TempDirectory)" "governance-notes-${{ parameters.context }}-variables.md"
+          $summary = @("### Governance notes -- ${{ parameters.context }} variables", "")
+          $summary += ($notes | ForEach-Object { "- $_" })
+          $summary += @("", "This is information, not a problem. The run is unaffected.")
+          Set-Content -Path $summaryPath -Value $summary -Encoding UTF8
+          Write-Host "##vso[task.uploadsummary]$summaryPath"
+      }
+
+      Write-Host "Governance variables for ${{ parameters.context }} are declared and non-empty."
+    displayName: Verify governance variables (${{ parameters.context }})
+    env:
+      GOVERNANCE_REQUIRED_NAMES: ${{ join(',', parameters.required) }}
+      GOVERNANCE_OPTIONAL_NAMES: ${{ join(',', parameters.optional) }}
+      ${{ each name in parameters.required }}:
+        ${{ name }}: $(${{ name }})
+      ${{ each name in parameters.optional }}:
+        ${{ name }}: $(${{ name }})

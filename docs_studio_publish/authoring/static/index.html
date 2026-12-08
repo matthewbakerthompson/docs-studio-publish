@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The same policy the server sends as a header. Stated here as well so
+         that anyone opening this file sees what the surface is allowed to do:
+         nothing but same-origin script and style. No image source, no font
+         source, no remote anything. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    />
+    <!-- This run's token. Delivered as metadata rather than inline script so
+         the policy above can forbid inline script outright. -->
+    <meta name="docs-studio-token" content="__DOCS_STUDIO_TOKEN__" />
+    <title>Docs Studio — governance corpus</title>
+    <!-- No pane of prose. The editing surface is a form over the model's
+         fields, because in this repository the frontmatter is the model. -->
+    <link rel="stylesheet" href="/app.css?t=__DOCS_STUDIO_TOKEN__" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar__identity">
+        <h1 class="topbar__title">Docs Studio</h1>
+        <p class="mode" id="modeBadge">reading…</p>
+      </div>
+      <dl class="facts">
+        <div class="fact">
+          <dt>Branch</dt>
+          <dd id="factBranch">reading…</dd>
+        </div>
+        <div class="fact">
+          <dt>Working tree</dt>
+          <dd id="factTree">reading…</dd>
+        </div>
+        <div class="fact">
+          <dt>Corpus read from</dt>
+          <dd id="factSource">reading…</dd>
+        </div>
+        <div class="fact">
+          <dt>Adoption</dt>
+          <dd id="factAdoption">reading…</dd>
+        </div>
+      </dl>
+      <div class="topbar__actions">
+        <button id="btnRefresh" class="button" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <nav class="rail" aria-label="Document roots">
+        <div id="rootList" class="rootList"></div>
+        <p class="rail__note" id="railNote"></p>
+      </nav>
+
+      <section class="list" aria-label="Documents in the selected root">
+        <div class="list__toolbar">
+          <div class="search">
+            <label class="visually-hidden" for="search">Search this root</label>
+            <input
+              id="search"
+              class="search__input"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Search id, title, owner, path"
+            />
+            <kbd class="search__hint">/</kbd>
+          </div>
+          <div class="filters">
+            <label class="field">
+              <span class="field__label">Severity</span>
+              <select id="filterSeverity" class="field__control"></select>
+            </label>
+            <label class="field">
+              <span class="field__label">Status</span>
+              <select id="filterStatus" class="field__control"></select>
+            </label>
+          </div>
+          <label class="check">
+            <input id="filterGaps" type="checkbox" />
+            <span>Only entities with adoption gaps</span>
+          </label>
+          <p id="listSummary" class="list__summary" aria-live="polite"></p>
+        </div>
+        <div id="tree" class="tree"></div>
+      </section>
+
+      <section class="stage" aria-label="Selected document">
+        <div id="overview" class="overview"></div>
+        <article id="document" class="document" hidden></article>
+      </section>
+    </main>
+
+    <!-- Completion lists for the form's text and token fields. Filled once from
+         the corpus and the governance policy, so a value typed here is a value
+         the model already knows about. -->
+    <div id="datalists" hidden></div>
+
+    <script src="/app.js?t=__DOCS_STUDIO_TOKEN__" defer></script>
+  </body>
+</html>

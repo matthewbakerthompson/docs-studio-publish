@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Protocol
 from urllib.parse import quote, urlparse
 
 from .config import PublishConfig
+from .credentials import GRAPH_RESOURCE
 from .evidence import build_evidence, write_evidence
 from .errors import (
     MissingSecretError,
@@ -74,12 +75,24 @@ _CONTENT_TYPES = {
 }
 
 
-def _target_dict(config: PublishConfig) -> Dict[str, str]:
-    return {
+def _target_dict(config: PublishConfig) -> Dict[str, Any]:
+    """The destination descriptor that reaches the result and publish evidence.
+
+    `environment` and `overridden_fields` are here so a build log can be read
+    afterwards and answer "where did this go" without anyone having to reconstruct
+    the command line. A redirected run is marked `non_production`, which is what
+    stops its evidence being mistaken for the production publish of record.
+    """
+    descriptor: Dict[str, Any] = {
         "site_url": config.site_url,
         "document_library": config.document_library,
         "remote_folder": config.remote_folder,
+        "environment": config.environment,
+        "overridden_fields": list(config.overridden_fields),
     }
+    if config.unrecognized_keys:
+        descriptor["unrecognized_config_keys"] = list(config.unrecognized_keys)
+    return descriptor
 
 
 def _remote_path(file_name: str, remote_folder: str = "") -> str:
@@ -213,15 +226,30 @@ class GraphSharePointClient:
     GRAPH_BASE = "https://graph.microsoft.com/v1.0"
     TOKEN_URL = "https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
 
-    def __init__(self, *, config: PublishConfig, http_client: HttpClient):
+    def __init__(
+        self,
+        *,
+        config: PublishConfig,
+        http_client: HttpClient,
+        token_provider: Any | None = None,
+    ):
         self.config = config
         self.http_client = http_client
+        # Supplied when the caller already owns a credential that may be a
+        # certificate, and when a sibling client must not acquire a second token
+        # for the same app. Absent for the document-library path, which has only
+        # ever needed a client secret.
+        self._token_provider = token_provider
         self._access_token: str | None = None
         self._site_id: str | None = None
         self._drive_id: str | None = None
 
     def authenticate(self) -> str:
         self.config.validate_for_publish()
+        if self._token_provider is not None:
+            self._access_token = self._token_provider.token_for(GRAPH_RESOURCE)
+            return self._access_token
+
         client_secret = os.environ.get(self.config.credential_env_var, "")
         if not client_secret:
             raise MissingSecretError(
@@ -388,6 +416,14 @@ class GraphSharePointClient:
 
     def publish_package(self, package_dir: Path) -> Dict[str, Any]:
         raise NotImplementedError("Live SharePoint publishing is implemented in a future task.")
+
+    def auth_headers(self) -> Dict[str, str]:
+        """Expose the bearer header so sibling Graph clients reuse one token.
+
+        Site page publishing talks to different Graph endpoints but must not
+        acquire a second token for the same app.
+        """
+        return self._headers()
 
     def _headers(self) -> Dict[str, str]:
         if not self._access_token:

@@ -12,7 +12,7 @@ metadata:
     - scaffolder
   annotations:
     architecturemethod.io/pattern-id: PAT-001
-    architecturemethod.io/canonical-pattern: DocsStudio/EAFoundations/Patterns/PAT-001_standard_api_integration.v1.md
+    architecturemethod.io/canonical-pattern: patterns/PAT-001_standard_api_integration.v1.md
     architecturemethod.io/working-pattern: docs/standards/patterns/PAT-001_standard_api_integration.v1.md
 spec:
   owner: group:default/ea-platform
@@ -174,8 +174,8 @@ spec:
           title: Secrets management approach
           type: string
           default: approved secret store
-        fastPathEligible:
-          title: Fast-path eligible
+        isKeyControlEligible:
+          title: Eligible without permitting
           type: boolean
           default: true
         waiverRequired:
@@ -218,7 +218,7 @@ spec:
           encryptionInTransit: ${{ parameters.encryptionInTransit }}
           authnAuthzModel: ${{ parameters.authnAuthzModel }}
           secretsManagementApproach: ${{ parameters.secretsManagementApproach }}
-          fastPathEligible: ${{ parameters.fastPathEligible }}
+          isKeyControlEligible: ${{ parameters.isKeyControlEligible }}
           waiverRequired: ${{ parameters.waiverRequired }}
           waiverReference: ${{ parameters.waiverReference }}
   output:

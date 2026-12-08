@@ -12,7 +12,7 @@ Configuration (in doc_system_config.v1.json):
   {
     "publishing": {
       "sharepoint": {
-        "mode": "graph_api",
+        "environment": "production",
         "tenant_id": "...",
         "client_id": "...",
         "site_url": "https://org.sharepoint.com/sites/architecture",

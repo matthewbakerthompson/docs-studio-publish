@@ -1,7 +1,28 @@
 {
+  "governance": {
+    "lifecycle": {
+      "statuses": ["Adopted", "Proposed", "Draft", "Deferred", "Retired"],
+      "adopted_status": "Adopted",
+      "default_status": "Draft",
+      "status_aliases": {
+        "Active": "Proposed",
+        "Approved": "Proposed",
+        "Deprecated": "Retired"
+      }
+    },
+    "placeholders": {
+      "block_adoption": true,
+      "owner_groups": ["TBD", "TBC", "Unassigned", "Unknown"],
+      "text_patterns": ["\\bTBD\\b", "\\bTBC\\b", "\\bFIXME\\b", "\\[Insert[^\\]]*\\]"]
+    }
+  },
   "publishing": {
     "sharepoint": {
-      "mode": "graph_api",
+      "environment": "production",
+      "allow_target_override": true,
+      "override_allowed_site_prefixes": [
+        "https://example.sharepoint.com/sites/gov-scratch"
+      ],
       "tenant_id": "00000000-0000-0000-0000-000000000000",
       "client_id": "00000000-0000-0000-0000-000000000000",
       "site_url": "https://example.sharepoint.com/sites/architecture",
@@ -10,6 +31,65 @@
       "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
       "max_retries": 3,
       "retry_delay_seconds": 2
+    },
+    "sharepoint_site": {
+      "environment": "production",
+      "allow_target_override": true,
+      "override_allowed_site_prefixes": [
+        "https://example.sharepoint.com/sites/gov-scratch"
+      ],
+      "tenant_id": "00000000-0000-0000-0000-000000000000",
+      "client_id": "00000000-0000-0000-0000-000000000000",
+      "site_url": "https://example.sharepoint.com/sites/architecture-governance",
+      "credential_type": "certificate",
+      "credential_env_var": "SHAREPOINT_CLIENT_SECRET",
+      "certificate": {
+        "private_key_path": "C:\\ProgramData\\ea-governance\\sharepoint-publisher.pem",
+        "private_key_env_var": "",
+        "certificate_path": "",
+        "thumbprint": "",
+        "passphrase_env_var": "SHAREPOINT_CERT_PASSPHRASE",
+        "assertion_algorithm": "RS256",
+        "assertion_thumbprint_headers": "both",
+        "expiry_warning_days": 30
+      },
+      "site_title": "Architecture Governance",
+      "classification_label": "Internal",
+      "page_name_prefix": "gov-",
+      "page_url_base": "",
+      "page_layout": "article",
+      "publish_pages": true,
+      "show_comments": false,
+      "show_recommended_pages": false,
+      "navigation_mode": "site_chrome",
+      "navigation_location": "quicklaunch",
+      "navigation_api": "nodes",
+      "set_home_page": true,
+      "withheld_statuses": ["Deferred", "Retired"],
+      "user_agent": "NONISV|Example Corp|ArchPortDocsStudio/1.0",
+      "max_retries": 3,
+      "retry_delay_seconds": 2
+    },
+    "site": {
+      "site_title": "Architecture Governance",
+      "classification_label": "Internal"
+    },
+    "backstage": {
+      "default_owner": "ea",
+      "docs_base_url": "https://example.sharepoint.com/sites/architecture/Enterprise%20Architecture/DocsStudio/Published"
+    },
+    "auditboard": {
+      "control_id_prefix": "EA-",
+      "owner_map": {
+        "EA": "Enterprise Architecture",
+        "InfoSec": "Information Security",
+        "DG": "Data Governance"
+      },
+      "risk_rating_map": {
+        "HIGH": "High",
+        "MEDIUM": "Moderate",
+        "LOW": "Low"
+      }
     }
   }
 }

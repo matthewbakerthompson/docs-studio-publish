@@ -1,0 +1,449 @@
+"""A board's sign-off on a document, bound to the text it approved.
+
+The method's ARB scripts brought across: recording a decision (its upsert
+and approve), revoking one, listing them, validating the store, and the
+promotion gate that would not publish an approved document without a
+sign-off on exactly what was published. Two things change on the way.
+
+The method kept every sign-off in one store and bound each to the whole
+build's bundle hash, so a typo fixed in one standard orphaned the approval of
+every policy, and two approvals recorded on two branches conflicted in one
+file. Here each sign-off is a file of its own under `register/signoffs/`,
+committed, and binds to its record's approval digest: the record's fields and
+resolved text, every chunk it places included, less what the decision itself
+moves (its status, its approval fields, its review dates) and the build's
+date. A chunk reworded under an approved policy makes the policy's approval
+stale; adopting the policy on the board's word does not.
+
+A sign-off is not edited. A revocation, or the board's conditions being met,
+is a block added to its file once; git keeps who changed what and when.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+from .content import ID_PATTERN, Corpus, Record, snake
+from .findings import Finding
+from .fingerprint import canonical, sha256
+from .lifecycle import ADOPTED, Status
+from .register import RegisterError, _no_duplicates, utc_now
+
+FORMAT = "governance-signoff/1"
+DECISIONS = ("approved", "approved_with_conditions", "rejected", "deferred")
+APPROVING = ("approved", "approved_with_conditions")
+DECISION_WORDS = {"approved": "Approved", "approved_with_conditions": "Approved with conditions",
+                  "rejected": "Rejected", "deferred": "Deferred"}
+#: The fields a decision moves, left out of what it binds to: a record
+#: adopted on the board's word would otherwise stop matching the sign-off
+#: that adopted it, and the approval record a sign-off fills would void it.
+LIFECYCLE = frozenset({
+    "status", "approval_status", "approval_date", "approved_by", "approval_reference", "approval_evidence_link",
+    "approval_board", "approval_conditions", "effective_date", "next_review_date", "last_reviewed",
+    "last_review_date"})
+#: What a sign-off's file holds; `conditions`, `expires`, `commit`, `title`
+#: and the two added blocks are optional.
+REQUIRED = ("format", "id", "record", "version", "approval_sha256", "decision", "board", "decided_by",
+            "chair_approved", "decided", "reference", "evidence", "recorded_at")
+ID_RE = re.compile(r"^%s-\d{4}-\d{2}-\d{2}-[0-9a-f]{6}$" % ID_PATTERN)
+HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+#: `**Status**: Draft` and `- **Status**: Draft`, the way a document's
+#: header and a pattern's metadata list give a field.
+FIELD_LINE = re.compile(r"^([ \t]*(?:[-*][ \t]+)?\*\*([^*\r\n]+)\*\*:[ \t]*)([^\r\n]*?)([ \t]*)(\r?)$", re.M)
+#: `| Approval Status | Draft |`, a field in a document's control table.
+FIELD_ROW = re.compile(r"^([ \t]*\|[ \t]*([^|\r\n]+?)[ \t]*\|[ \t]*)([^|\r\n]*?)([ \t]*\|[ \t]*)(\r?)$", re.M)
+
+
+class SignoffError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- the digest
+
+def approval_text(text: str) -> str:
+    """A record's resolved text with the lines a decision moves masked."""
+    def mask(m: re.Match) -> str:
+        key = snake(m.group(2))
+        if key not in LIFECYCLE:
+            return m.group(0)
+        return "%s<%s>%s%s" % (m.group(1), key, m.group(4), m.group(5))
+
+    return FIELD_ROW.sub(mask, FIELD_LINE.sub(mask, text))
+
+
+def _plain(value):
+    return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def approval_digest(record: Record, neutral_text: str) -> str:
+    """What a sign-off binds to. `neutral_text` is the record resolved with
+    its decision's variables and the date left as names (`Resolver(...,
+    neutral=True)`)."""
+    fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
+    return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": approval_text(neutral_text)}))
+
+
+# ---------------------------------------------------------------- the records
+
+@dataclass
+class Signoff:
+    path: Path
+    data: dict
+
+    @property
+    def id(self) -> str:
+        return str(self.data.get("id") or "")
+
+    @property
+    def record(self) -> str:
+        return str(self.data.get("record") or "")
+
+    @property
+    def digest(self) -> str:
+        return str(self.data.get("approval_sha256") or "")
+
+    @property
+    def decision(self) -> str:
+        return str(self.data.get("decision") or "")
+
+    @property
+    def decided(self) -> str:
+        return str(self.data.get("decided") or "")
+
+    @property
+    def board(self) -> str:
+        return str(self.data.get("board") or "")
+
+    @property
+    def decided_by(self) -> List[str]:
+        return [str(x) for x in self.data.get("decided_by") or []]
+
+    @property
+    def conditions(self) -> List[str]:
+        return [str(x) for x in self.data.get("conditions") or [] if str(x).strip()]
+
+    @property
+    def expires(self) -> str:
+        return str(self.data.get("expires") or "")
+
+    @property
+    def revoked(self) -> Optional[dict]:
+        return self.data.get("revoked") or None
+
+    @property
+    def conditions_met(self) -> Optional[dict]:
+        return self.data.get("conditions_met") or None
+
+    def order(self) -> Tuple[str, str]:
+        return self.decided, str(self.data.get("recorded_at") or "")
+
+    def issues(self, on: dt.date) -> List[str]:
+        """Why an approving sign-off does not approve yet, as the method's
+        promotion gate asked: the chair, the expiry, the conditions."""
+        out = []
+        if self.data.get("chair_approved") is not True:
+            out.append("the chair has not approved it")
+        if self.expires and dt.date.fromisoformat(self.expires) < on:
+            out.append("it expired on %s" % self.expires)
+        if self.decision == "approved_with_conditions" and self.conditions and not self.conditions_met:
+            out.append("its conditions are not met yet (%s)" % "; ".join(self.conditions))
+        return out
+
+    def values(self) -> Dict[str, str]:
+        """The approval record's variables, as the decision fills them."""
+        return {"approval_status": DECISION_WORDS.get(self.decision, self.decision),
+                "approval_date": self.decided, "approved_by": ", ".join(self.decided_by),
+                "approval_reference": str(self.data.get("reference") or ""),
+                "approval_evidence_link": str(self.data.get("evidence") or ""),
+                "approval_board": self.board,
+                "approval_conditions": "; ".join(self.conditions) or "None"}
+
+
+def _problems(data: dict, path: Path, known: Set[str]) -> List[str]:
+    if not isinstance(data, dict):
+        return ["it is not a JSON object"]
+    out = ["it has no %s" % key for key in REQUIRED if key not in data]
+    if data.get("format", FORMAT) != FORMAT:
+        out.append("its format is %r, not %s" % (data.get("format"), FORMAT))
+    sid = str(data.get("id") or "")
+    if sid and sid != path.stem:
+        out.append("it says its id is %s, and its file is %s" % (sid, path.name))
+    if sid and not ID_RE.match(sid):
+        out.append("its id %r is not a sign-off id (POL-001-2026-03-15-1a2b3c)" % sid)
+    rid = str(data.get("record") or "")
+    if rid and rid not in known:
+        out.append("it signs off %s, which is not a record" % rid)
+    if "decision" in data and data.get("decision") not in DECISIONS:
+        out.append("its decision %r is not one of %s" % (data.get("decision"), ", ".join(DECISIONS)))
+    if "approval_sha256" in data and not HASH_RE.match(str(data.get("approval_sha256") or "")):
+        out.append("its approval_sha256 is not a SHA-256")
+    by = data.get("decided_by")
+    if "decided_by" in data and (not isinstance(by, list) or not [x for x in by if str(x).strip()]):
+        out.append("decided_by names no one")
+    if "chair_approved" in data and not isinstance(data.get("chair_approved"), bool):
+        out.append("chair_approved is true or false")
+    for key in ("decided", "expires"):
+        value = str(data.get(key) or "")
+        if value and not _is_date(value):
+            out.append("its %s %r is not a date (YYYY-MM-DD)" % (key, value))
+    for key in ("board", "reference", "evidence"):
+        if key in data and not str(data.get(key) or "").strip():
+            out.append("its %s is empty" % key)
+    for key in ("revoked", "conditions_met"):
+        block = data.get(key)
+        if block in (None, ""):
+            continue
+        if not isinstance(block, dict) or not all(str(block.get(k) or "").strip() for k in ("at", "by", "reason")):
+            out.append("its %s block needs at, by and reason" % key)
+    return out
+
+
+def _is_date(text: str) -> bool:
+    if not DATE_RE.match(text):
+        return False
+    try:
+        dt.date.fromisoformat(text)
+        return True
+    except ValueError:
+        return False
+
+
+@dataclass
+class Book:
+    """Every sign-off in the repository, and what did not read."""
+    folder: Optional[Path]
+    signoffs: List[Signoff] = field(default_factory=list)
+    #: (record or "", what is wrong), each naming the file.
+    problems: List[Tuple[str, str]] = field(default_factory=list)
+
+    def get(self, signoff_id: str) -> Optional[Signoff]:
+        for s in self.signoffs:
+            if s.id == signoff_id:
+                return s
+        return None
+
+    def of(self, record_id: str) -> List[Signoff]:
+        return sorted((s for s in self.signoffs if s.record == record_id), key=Signoff.order)
+
+
+def read_book(config, known: Iterable[str]) -> Book:
+    folder = config.path("signoffs")
+    book = Book(folder)
+    if folder is None or not folder.is_dir():
+        return book
+    known = set(known)
+    for path in sorted(folder.glob("*.json")):
+        rel = config.rel(path)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicates)
+        except (ValueError, RegisterError) as exc:
+            book.problems.append(("", "%s does not read: %s" % (rel, exc)))
+            continue
+        problems = _problems(data, path, known)
+        if problems:
+            rid = str(data.get("record") or "") if isinstance(data, dict) else ""
+            book.problems.append((rid if rid in known else "", "%s: %s" % (rel, "; ".join(problems))))
+            continue
+        book.signoffs.append(Signoff(path, data))
+    return book
+
+
+# ---------------------------------------------------------------- where a record stands
+
+@dataclass
+class Standing:
+    record: str
+    #: approved: a sign-off approves this text. incomplete: one would, but
+    #: for its chair, expiry or conditions. decided: the board's last word on
+    #: this text was rejected or deferred. stale: an approval of an earlier
+    #: text. revoked: the approval of this text was withdrawn. none.
+    state: str
+    signoff: Optional[Signoff] = None
+    issues: List[str] = field(default_factory=list)
+
+    @property
+    def approved(self) -> bool:
+        return self.state == "approved"
+
+
+def standing(book: Book, record_id: str, digest: str, on: dt.date) -> Standing:
+    """Where a record stands with the board on a date: a sign-off decided
+    after the date was not there yet, so a build of a past date reads the
+    approvals of that date."""
+    mine = [s for s in book.of(record_id) if dt.date.fromisoformat(s.decided) <= on]
+    live = [s for s in mine if not s.revoked]
+    here = [s for s in live if s.digest == digest]
+    if here:
+        last = here[-1]
+        if last.decision in APPROVING:
+            issues = last.issues(on)
+            return Standing(record_id, "incomplete" if issues else "approved", last, issues)
+        return Standing(record_id, "decided", last)
+    older = [s for s in live if s.decision in APPROVING]
+    if older:
+        return Standing(record_id, "stale", older[-1])
+    withdrawn = [s for s in mine if s.revoked and s.digest == digest]
+    if withdrawn:
+        return Standing(record_id, "revoked", withdrawn[-1])
+    return Standing(record_id, "none")
+
+
+def describe(st: Standing) -> str:
+    """A record's standing in words, for `signoff list` and the site."""
+    s = st.signoff
+    if s is None:
+        return "no sign-off"
+    said = "%s %s (%s)" % (DECISION_WORDS.get(s.decision, s.decision).lower(), s.decided, s.board)
+    return {"approved": "approved: %s" % said,
+            "incomplete": "approved, not yet in force: %s" % "; ".join(st.issues),
+            "decided": "%s, on this text" % said,
+            "stale": "changed since it was %s" % said,
+            "revoked": "approval revoked: %s" % str((s.revoked or {}).get("reason") or "")}.get(st.state, st.state)
+
+
+def findings(corpus: Corpus, statuses: Dict[str, Status], book: Book, standings: Dict[str, Standing],
+             required: Set[str]) -> List[Finding]:
+    out = [Finding("signoff.invalid", "error", rid, message) for rid, message in book.problems]
+    unsigned = 0
+    for record in corpus.all():
+        st, status = standings[record.id], statuses[record.id]
+        needs = status.governed in required
+        severity = "error" if needs else "warning"
+        s = st.signoff
+        if st.state == "incomplete":
+            out.append(Finding("signoff.incomplete", severity, record.id,
+                               "the board's approval of %s (%s) is not in force: %s" % (
+                                   s.decided, s.id, "; ".join(st.issues))))
+        elif st.state == "stale":
+            out.append(Finding("signoff.stale", severity, record.id,
+                               "has changed since the board approved it on %s (%s): its text, its fields or a "
+                               "chunk it places; record a sign-off on this text, or put it back" % (s.decided, s.id)))
+        elif st.state == "decided" and status.adopted:
+            out.append(Finding("signoff.declined", severity, record.id,
+                               "says it is Adopted, and the board's last decision on this text was %s (%s, %s)" % (
+                                   DECISION_WORDS[s.decision].lower(), s.decided, s.id)))
+        elif needs and st.state in ("none", "revoked", "decided"):
+            out.append(Finding("signoff.missing", "error", record.id,
+                               "is %s, and %s records here need a board sign-off on their present text; %s" % (
+                                   status.governed, status.governed,
+                                   "its approval was revoked (%s)" % s.id if st.state == "revoked"
+                                   else "none is recorded")))
+        # Counted once: a record the lines above named is not counted again.
+        if status.adopted and not needs and st.state in ("none", "revoked"):
+            unsigned += 1
+    if unsigned:
+        out.append(Finding("signoff.none", "note", "",
+                           "%d Adopted record%s carr%s no board sign-off on %s present text; `approval: require: "
+                           "Adopted` in governance.yaml would hold them to one" % (
+                               unsigned, "" if unsigned == 1 else "s", "ies" if unsigned == 1 else "y",
+                               "its" if unsigned == 1 else "their")))
+    return out
+
+
+# ---------------------------------------------------------------- writing
+
+def _write_new(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "x", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def record_signoff(build, record_id: str, decision: str, board: str, decided_by: List[str], decided: str,
+                   reference: str, evidence: str, chair_approved: bool = True, conditions: Iterable[str] = (),
+                   expires: str = "", at: Optional[str] = None) -> Signoff:
+    """A decision on a record's present text, written as a new file."""
+    record = build.corpus.get(record_id)
+    if record is None:
+        raise SignoffError("no record %s" % record_id)
+    if decision not in DECISIONS:
+        raise SignoffError("no decision %r; the decisions are %s" % (decision, ", ".join(DECISIONS)))
+    for key, value in (("decided", decided), ("expires", expires)):
+        if value and not _is_date(value):
+            raise SignoffError("%s %r is not a date (YYYY-MM-DD)" % (key, value))
+    decided_by = [x.strip() for x in decided_by if x.strip()]
+    missing = [k for k, v in (("board", board), ("decided by", decided_by), ("reference", reference),
+                              ("evidence", evidence)) if not v or not str(v).strip()]
+    if missing:
+        raise SignoffError("a sign-off names its %s" % ", ".join(missing))
+    errors = [f for f in build.findings if f.record == record_id and f.severity == "error"
+              and not f.code.startswith("signoff.")]
+    if errors:
+        raise SignoffError("%s has %d error%s, and a board signs off a document that checks:\n  %s" % (
+            record_id, len(errors), "" if len(errors) == 1 else "s", "\n  ".join(f.message for f in errors)))
+    folder = build.config.path("signoffs")
+    if folder is None:
+        raise SignoffError("governance.yaml names no signoffs folder")
+    digest = build.digests[record_id]
+    for s in build.signoffs.of(record_id):
+        if s.digest == digest and s.decision == decision and s.decided == decided and not s.revoked:
+            raise SignoffError("this decision on this text is recorded already: %s" % s.id)
+    sid = "%s-%s-%s" % (record_id, decided, sha256(canonical([digest, decision, board, decided]))[:6])
+    data = {"format": FORMAT, "id": sid, "record": record_id, "title": record.title, "version": record.version,
+            "approval_sha256": digest, "decision": decision, "board": board.strip(), "decided_by": decided_by,
+            "chair_approved": bool(chair_approved), "decided": decided,
+            "conditions": [c.strip() for c in conditions if c.strip()], "expires": expires,
+            "reference": reference.strip(), "evidence": evidence.strip(), "commit": build.commit,
+            "recorded_at": at or utc_now()}
+    path = folder / (sid + ".json")
+    try:
+        _write_new(path, data)
+    except FileExistsError:
+        raise SignoffError("%s is recorded already" % sid) from None
+    return Signoff(path, data)
+
+
+def add_block(book: Book, signoff_id: str, key: str, by: str, reason: str, at: Optional[str] = None) -> Signoff:
+    """A revocation, or the conditions met: added once, never changed."""
+    s = book.get(signoff_id)
+    if s is None:
+        raise SignoffError("no sign-off %s" % signoff_id)
+    if s.data.get(key):
+        raise SignoffError("%s is %s already (%s)" % (signoff_id, key.replace("_", " "), s.data[key].get("at")))
+    if key == "conditions_met" and not s.conditions:
+        raise SignoffError("%s set no conditions" % signoff_id)
+    if not by.strip() or not reason.strip():
+        raise SignoffError("say who, and why")
+    data = dict(s.data)
+    data[key] = {"at": at or utc_now(), "by": by.strip(), "reason": reason.strip()}
+    s.path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return Signoff(s.path, data)
+
+
+def set_field(record: Record, key: str, value: str) -> Optional[str]:
+    """One of the record's own field lines set to `value`, every other byte
+    kept: the frontmatter's `key:`, else the first `**Field**:` line whose
+    label reads as `key`. What it said before, or None where the record
+    has no such line (none is added)."""
+    raw = record.source.read_bytes().decode("utf-8")
+    front = re.match(r"\A---\r?\n.*?\r?\n---[ \t]*\r?\n", raw, re.S)
+    if front:
+        line = re.compile(r"^(%s:[ \t]*)([\"']?)([^\r\n]*?)\2([ \t]*\r?)$" % re.escape(key), re.M)
+        m = line.search(front.group(0))
+        if m:
+            start, end = m.span(3)
+            record.source.write_bytes((raw[:start] + value + raw[end:]).encode("utf-8"))
+            return m.group(3)
+    for m in FIELD_LINE.finditer(raw):
+        if snake(m.group(2)) == key:
+            start, end = m.span(3)
+            record.source.write_bytes((raw[:start] + value + raw[end:]).encode("utf-8"))
+            return m.group(3)
+    return None
+
+
+def adopt(record: Record, signoff: Signoff) -> str:
+    """The record set to Adopted on the board's word, and its typed
+    approval status, where it has one, to the decision's: a policy whose
+    header still said `Approval Status: Draft` above an approval record
+    saying Approved contradicted itself. The status it said before."""
+    before = set_field(record, "status", ADOPTED)
+    if before is None:
+        raise SignoffError("%s states no status to change: give it a status line, or set it by hand" % record.id)
+    set_field(record, "approval_status", DECISION_WORDS[signoff.decision])
+    return before

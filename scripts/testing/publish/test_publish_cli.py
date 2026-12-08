@@ -14,6 +14,7 @@ from unittest.mock import patch
 from docs_studio_publish.config import PublishConfig
 from docs_studio_publish.errors import SharePointUploadError
 from docs_studio_publish.manifest import bundle_hash_sha256, file_sha256
+from docs_studio_publish.process import NO_WINDOW_KWARGS, run_hidden
 
 
 class FakeResponse:
@@ -222,11 +223,13 @@ class BuilderWrapperTest(unittest.TestCase):
                 str(repo_root / "scripts" / "build_single_source_doc_system.py"),
                 "--config",
                 str(config_path),
+                "--with-pandoc",
             ],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
             timeout=17,
+            **NO_WINDOW_KWARGS,
         )
         self.assertTrue(result.ok)
         self.assertEqual(result.exit_code, 0)
@@ -241,6 +244,32 @@ class BuilderWrapperTest(unittest.TestCase):
                 "stderr": "warning\n",
             },
         )
+
+    def test_build_publish_package_forwards_strict_exports(self):
+        """The pipeline demands branded exports; a caller here must be able to."""
+        builder = importlib.import_module("docs_studio_publish.builder")
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+        with patch.object(builder.subprocess, "run", return_value=completed) as run:
+            builder.build_publish_package(
+                repo_root=Path("C:/repo"),
+                config_path=Path("publish_config.json"),
+                strict_exports=True,
+            )
+
+        self.assertIn("--strict-exports", run.call_args.args[0])
+
+    def test_build_publish_package_leaves_strict_exports_off_by_default(self):
+        builder = importlib.import_module("docs_studio_publish.builder")
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+        with patch.object(builder.subprocess, "run", return_value=completed) as run:
+            builder.build_publish_package(
+                repo_root=Path("C:/repo"),
+                config_path=Path("publish_config.json"),
+            )
+
+        self.assertNotIn("--strict-exports", run.call_args.args[0])
 
     def test_build_publish_package_returns_result_for_timeout(self):
         builder = importlib.import_module("docs_studio_publish.builder")
@@ -321,9 +350,14 @@ class PublishCliTest(unittest.TestCase):
             },
         )()
 
+        # No governance repository around the run: not the working directory,
+        # and not DOCS_STUDIO_GOVERNANCE_ROOT, which CI and verify.py set.
+        environ = {k: v for k, v in os.environ.items() if k != "DOCS_STUDIO_GOVERNANCE_ROOT"}
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "publish_config.json"
-            with patch.object(cli.Path, "cwd", return_value=Path(tmp)) as cwd, patch.object(
+            with patch.dict(os.environ, environ, clear=True), patch.object(
+                cli.Path, "cwd", return_value=Path(tmp)
+            ) as cwd, patch.object(
                 cli,
                 "build_publish_package",
                 return_value=fake_result,
@@ -345,6 +379,8 @@ class PublishCliTest(unittest.TestCase):
             repo_root=Path(tmp),
             config_path=config_path,
             timeout=17,
+            with_pandoc=True,
+            strict_exports=False,
         )
         payload = json.loads(stdout)
         self.assertEqual(
@@ -356,6 +392,102 @@ class PublishCliTest(unittest.TestCase):
                 "stderr": "",
             },
         )
+
+    def write_quality_model(self, directory: Path) -> Path:
+        """A model with one standard that cannot be adopted as authored."""
+        model_path = directory / "model.v1.json"
+        model_path.write_text(
+            json.dumps(
+                {
+                    "version": "v1",
+                    "schema_version": "3.0.0",
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "counts": {"principles": 0, "standards": 1, "patterns": 0},
+                    "principles": [],
+                    "standards": [
+                        {
+                            "id": "APP-01",
+                            "title": "Application ownership must be defined",
+                            "domain": "Application Architecture",
+                            "statement": "Every application must name an owner.",
+                            "verification_summary": "Owner is present in the register.",
+                            "severity": "High",
+                            "status": "Active",
+                            "source_path": "DocsStudio/standards/renamed-file.md",
+                            "owner_group": "EA",
+                        }
+                    ],
+                    "patterns": [],
+                    "traceability": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return model_path
+
+    def test_quality_says_nothing_about_adoption_gaps_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = self.write_quality_model(Path(tmp))
+            exit_code, stdout, stderr = self.run_cli(["quality", "--model", str(model_path)])
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIn("Quality gate passed", stdout)
+        self.assertNotIn("Gaps for a control record", stdout)
+
+    def test_quality_adoption_report_names_each_entity_its_file_and_its_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = self.write_quality_model(Path(tmp))
+            exit_code, stdout, stderr = self.run_cli(
+                ["quality", "--model", str(model_path), "--adoption-report"]
+            )
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIn("Quality gate passed", stdout)
+        self.assertIn("Gaps for a control record", stdout)
+        self.assertIn("APP-01", stdout)
+        # Read from the model rather than reconstructed from the filename.
+        self.assertIn("DocsStudio/standards/renamed-file.md", stdout)
+        self.assertIn("adopted_placeholder_owner", stdout)
+
+    def test_quality_adoption_report_travels_in_the_json_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = self.write_quality_model(Path(tmp))
+            exit_code, stdout, stderr = self.run_cli(
+                ["quality", "--model", str(model_path), "--adoption-report", "--json"]
+            )
+
+        self.assertEqual(exit_code, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertEqual(len(payload["adoption_gaps"]), 1)
+        row = payload["adoption_gaps"][0]
+        self.assertEqual(row["entity_id"], "APP-01")
+        self.assertEqual(row["source_path"], "DocsStudio/standards/renamed-file.md")
+        self.assertIn(
+            "adopted_placeholder_owner", {r["code"] for r in row["reasons"]}
+        )
+
+    def test_build_can_demand_branded_exports(self):
+        """`--strict-exports` is what makes the CLI and the pipeline agree."""
+        cli = import_cli()
+        fake_result = type(
+            "FakeBuildResult",
+            (),
+            {"to_dict": lambda self: {"ok": True, "exit_code": 0, "stdout": "", "stderr": ""}},
+        )()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "publish_config.json"
+            with patch.object(cli.Path, "cwd", return_value=Path(tmp)), patch.object(
+                cli,
+                "build_publish_package",
+                return_value=fake_result,
+            ) as build_publish_package:
+                exit_code, _stdout, stderr = self.run_cli(
+                    ["build", "--config", str(config_path), "--strict-exports", "--json"]
+                )
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIs(build_publish_package.call_args.kwargs["strict_exports"], True)
 
     def test_build_returns_underlying_build_exit_code(self):
         cli = import_cli()
@@ -608,7 +740,7 @@ class LegacySharePointConnectorCliTest(unittest.TestCase):
             config_path = Path(tmp) / "publish_config.json"
             write_config(config_path)
 
-            completed = subprocess.run(
+            completed = run_hidden(
                 [
                     sys.executable,
                     str(Path("scripts") / "sharepoint_connector.py"),

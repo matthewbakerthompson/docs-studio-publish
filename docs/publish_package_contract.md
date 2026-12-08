@@ -1,5 +1,12 @@
 # Docs Studio Publish Package Contract
 
+> **Where the content is.** Since 2026-12-02 the governance content lives in its own
+> repository, `architecture-governance-method`, and this repository holds only the
+> toolchain ([decision 0007](decisions/0007-governance-content-lives-in-its-own-repository.md)).
+> Content paths below -- `principles/`, `standards/`, `patterns/`, `chunks/`,
+> `config/publish.config.json` and the rest -- are paths in that repository, and the
+> commands run from its root with this toolchain installed.
+
 This contract defines the portable Docs Studio publish package and the command workflow used to build, validate, dry-run, and publish it.
 
 ## Workflow
@@ -29,12 +36,12 @@ The `bundle_hash_sha256` must match the deterministic package hash calculated fr
 
 Run commands from the repository root in PowerShell.
 
-Use `.\docs\single_source\doc_system_config.v1.json` for build commands because it is the full Docs Studio build config. `.\examples\doc_system_config.sample.json` is a SharePoint publish-settings sample for validate, dry-run, and publish workflows; it is not a complete build config.
+Use `.\config\publish.config.json` for build commands because it is the full Docs Studio build config. `.\examples\doc_system_config.sample.json` is a SharePoint publish-settings sample for validate, dry-run, and publish workflows; it is not a complete build config.
 
 Build a package:
 
 ```powershell
-python -m docs_studio_publish.cli build --config .\docs\single_source\doc_system_config.v1.json --json
+python -m docs_studio_publish.cli build --config .\config\publish.config.json --json
 ```
 
 Validate a package:

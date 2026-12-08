@@ -1,0 +1,172 @@
+"""The board's view of a governance repository: the index, and the sign-offs.
+
+What terrane-governance's build assembled for its `index` and `signoff`
+commands, for this toolchain: the repository read once, every record's
+approval digest (its fields and its text resolved with the decision's own
+values left as names), the sign-off register read against those digests,
+and where each record stands with the board.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional
+
+from .config import Config, load_config
+from .content import Corpus, read_corpus
+from .findings import Finding
+from .index import build_index, check_index, counts_line, write_index
+from .lifecycle import Status, resolve
+from .signoffs import Book, Standing, approval_digest, read_book, standing
+from .singlesource import Resolver, relation_values
+
+
+@dataclass
+class Board:
+    config: Config
+    corpus: Corpus
+    date: str
+    digests: Dict[str, str]
+    signoffs: Book
+    standings: Dict[str, Standing]
+    statuses: Dict[str, Status]
+    commit: str = ""
+    #: The errors a record has, which a board does not sign off over.
+    findings: List[Finding] = field(default_factory=list)
+
+
+def source_commit(root: Path) -> str:
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                             timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] = ()) -> Board:
+    config = load_config(Path(root))
+    date = date or dt.date.today().isoformat()
+    on = dt.date.fromisoformat(date)
+    corpus = read_corpus(config)
+    neutral = Resolver(config, date, relation_values(corpus), neutral=True)
+    digests = {r.id: approval_digest(r, neutral.resolve(r).text) for r in corpus.all()}
+    book = read_book(config, digests)
+    return Board(
+        config=config, corpus=corpus, date=date, digests=digests, signoffs=book,
+        standings={rid: standing(book, rid, digest, on) for rid, digest in digests.items()},
+        statuses={r.id: resolve(r.status, config.lifecycle) for r in corpus.all()},
+        commit=source_commit(Path(root)), findings=list(findings),
+    )
+
+
+def index_report(root: Path, *, check: bool) -> Dict[str, object]:
+    """Write the index, or with `check` say whether the committed one is current."""
+    corpus = read_corpus(load_config(Path(root)))
+    index, problems, notes = build_index(corpus)
+    lines = ["error: %s" % p for p in problems] + ["note: %s" % n for n in notes]
+    if check:
+        ok, line = check_index(corpus, index)
+        return {"ok": ok and not problems, "exit_code": 0 if ok and not problems else 1,
+                "report": lines + [line]}
+    rel = write_index(corpus, index)
+    if rel is None:
+        return {"ok": False, "exit_code": 2, "report": lines + ["error: governance.yaml names no index path"]}
+    return {"ok": not problems, "exit_code": 1 if problems else 0, "report": lines + ["%s: %s" % (rel, counts_line(index))]}
+
+
+# -- the board's decisions --------------------------------------------------------
+
+
+def record_errors(root: Path) -> List[Finding]:
+    """The errors this toolchain's quality gate finds in each record, which a
+    board does not sign off over (a missing sign-off aside: that is what the
+    decision gives)."""
+    from ..authoring.corpus import load_config as load_build_config, parse_sources
+    from ..lifecycle import GovernancePolicy
+    from ..quality import evaluate_model_quality
+
+    cfg = load_build_config(Path(root))
+    model = parse_sources(Path(root), cfg)
+    policy = GovernancePolicy.from_mapping(cfg.get("governance"))
+    report = evaluate_model_quality(model, policy)
+    return [Finding(f.code, "error", f.entity_id, f.message) for f in report.errors
+            if f.code != "adopted_signoff_missing"]
+
+
+def _line(s, digest: str) -> str:
+    from .signoffs import DECISION_WORDS
+
+    if s.revoked:
+        state = "revoked %s" % str(s.revoked.get("at") or "")[:10]
+    elif s.digest == digest:
+        state = "this text"
+    else:
+        state = "an earlier text"
+    return "  %s  %-24s %s  %s, by %s  [%s]" % (s.id, DECISION_WORDS.get(s.decision, s.decision), s.decided,
+                                                 s.board, ", ".join(s.decided_by), state)
+
+
+def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[str] = None, decision: str = "approved",
+                   board: str = "", by: str = "", decided: str = "", reference: str = "", evidence: str = "",
+                   no_chair: bool = False, conditions: str = "", expires: str = "", adopt: bool = False,
+                   reason: str = "", at: Optional[str] = None) -> Dict[str, object]:
+    """Record, revoke or list a board's decisions, as terrane-governance's
+    `signoff` command did, on this toolchain's checks."""
+    from .content import read_corpus as reread
+    from .signoffs import SignoffError, add_block, adopt as adopt_record, describe, record_signoff
+
+    lines: List[str] = []
+    root = Path(root)
+    try:
+        if action == "record":
+            if not target:
+                return {"ok": False, "exit_code": 2, "report": ["error: name the record the board decided on"]}
+            if adopt and decision not in ("approved", "approved_with_conditions"):
+                return {"ok": False, "exit_code": 2, "report": ["error: --adopt goes with an approval, not with %s" % decision]}
+            state = prepare(root, date, record_errors(root))
+            s = record_signoff(state, target, decision, board, by.split(","), decided, reference, evidence,
+                               chair_approved=not no_chair, conditions=conditions.split(";"), expires=expires, at=at)
+            lines += ["recorded %s: %s on %s's present text (%s)" % (s.id, s.decision, s.record, s.digest[:12]),
+                      "  %s" % state.config.rel(s.path)]
+            if adopt:
+                record = state.corpus.get(target)
+                before = adopt_record(record, s)
+                corpus = reread(state.config)
+                write_index(corpus, build_index(corpus)[0])
+                lines.append("%s's status: Adopted, was %s; the index is rewritten" % (record.id, before or "unstated"))
+            after = prepare(root, date)
+            lines.append("%s: %s" % (target, describe(after.standings[target])))
+            return {"ok": True, "exit_code": 0, "report": lines}
+        if action in ("revoke", "met"):
+            if not target:
+                return {"ok": False, "exit_code": 2, "report": ["error: name the sign-off"]}
+            state = prepare(root, date)
+            key = "revoked" if action == "revoke" else "conditions_met"
+            s = add_block(state.signoffs, target, key, by, reason, at=at)
+            after = prepare(root, date)
+            return {"ok": True, "exit_code": 0, "report": [
+                "%s: %s" % (s.id, "revoked" if key == "revoked" else "its conditions are met"),
+                "%s: %s" % (s.record, describe(after.standings[s.record]))]}
+        if action == "list":
+            state = prepare(root, date)
+            if target and state.corpus.get(target) is None:
+                return {"ok": False, "exit_code": 2, "report": ["error: no record %s" % target]}
+            quiet = 0
+            for rid in ([target] if target else sorted(state.digests)):
+                st = state.standings[rid]
+                if st.state == "none" and not target:
+                    quiet += 1
+                    continue
+                lines.append("%s  %s  %s" % (rid, state.statuses[rid].governed, describe(st)))
+                lines += [_line(s, state.digests[rid]) for s in state.signoffs.of(rid)]
+            if quiet:
+                lines.append("%d other record%s with no sign-off" % (quiet, "" if quiet == 1 else "s"))
+            problems = ["error: %s" % message for _, message in state.signoffs.problems]
+            return {"ok": not problems, "exit_code": 1 if problems else 0, "report": lines + problems}
+    except SignoffError as exc:
+        return {"ok": False, "exit_code": 1, "report": lines + ["error: %s" % exc]}
+    return {"ok": False, "exit_code": 2, "report": ["error: no action %r" % action]}

@@ -1,22 +1,29 @@
 {
   "version": "1",
   "approver_group": "Enterprise Architecture Leadership",
+  "_governance_prefixes_comment": "Folders of the governance repository whose changes need approval whatever they do to the output. With --governance-root the approval CLI reads them from governance.yaml instead; these are the same folders for the standard layout.",
   "governance_prefixes": [
-    "docs/EAFoundations/Principles/",
-    "docs/EAFoundations/Standards/",
-    "docs/EAFoundations/Patterns/",
-    "DocsStudio/EAFoundations/Principles/",
-    "DocsStudio/EAFoundations/Standards/",
-    "DocsStudio/EAFoundations/Patterns/"
+    "branding/",
+    "chunks/",
+    "documents/",
+    "fragments/",
+    "patterns/",
+    "principles/",
+    "standards/",
+    "templates/"
   ],
   "azure_devops": {
     "organization": "https://dev.azure.com/your-org",
     "project": "YourProject",
-    "repository_id": "00000000-0000-0000-0000-000000000000"
+    "repository_id": "00000000-0000-0000-0000-000000000000",
+    "_comment": "The approval authority. The Environment check on approval_environment is what decides; approver membership is configured on the environment in Azure DevOps, not here.",
+    "approval_environment": "docs-studio-governance-approval",
+    "production_environment": "docs-studio-production"
   },
-  "power_automate": {
-    "flow_url_env_var": "POWER_AUTOMATE_FLOW_URL",
-    "callback_token_env_var": "APPROVAL_CALLBACK_TOKEN"
+  "teams_notification": {
+    "_comment": "Notification only. The flow posts a card linking to the Azure DevOps approval and carries no decision, so there is no callback token to verify.",
+    "flow_url_env_var": "TEAMS_NOTIFICATION_FLOW_URL",
+    "required": false
   },
   "pipeline": {
     "approval_history_dir": "approval_evidence",

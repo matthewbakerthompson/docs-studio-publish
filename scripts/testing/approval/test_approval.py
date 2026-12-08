@@ -52,7 +52,7 @@ class ApprovalPathDetectionTest(unittest.TestCase):
             "README.md",
             "docs/developer_guide.md",
             "docs/single_source/chunks/cross/governance/approval_record.v1.md",
-            "docs/EAFoundations/Reference/standards_planning.md",
+            "docs/EAFoundations/_inherited_archport/standards_planning.md",
             "scripts/build_single_source_doc_system.py",
             "backstage/catalog/catalog-info.yaml",
             "docs_studio_publish/approval.py",
@@ -149,6 +149,9 @@ class ApprovalGateTest(unittest.TestCase):
                 commit_sha="abc123",
                 bundle_hash_sha256="c" * 64,
                 governed_paths=["docs/EAFoundations/Standards/standards_catalog.v1.csv"],
+                # Required now: the gate compares author to approver, and a
+                # missing author is a rejection rather than a pass.
+                requested_by="dev.user",
             ),
             status=APPROVAL_STATUS_APPROVED,
             approver="manager.user",
@@ -211,6 +214,7 @@ class ApprovalGateTest(unittest.TestCase):
                     commit_sha="abc123",
                     bundle_hash_sha256="e" * 64,
                     governed_paths=["DocsStudio/EAFoundations/Principles/BSA-01.v1.md"],
+                    requested_by="dev.user",
                 ),
                 status=APPROVAL_STATUS_APPROVED,
                 approver="manager.user",
