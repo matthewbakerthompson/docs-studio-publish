@@ -514,7 +514,7 @@ class PdfMarkerTests(unittest.TestCase):
     """
 
     def test_a_plain_marker_is_found(self):
-        self.assertTrue(PDFCHECK.contains_marker("ArchPort | Enterprise", "ArchPort"))
+        self.assertTrue(PDFCHECK.contains_marker("<YOUR_ORG> | Enterprise", "<YOUR_ORG>"))
 
     def test_a_letter_spaced_marker_is_found(self):
         extracted = "3 of 3 CO N F I D E N T I A L\n5. Verification and Evidence"
@@ -534,7 +534,7 @@ class PdfMarkerTests(unittest.TestCase):
         # Guards the fix above from turning into the other fix: making the
         # matcher whitespace-insensitive is not the same as dropping the check.
         self.assertIn("CONFIDENTIAL", PDFCHECK.DEFAULT_MARKERS)
-        self.assertIn("ArchPort", PDFCHECK.DEFAULT_MARKERS)
+        self.assertIn(PDFCHECK.DEFAULT_BRAND_MARKER, PDFCHECK.DEFAULT_MARKERS)
         self.assertIn("Table of Contents", PDFCHECK.DEFAULT_MARKERS)
 
 

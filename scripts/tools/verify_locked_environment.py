@@ -434,12 +434,12 @@ def _check_xml_and_document_stack() -> str:
 
     document = docx.Document()
     document.add_heading("Locked environment probe", level=1)
-    document.add_paragraph("ArchPort")
+    document.add_paragraph("Probe body")
     stream = _io.BytesIO()
     document.save(stream)
     stream.seek(0)
     text = "\n".join(p.text for p in docx.Document(stream).paragraphs)
-    if "ArchPort" not in text:
+    if "Probe body" not in text:
         raise AssertionError("python-docx round trip lost the body")
 
     parsed = etree.fromstring(b"<a><b attr='1'>text</b></a>")
@@ -448,7 +448,7 @@ def _check_xml_and_document_stack() -> str:
 
     pdf_stream = _io.BytesIO()
     page = canvas.Canvas(pdf_stream, pagesize=A4)
-    page.drawString(72, 720, "ArchPort")
+    page.drawString(72, 720, "Probe body")
     page.showPage()
     page.save()
     if not pdf_stream.getvalue().startswith(b"%PDF"):

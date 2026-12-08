@@ -1443,7 +1443,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>ArchPort Documentation Package</title>
+<title>Documentation Package</title>
 <style>
   /* Self-contained: no webfont, no script, no external reference. */
   :root {{ --brand:#1e3a8a; --text:#0b1220; --muted:#5a677a; --border:#dde3ec; --bg:#f6f7f9; --panel:#fff; }}
@@ -1468,7 +1468,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
 </head>
 <body>
 <div class="banner">
-  <h1>ArchPort Documentation Package</h1>
+  <h1>Documentation Package</h1>
   <p>Enterprise Architecture Single Source Documentation System</p>
 </div>
 <div class="container">
@@ -1482,7 +1482,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
     <thead><tr><th>File</th><th>Type</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
-  <p class="footer">Generated {model.get("generated_at","")} by <strong>ArchPort Docs Studio</strong></p>
+  <p class="footer">Generated {model.get("generated_at","")} by <strong>docs-studio-publish</strong></p>
 </div>
 </body>
 </html>"""
