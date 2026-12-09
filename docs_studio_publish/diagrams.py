@@ -194,6 +194,11 @@ class DiagramBlock:
     # because the caller that wants to complain about it -- scripts/verify.py -- is
     # not the caller that wants to render whatever it can.
     closed: bool = True
+    # The diagram's own title: the bold line an author writes above the fence,
+    # "**Mermaid (Request sequence)**", without the word Mermaid. Empty when there
+    # is none. `title_line` is that line's index, or -1.
+    title: str = ""
+    title_line: int = -1
 
     @property
     def is_class_diagram(self) -> bool:
@@ -212,6 +217,11 @@ class DiagramBlock:
     @property
     def alt_text(self) -> str:
         return f"Diagram: {self.heading}" if self.heading != "diagram" else "Diagram"
+
+    @property
+    def caption(self) -> str:
+        """What a reader is told the figure shows: its title, else the alt text."""
+        return self.title or self.alt_text
 
     @property
     def svg_id(self) -> str:
@@ -275,11 +285,15 @@ def find_diagrams(text: str, *, document: str = "") -> List[DiagramBlock]:
     lines = text.splitlines()
     heading = "diagram"
     index = 0
+    # The first line a title may be read from: nothing inside an earlier fence,
+    # and nothing above the heading the diagram sits under.
+    prose_start = 0
     while index < len(lines):
         heading_match = _HEADING.match(lines[index])
         if heading_match:
             heading = slugify(heading_match.group("text"))
             index += 1
+            prose_start = index
             continue
         opening = _FENCE_OPEN.match(lines[index])
         if not opening:
@@ -300,6 +314,7 @@ def find_diagrams(text: str, *, document: str = "") -> List[DiagramBlock]:
             index += 1
         if info == "mermaid":
             source = "\n".join(body)
+            title, title_line = _title_above(lines, first_line, prose_start)
             blocks.append(
                 DiagramBlock(
                     document=document,
@@ -310,10 +325,41 @@ def find_diagrams(text: str, *, document: str = "") -> List[DiagramBlock]:
                     last_line=min(index, len(lines) - 1),
                     source_sha256=hashlib.sha256(source.encode("utf-8")).hexdigest(),
                     closed=closed,
+                    title=title,
+                    title_line=title_line,
                 )
             )
         index += 1
+        prose_start = index
     return blocks
+
+
+_TITLE_LINE = re.compile(r"^[ \t]*\*\*(?P<text>[^*\s](?:[^*]*[^*\s])?)\*\*[ \t]*$")
+_MERMAID_TITLE = re.compile(r"^mermaid\s*\((?P<inner>.*)\)\s*$", re.IGNORECASE | re.DOTALL)
+
+
+def _title_above(lines: Sequence[str], fence: int, prose_start: int) -> Tuple[str, int]:
+    """The bold paragraph just above a fence, as the diagram's title.
+
+    The governance template reads the same paragraph for the PDF's figure caption
+    -- a paragraph that is one bold run and nothing else, with "Mermaid (...)"
+    reduced to what is inside the brackets -- so the DOCX caption says what the
+    PDF's does. Only a one-line paragraph counts: a bold line that ends a longer
+    paragraph is prose, not a title.
+    """
+    at = fence - 1
+    while at >= prose_start and not lines[at].strip():
+        at -= 1
+    if at < prose_start:
+        return "", -1
+    match = _TITLE_LINE.match(lines[at])
+    if not match or (at > prose_start and lines[at - 1].strip()):
+        return "", -1
+    text = match.group("text").strip()
+    wrapped = _MERMAID_TITLE.match(text)
+    if wrapped:
+        text = wrapped.group("inner").strip()
+    return (text, at) if text else ("", -1)
 
 
 def normalize_svg(text: str) -> str:
@@ -696,8 +742,10 @@ def rewrite_markdown(
     Replacements run from the end of the document backwards, so an earlier one
     cannot move the line numbers of a later one.
 
-    The raster route reads the SVG, where one was rendered, for the drawing's
-    size, which decides whether the figure gets a landscape section of its own. Wide
+    The raster route also takes the diagram's title line: in a DOCX the title is
+    the figure's caption, under the picture, as the governance template makes it
+    in the PDF. It reads the SVG, where one was rendered, for the drawing's size,
+    which decides whether the figure gets a landscape section of its own. Wide
     figures with nothing but blank lines between them share one landscape
     section, as they share a landscape page in the PDF: a section of their own
     each would put an empty portrait page between them.
@@ -718,7 +766,7 @@ def rewrite_markdown(
             _Placement(
                 block,
                 asset,
-                block.first_line,
+                block.title_line if block.title_line >= 0 else block.first_line,
                 size=size,
                 wide=size is not None and landscape.goes_landscape(*size),
             )
@@ -806,6 +854,15 @@ def _svg_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
     return _raw_block("html", body)
 
 
+def _caption_markdown(text: str) -> str:
+    """A title as a pandoc image description: on one line, its brackets escaped.
+
+    The title is the author's markdown, so its own escapes and code spans stay
+    as written; an unescaped bracket would end the description early.
+    """
+    return re.sub(r"(?<!\\)([\[\]])", r"\\\1", " ".join(text.split()))
+
+
 def _image_replacement(
     block: DiagramBlock,
     asset: RenderedAsset,
@@ -814,9 +871,9 @@ def _image_replacement(
     opens_section: bool = True,
     closes_section: bool = True,
 ) -> List[str]:
-    """A pandoc image reference, sized so it cannot overflow the DOCX text column.
+    """A pandoc image reference, captioned with the diagram's title.
 
-    A drawing the
+    Sized to the DOCX text column, so it cannot overflow it. A drawing the
     template would give a landscape page (`landscape.goes_landscape`) gets a
     landscape section of its own instead: a section break before the image, and
     one after its caption that makes the section landscape. The image is sized to
@@ -830,7 +887,7 @@ def _image_replacement(
     here is a rewritten copy in a temporary directory.
     """
     path = asset.path.resolve().as_posix()
-    caption = block.alt_text
+    caption = _caption_markdown(block.caption)
     if size is None or not landscape.goes_landscape(*size):
         return ["", f"![{caption}]({path}){{ width={DOCX_IMAGE_WIDTH_IN}in }}", ""]
     width_in, _ = landscape.landscape_image_size_in(size)

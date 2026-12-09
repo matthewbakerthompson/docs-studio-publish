@@ -154,6 +154,70 @@ class FindDiagramsTest(unittest.TestCase):
         self.assertNotEqual(blocks[0].config, self.blocks[0].config)
 
 
+TITLED = """\
+## 4) Architecture
+
+**Mermaid (Software supply chain — approved sources)**
+
+```mermaid
+flowchart LR
+  A --> B
+```
+
+Some prose that ends in bold.
+**Not a title**
+
+```mermaid
+sequenceDiagram
+  A->>B: request
+```
+
+**Request flow**
+```mermaid
+flowchart TB
+  C --> D
+```
+
+## 5) Next
+
+```mermaid
+flowchart LR
+  E --> F
+```
+"""
+
+
+class DiagramTitleTest(unittest.TestCase):
+    """The bold line above a fence is the diagram's title, as the template reads it."""
+
+    def setUp(self):
+        self.blocks = find_diagrams(TITLED, document="PAT-023.md")
+
+    def test_the_word_mermaid_and_its_brackets_are_dropped(self):
+        self.assertEqual(self.blocks[0].title, "Software supply chain — approved sources")
+        self.assertEqual(self.blocks[0].caption, self.blocks[0].title)
+
+    def test_the_title_line_is_recorded(self):
+        lines = TITLED.splitlines()
+        self.assertTrue(lines[self.blocks[0].title_line].startswith("**Mermaid ("))
+
+    def test_a_bold_line_ending_a_paragraph_is_not_a_title(self):
+        self.assertEqual(self.blocks[1].title, "")
+        self.assertEqual(self.blocks[1].title_line, -1)
+
+    def test_a_bold_paragraph_without_mermaid_is_taken_whole(self):
+        self.assertEqual(self.blocks[2].title, "Request flow")
+
+    def test_nothing_above_the_heading_is_read(self):
+        self.assertEqual(self.blocks[3].title, "")
+
+    def test_an_untitled_diagram_is_captioned_with_its_alt_text(self):
+        self.assertEqual(self.blocks[3].caption, self.blocks[3].alt_text)
+
+    def test_the_title_is_not_part_of_the_source_digest(self):
+        again = find_diagrams(TITLED.replace("approved sources)**", "other words)**"))
+        self.assertEqual(self.blocks[0].source_sha256, again[0].source_sha256)
+
 
 class AssetIdentityTest(unittest.TestCase):
     """A cached file must not be served when the thing that made it changed."""
@@ -322,6 +386,31 @@ class RewriteMarkdownTest(unittest.TestCase):
             bytes_sha256="0" * 64,
         )
         return report
+
+    def test_the_docx_caption_is_the_diagrams_title_and_the_title_line_goes(self):
+        block = find_diagrams(TITLED, document="PAT-023.md")[0]
+        report = report_with(block, "png", self.png_asset(block))
+        text, _ = rewrite_markdown(TITLED, [block], report, fmt="png")
+        self.assertIn("![Software supply chain — approved sources](", text)
+        self.assertNotIn("**Mermaid (", text)
+        self.assertNotIn("Diagram:", text)
+        # The heading the diagram sits under stays where it was.
+        self.assertTrue(text.startswith("## 4) Architecture\n"))
+
+    def test_titled_wide_diagrams_back_to_back_share_one_landscape_section(self):
+        """The title lines become captions, so nothing is left between the two drawings."""
+        text, _ = self.wide_pair("**Mermaid (One)**\n\n", "**Mermaid (Two)**\n\n")
+        self.assertEqual(text.count('w:orient="landscape"'), 1)
+        self.assertLess(text.index("![One]("), text.index("![Two]("))
+        self.assertNotIn("**Mermaid", text)
+
+    def test_brackets_in_a_title_cannot_end_the_caption(self):
+        document = "**Mermaid (Tiers [A] and [B])**\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"
+        block = find_diagrams(document)[0]
+        text, _ = rewrite_markdown(
+            document, [block], report_with(block, "png", self.png_asset(block)), fmt="png"
+        )
+        self.assertIn("![Tiers \\[A\\] and \\[B\\]](", text)
 
     def test_a_very_wide_diagram_gets_a_landscape_section_in_the_docx(self):
         block = self.blocks[0]
