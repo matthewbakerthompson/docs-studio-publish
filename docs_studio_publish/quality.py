@@ -518,7 +518,8 @@ def _adoption_defects(
     status = resolve_entity_status(entity, policy).status
     # An in-force record answers for its own status; any other, for the bar
     # it would meet to be Adopted.
-    needed = (policy.required_kinds(status) if status in (policy.adopted_status, STATUS_DEPRECATED) else ())         or policy.required_kinds(policy.adopted_status)
+    in_force = status in (policy.adopted_status, STATUS_DEPRECATED)
+    needed = (policy.required_kinds(status) if in_force else ()) or policy.required_kinds(policy.adopted_status)
     if needed:
         signoff = entity.get("signoff") if isinstance(entity.get("signoff"), Mapping) else {}
         missing = _missing_kinds(signoff, needed)

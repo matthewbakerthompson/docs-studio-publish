@@ -315,25 +315,29 @@ class Standing:
         return self.state == "approved"
 
 
-def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = frozenset()) -> List[Signoff]:
+def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = frozenset(),
+              blocked: frozenset = frozenset()) -> List[Signoff]:
     """The approving sign-offs covering a text: those on it, and those on the
     text a minor sign-off on it amends, when that text has a format 2
-    approval over the same requirements. `seen` ends a cycle."""
+    approval over the same requirements. `seen` ends a cycle. `blocked` is
+    the kinds a newer text turned down (or has approved only incompletely),
+    which an older text's approval cannot bring back."""
     # Per kind, the latest decision on the text decides: a later rejection or
     # deferral of a kind takes that kind's approval away.
     latest: Dict[str, Signoff] = {}
     for s in sorted((s for s in live if s.digest == digest), key=Signoff.order):
         latest[s.kind] = s
     direct = [s for s in latest.values() if s.decision in APPROVING and not s.issues(on)]
-    out = list(direct)
-    for m in direct:
+    out = [s for s in direct if s.kind not in blocked]
+    blocked = blocked | {k for k in latest if k not in {s.kind for s in direct}}
+    for m in out[:]:
         if m.kind != "minor" or not m.amends or m.amends == digest or m.amends in seen:
             continue
         anchored = any(s.digest == m.amends and s.decision in APPROVING and not s.issues(on)
                        and s.requirements_digest and s.requirements_digest == m.requirements_digest
                        for s in live)
         if anchored:
-            out += _covering(live, m.amends, on, seen | {digest})
+            out += _covering(live, m.amends, on, seen | {digest}, blocked)
     return out
 
 

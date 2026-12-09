@@ -104,6 +104,22 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertNotIn("editorial", self.state()["kinds"])
         self.assertIn("board", self.state()["kinds"])
 
+    def test_a_rejection_of_the_amending_text_is_not_undone_by_the_text_it_amends(self):
+        self.record(kind="board")
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        self.record(kind="minor", amends=old, at="2026-01-01T00:00:00Z")
+        self.record(kind="board", decision="rejected", at="2026-01-01T00:00:01Z")
+        state = self.state()
+        self.assertNotIn("board", state["kinds"])
+        self.assertIn("minor", state["kinds"])
+        entity = {"id": "AI-07", "status": "Adopted", "owner_group": "Card Platform Engineering", "signoff": state}
+        from docs_studio_publish.lifecycle import GovernancePolicy
+        from docs_studio_publish.quality import _adoption_defects
+        codes = {c for c, _ in _adoption_defects(entity, "standards", GovernancePolicy(
+            signoff_required=("Adopted",), organization="Example Organization"))}
+        self.assertIn("adopted_signoff_missing", codes)
+
     def test_without_the_minor_signoff_nothing_is_carried(self):
         self.record(kind="editorial")
         self.edit("owner: InfoSec", "owner: Security Architecture")
