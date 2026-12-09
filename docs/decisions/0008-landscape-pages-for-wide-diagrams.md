@@ -34,9 +34,12 @@ the SVG as well as the PNG so that it can measure the drawing.
 **Word gets real sections.** The DOCX markdown wraps such a drawing and its caption in
 two raw OpenXML paragraphs (```` ```{=openxml} ````). The `w:sectPr` of the first ends the
 portrait section. The `w:sectPr` of the second makes the drawing's section A4 landscape,
-with the PDF's landscape margins (28/20/26 mm). Consecutive wide drawings share one
-section. Pandoc cannot finish the job, so `fit_landscape_sections` edits the written
-DOCX afterwards:
+with the PDF's landscape margins (28/20/26 mm). The drawing moves to the end of its
+section, before the next heading of level 1 to 3, as the governance template moves it
+on paper. The section's heading then keeps its text on the portrait page before the
+landscape one, instead of ending a page by itself. Wide drawings that end the same
+section share one landscape section. Pandoc cannot finish the job, so
+`fit_landscape_sections` edits the written DOCX afterwards:
 
 - It enlarges the drawing to the landscape text area. Pandoc caps every image at the
   reference document's portrait column.
@@ -73,9 +76,9 @@ HTML.
 - `export_toolchain.v1.json` is unchanged. pagedjs-cli 0.4.3 is still the pinned engine.
   `/Rotate` is the workaround for its single sheet size, and moving to an engine that
   prints mixed sizes would need governance approval.
-- A wide drawing stays where the author put it in the DOCX. In the PDF the governance
-  template moves it to the end of its section. In Word a heading directly above a wide
-  drawing therefore ends a portrait page by itself (PAT-023 page 3).
+- In the DOCX and the PDF a wide drawing follows the rest of its section, so the text
+  that describes it comes before it. The HTML export, read on screen, keeps the author's
+  order.
 - pypdf, until now a verification dependency, is also used by the document build. It is
   declared in the `build-docs` extra as well as `dev`. Both lock files already pin it, so
   neither changed.

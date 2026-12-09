@@ -68,6 +68,7 @@ changes how approved content looks without changing a word, exactly as
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import os
@@ -739,20 +740,23 @@ def rewrite_markdown(
     block is the failure this module exists to remove, so the decision belongs to
     the caller and the information has to reach it.
 
-    Replacements run from the end of the document backwards, so an earlier one
-    cannot move the line numbers of a later one.
+    The document is rebuilt in one pass over its original lines, so no
+    replacement moves the line numbers of another.
 
     The raster route also takes the diagram's title line: in a DOCX the title is
     the figure's caption, under the picture, as the governance template makes it
     in the PDF. It reads the SVG, where one was rendered, for the drawing's size,
-    which decides whether the figure gets a landscape section of its own. Wide
-    figures with nothing but blank lines between them share one landscape
-    section, as they share a landscape page in the PDF: a section of their own
-    each would put an empty portrait page between them.
+    which decides whether the figure gets a landscape section of its own. Such a
+    figure moves to the end of its section, before the next heading of level 1 to
+    3, as the governance template moves it on paper: the section's heading keeps
+    its text on the portrait page before the landscape one, instead of ending a
+    page by itself. Wide figures that end one section share one landscape
+    section, as they share a landscape page in the PDF.
     """
     lines = text.splitlines()
     unresolved: List[DiagramBlock] = []
     placed: List[_Placement] = []
+    section_ends = _section_ends(lines)
     for block in sorted(blocks, key=lambda item: item.first_line):
         asset = report.asset(block, fmt)
         if asset is None or not asset.path.is_file():
@@ -762,35 +766,82 @@ def rewrite_markdown(
             placed.append(_Placement(block, asset, block.first_line))
             continue
         size = drawn_size(report, block)
+        wide = size is not None and landscape.goes_landscape(*size)
+        after = bisect.bisect_right(section_ends, block.last_line)
         placed.append(
             _Placement(
                 block,
                 asset,
                 block.title_line if block.title_line >= 0 else block.first_line,
                 size=size,
-                wide=size is not None and landscape.goes_landscape(*size),
+                wide=wide,
+                destination=section_ends[after] if after < len(section_ends) else len(lines),
             )
         )
 
-    def continues(earlier: _Placement, later: _Placement) -> bool:
-        """Whether `later` shares `earlier`'s landscape section."""
-        between = lines[earlier.block.last_line + 1 : later.first]
-        return earlier.wide and later.wide and not any(line.strip() for line in between)
+    starting = {item.first: item for item in placed}
+    moved: Dict[int, List[_Placement]] = {}
+    for item in placed:
+        if item.wide:
+            moved.setdefault(item.destination, []).append(item)
 
-    for at in range(len(placed) - 1, -1, -1):
-        item = placed[at]
-        if fmt == "svg":
-            replacement = _svg_replacement(item.block, item.asset)
-        else:
-            replacement = _image_replacement(
-                item.block,
-                item.asset,
-                item.size,
-                opens_section=not (at > 0 and continues(placed[at - 1], item)),
-                closes_section=not (at + 1 < len(placed) and continues(item, placed[at + 1])),
+    out: List[str] = []
+
+    def place_moved(at: int) -> None:
+        group = moved.get(at, [])
+        for index, item in enumerate(group):
+            out.extend(
+                _image_replacement(
+                    item.block,
+                    item.asset,
+                    item.size,
+                    opens_section=index == 0,
+                    closes_section=index == len(group) - 1,
+                )
             )
-        lines[item.first : item.block.last_line + 1] = replacement
-    return "\n".join(lines) + "\n", unresolved
+
+    index = 0
+    while index < len(lines):
+        place_moved(index)
+        item = starting.get(index)
+        if item is None:
+            out.append(lines[index])
+            index += 1
+            continue
+        if fmt == "svg":
+            out.extend(_svg_replacement(item.block, item.asset))
+        elif not item.wide:
+            out.extend(_image_replacement(item.block, item.asset, item.size))
+        index = item.block.last_line + 1
+    place_moved(len(lines))
+    return "\n".join(out) + "\n", unresolved
+
+
+_TOP_HEADING = re.compile(r"^#{1,3}[ \t]+\S")
+
+
+def _section_ends(lines: Sequence[str]) -> List[int]:
+    """The lines a wide figure moves before: every heading of level 1 to 3.
+
+    The governance template ends a figure's section at the next H1 to H3 when it
+    moves the figure on paper. A heading inside a code fence is not one.
+    """
+    ends: List[int] = []
+    index = 0
+    while index < len(lines):
+        opening = _FENCE_OPEN.match(lines[index])
+        if opening:
+            ticks = opening.group("ticks")
+            index += 1
+            while index < len(lines):
+                closing = _FENCE_CLOSE.match(lines[index])
+                if closing and len(closing.group("ticks")) >= len(ticks):
+                    break
+                index += 1
+        elif _TOP_HEADING.match(lines[index]):
+            ends.append(index)
+        index += 1
+    return ends
 
 
 @dataclass
@@ -802,6 +853,8 @@ class _Placement:
     first: int
     size: Tuple[float, float] | None = None
     wide: bool = False
+    # Where a wide figure goes: the line it is placed before.
+    destination: int = -1
 
 
 def drawn_size(report: DiagramRenderReport, block: DiagramBlock) -> Tuple[float, float] | None:

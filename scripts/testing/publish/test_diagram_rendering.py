@@ -427,18 +427,15 @@ class RewriteMarkdownTest(unittest.TestCase):
         self.assertIn('w:orient="landscape"', after)
         self.assertIn("{ width=10.12in }", lines[image])
 
-    def wide_pair(self, first: str, second: str, between: str = "\n"):
-        """Two wide diagrams under one heading, rewritten for the DOCX."""
-        document = (
-            f"## 4) Architecture\n\n{first}```mermaid\nflowchart LR\n  A --> B\n```\n"
-            f"{between}{second}```mermaid\nflowchart LR\n  C --> D\n```\n\nAfter.\n"
-        )
+    def rewrite_docx(self, document: str, sizes=None):
+        """Rewrite a document for the DOCX, each diagram drawn at the size given (wide by default)."""
         blocks = find_diagrams(document, document="PAT-003.md")
+        sizes = sizes or [(1700, 500)] * len(blocks)
         report = DiagramRenderReport(renderer_version="11.16.0")
-        for block in blocks:
+        for block, size in zip(blocks, sizes):
             for fmt, path in (
                 ("png", self.png_asset(block)),
-                ("svg", self.svg_asset(block, size=(1700, 500))),
+                ("svg", self.svg_asset(block, size=size)),
             ):
                 report.assets[(block.document, block.number, fmt)] = RenderedAsset(
                     block=block,
@@ -451,6 +448,17 @@ class RewriteMarkdownTest(unittest.TestCase):
         self.assertEqual(missing, [])
         return text, blocks
 
+    def wide_pair(self, first: str, second: str, between: str = "\n"):
+        """Two wide diagrams under one heading, rewritten for the DOCX."""
+        return self.rewrite_docx(
+            f"## 4) Architecture\n\n{first}```mermaid\nflowchart LR\n  A --> B\n```\n"
+            f"{between}{second}```mermaid\nflowchart LR\n  C --> D\n```\n\nAfter.\n"
+        )
+
+    @staticmethod
+    def order(text: str, *markers: str):
+        return [text.index(marker) for marker in markers]
+
     def test_wide_diagrams_back_to_back_share_one_landscape_section(self):
         """Two sections would leave an empty portrait page between the two drawings."""
         text, blocks = self.wide_pair("", "")
@@ -460,10 +468,69 @@ class RewriteMarkdownTest(unittest.TestCase):
         self.assertLess(first, second)
         self.assertLess(second, text.index('w:orient="landscape"'))
 
-    def test_wide_diagrams_with_prose_between_get_a_section_each(self):
-        text, _ = self.wide_pair("", "", between="\nThe second view shows the delivery.\n\n")
+    def test_a_wide_diagram_moves_to_the_end_of_its_section(self):
+        """As the template does on paper: the heading keeps its text on the portrait page."""
+        text, blocks = self.rewrite_docx(
+            "## 4) Architecture\n\nBefore.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
+            "The components.\n\n#### 4.1 Detail\n\nMore detail.\n\n## 5) Next\n\nText.\n"
+        )
+        positions = self.order(
+            text,
+            "## 4) Architecture",
+            "Before.",
+            "The components.",
+            "#### 4.1 Detail",
+            "More detail.",
+            "<w:sectPr>",
+            f"{blocks[0].name}.png",
+            'w:orient="landscape"',
+            "## 5) Next",
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_wide_diagrams_in_one_section_move_together_into_one_landscape_section(self):
+        text, blocks = self.wide_pair("", "", between="\nThe second view shows the delivery.\n\n")
+        self.assertEqual(text.count('w:orient="landscape"'), 1)
+        self.assertEqual(text.count("```{=openxml}"), 2)
+        positions = self.order(
+            text, "The second view", "After.", f"{blocks[0].name}.png", f"{blocks[1].name}.png"
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_wide_diagrams_in_different_sections_get_a_section_each(self):
+        text, blocks = self.rewrite_docx(
+            "## 4) One\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nText one.\n\n"
+            "## 5) Two\n\n```mermaid\nflowchart LR\n  C --> D\n```\n\nText two.\n"
+        )
         self.assertEqual(text.count('w:orient="landscape"'), 2)
-        self.assertEqual(text.count("```{=openxml}"), 4)
+        positions = self.order(
+            text, "Text one.", f"{blocks[0].name}.png", "## 5) Two", "Text two.", f"{blocks[1].name}.png"
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_a_narrow_diagram_beside_a_wide_one_stays_where_it_was(self):
+        text, blocks = self.rewrite_docx(
+            "## 4) Architecture\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nMiddle.\n\n"
+            "```mermaid\nflowchart TB\n  C --> D\n```\n\nEnd.\n\n## 5) Next\n",
+            sizes=[(1700, 500), (600, 300)],
+        )
+        positions = self.order(
+            text, "Middle.", f"{blocks[1].name}.png", "End.", f"{blocks[0].name}.png", "## 5) Next"
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_a_heading_inside_a_fence_does_not_end_the_section(self):
+        text, blocks = self.rewrite_docx(
+            "## 4) Architecture\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
+            "```text\n## not a heading\n```\n\n## 5) Next\n"
+        )
+        positions = self.order(text, "## not a heading", f"{blocks[0].name}.png", "## 5) Next")
+        self.assertEqual(positions, sorted(positions))
+
+    def test_a_wide_diagram_in_the_last_section_ends_the_document(self):
+        text, blocks = self.wide_pair("", "", between="\nProse.\n\n")
+        self.assertTrue(text.rstrip().endswith("```"))
+        self.assertLess(text.index("After."), text.index(f"{blocks[0].name}.png"))
 
     def test_a_diagram_that_fits_the_column_stays_portrait(self):
         block = self.blocks[0]
