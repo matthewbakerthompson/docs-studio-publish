@@ -333,10 +333,16 @@ th code, td code {
    write their tables with equal `---` separators, so those widths are
    equal shares nobody chose: a short "Checked by" column gets as much room as
    the prose beside it. Size columns by their content instead. Remove this
-   rule if documents ever set their column widths on purpose. */
+   rule if documents ever set their column widths on purpose. On paper the
+   template then fixes those widths, so they stay the same on every page a
+   table spans (export_template.html). */
 table col {
   width: auto !important;
 }
+
+/* No break-inside on rows: under paged.js it makes Chromium push a row into
+   the next page's column, where paged.js can lose it. The template keeps each
+   row whole on its page instead (PagedConfig.before). */
 
 /* ── Code ────────────────────────────────────────────────────── */
 code {
@@ -359,6 +365,16 @@ pre {
   line-height: 1.55;
   margin: 1.2em 0;
   page-break-inside: avoid;
+}
+
+/* Inline code sets no line height of its own, so a line with code in it is as
+   tall as one without. Otherwise the code font's ascent and descent decide the
+   line's height, and they come out a little differently in the screen layout
+   paged.js measures and in the printed PDF: a table with code in many rows
+   prints several points taller than paged.js laid it out, and the last line on
+   a page can fall off it. The code box looks the same either way. */
+:not(pre) > code {
+  line-height: 1;
 }
 
 pre code {
