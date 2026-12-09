@@ -2,6 +2,7 @@
 of the real governance repository."""
 
 import datetime as dt
+import json
 import shutil
 import sys
 import tempfile
@@ -154,6 +155,69 @@ class SignoffKindsTest(unittest.TestCase):
                          {"compliance notes / exceptions": ""})
         added = text + "\n## 11) Compliance notes / exceptions\n\nNone.\n"
         self.assertNotEqual(extract_sections(added, ["Compliance notes / exceptions"])["compliance notes / exceptions"], "")
+
+    def test_a_signoff_file_carries_its_kind_and_both_fingerprints(self):
+        self.record(kind="editorial")
+        data = json.loads(next((self.root / "register/signoffs").glob("*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(data["format"], "governance-signoff/2")
+        self.assertEqual(data["kind"], "editorial")
+        self.assertRegex(data["requirements_sha256"], r"^[0-9a-f]{64}$")
+        self.assertNotIn("amends", data)
+
+    def test_a_version_1_file_reads_as_a_board_signoff(self):
+        self.record()
+        path = next((self.root / "register/signoffs").glob("*.json"))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["format"] = "governance-signoff/1"
+        for key in ("kind", "requirements_sha256"):
+            data.pop(key)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        board = prepare(self.root, TODAY)
+        self.assertEqual(board.signoffs.of("AI-07")[0].kind, "board")
+        self.assertEqual(board.signoffs.of("AI-07")[0].requirements_digest, "")
+        self.assertEqual(board.signoffs.problems, [])
+
+    def test_a_minor_signoff_needs_the_text_it_amends(self):
+        report = signoff_report(self.root, "record", "AI-07", kind="minor", **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("names the text it amends", report["report"][-1])
+
+    def test_only_a_minor_signoff_amends(self):
+        self.record()
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        report = signoff_report(self.root, "record", "AI-07", kind="editorial", amends=old, **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("only a minor sign-off amends a text", report["report"][-1])
+
+    def test_a_minor_signoff_of_an_unapproved_text_is_refused(self):
+        report = signoff_report(self.root, "record", "AI-07", kind="minor", amends="a" * 64, **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("has no approval of the text aaaaaaaaaaaa to amend", report["report"][-1])
+
+    def test_a_minor_signoff_over_a_requirements_change_is_refused(self):
+        self.record(kind="board")
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("validated before it is used", "checked before it is used")
+        report = signoff_report(self.root, "record", "AI-07", kind="minor", amends=old, **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("takes the full route", report["report"][-1])
+
+    def test_a_minor_signoff_over_a_change_outside_the_requirements_is_recorded(self):
+        self.record(kind="board")
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        self.record(kind="minor", amends=old, board="ARB-TEST-2", reference="ARB-TEST item 2")
+        files = [json.loads(p.read_text(encoding="utf-8")) for p in (self.root / "register/signoffs").glob("*.json")]
+        minor = next(d for d in files if d["kind"] == "minor")
+        self.assertEqual(minor["amends"], old)
+        self.assertNotEqual(minor["approval_sha256"], old)
+
+    def test_the_same_decision_of_another_kind_is_not_a_duplicate(self):
+        self.record(kind="editorial")
+        self.record(kind="adoption_review")
+        report = signoff_report(self.root, "record", "AI-07", kind="editorial", **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("recorded already", report["report"][-1])
 
 
 if __name__ == "__main__":

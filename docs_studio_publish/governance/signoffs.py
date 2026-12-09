@@ -28,13 +28,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from .approval_rules import KINDS
 from .content import ID_PATTERN, Corpus, Record, snake
 from .findings import Finding
 from .fingerprint import canonical, sha256
 from .lifecycle import ADOPTED, Status
 from .register import RegisterError, _no_duplicates, utc_now
 
-FORMAT = "governance-signoff/1"
+FORMAT = "governance-signoff/2"
+FORMAT_V1 = "governance-signoff/1"
 DECISIONS = ("approved", "approved_with_conditions", "rejected", "deferred")
 APPROVING = ("approved", "approved_with_conditions")
 DECISION_WORDS = {"approved": "Approved", "approved_with_conditions": "Approved with conditions",
@@ -47,9 +49,11 @@ LIFECYCLE = frozenset({
     "approval_board", "approval_conditions", "effective_date", "next_review_date", "last_reviewed",
     "last_review_date"})
 #: What a sign-off's file holds; `conditions`, `expires`, `commit`, `title`
-#: and the two added blocks are optional.
+#: and the two added blocks are optional. Format 2 adds `kind` and
+#: `requirements_sha256`, and `amends` exactly when the kind is `minor`.
 REQUIRED = ("format", "id", "record", "version", "approval_sha256", "decision", "board", "decided_by",
             "chair_approved", "decided", "reference", "evidence", "recorded_at")
+REQUIRED_V2 = ("kind", "requirements_sha256")
 ID_RE = re.compile(r"^%s-\d{4}-\d{2}-\d{2}-[0-9a-f]{6}$" % ID_PATTERN)
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -109,6 +113,18 @@ class Signoff:
     @property
     def digest(self) -> str:
         return str(self.data.get("approval_sha256") or "")
+
+    @property
+    def kind(self) -> str:
+        return str(self.data.get("kind") or "board")
+
+    @property
+    def requirements_digest(self) -> str:
+        return str(self.data.get("requirements_sha256") or "")
+
+    @property
+    def amends(self) -> str:
+        return str(self.data.get("amends") or "")
 
     @property
     def decision(self) -> str:
@@ -171,8 +187,22 @@ def _problems(data: dict, path: Path, known: Set[str]) -> List[str]:
     if not isinstance(data, dict):
         return ["it is not a JSON object"]
     out = ["it has no %s" % key for key in REQUIRED if key not in data]
-    if data.get("format", FORMAT) != FORMAT:
+    fmt = data.get("format", FORMAT)
+    if fmt not in (FORMAT, FORMAT_V1):
         out.append("its format is %r, not %s" % (data.get("format"), FORMAT))
+    if fmt == FORMAT:
+        out += ["it has no %s" % key for key in REQUIRED_V2 if key not in data]
+        if "kind" in data and data.get("kind") not in KINDS:
+            out.append("its kind %r is not one of %s" % (data.get("kind"), ", ".join(KINDS)))
+        if "requirements_sha256" in data and not HASH_RE.match(str(data.get("requirements_sha256") or "")):
+            out.append("its requirements_sha256 is not a SHA-256")
+        if data.get("kind") == "minor" and "amends" not in data:
+            out.append("it has no amends")
+        if "amends" in data:
+            if data.get("kind") != "minor":
+                out.append("only a minor sign-off amends a text")
+            elif not HASH_RE.match(str(data.get("amends") or "")):
+                out.append("its amends is not a SHA-256")
     sid = str(data.get("id") or "")
     if sid and sid != path.stem:
         out.append("it says its id is %s, and its file is %s" % (sid, path.name))
@@ -358,13 +388,20 @@ def _write_new(path: Path, data: dict) -> None:
 
 def record_signoff(build, record_id: str, decision: str, board: str, decided_by: List[str], decided: str,
                    reference: str, evidence: str, chair_approved: bool = True, conditions: Iterable[str] = (),
-                   expires: str = "", at: Optional[str] = None) -> Signoff:
+                   expires: str = "", at: Optional[str] = None, kind: str = "board",
+                   amends: str = "") -> Signoff:
     """A decision on a record's present text, written as a new file."""
     record = build.corpus.get(record_id)
     if record is None:
         raise SignoffError("no record %s" % record_id)
     if decision not in DECISIONS:
         raise SignoffError("no decision %r; the decisions are %s" % (decision, ", ".join(DECISIONS)))
+    if kind not in KINDS:
+        raise SignoffError("no kind %r; the kinds are %s" % (kind, ", ".join(KINDS)))
+    if kind == "minor" and not amends:
+        raise SignoffError("a minor sign-off names the text it amends (--amends <approval_sha256>)")
+    if amends and kind != "minor":
+        raise SignoffError("only a minor sign-off amends a text")
     for key, value in (("decided", decided), ("expires", expires)):
         if value and not _is_date(value):
             raise SignoffError("%s %r is not a date (YYYY-MM-DD)" % (key, value))
@@ -382,16 +419,28 @@ def record_signoff(build, record_id: str, decision: str, board: str, decided_by:
     if folder is None:
         raise SignoffError("governance.yaml names no signoffs folder")
     digest = build.digests[record_id]
+    requirements = build.requirements[record_id]
+    if kind == "minor":
+        approved = [s for s in build.signoffs.of(record_id) if s.digest == amends and s.decision in APPROVING
+                    and not s.revoked and s.requirements_digest]
+        if not approved:
+            raise SignoffError("%s has no approval of the text %s to amend" % (record_id, amends[:12]))
+        if approved[-1].requirements_digest != requirements:
+            raise SignoffError("what %s requires has changed since the text it amends; this change takes the "
+                               "full route" % record_id)
     for s in build.signoffs.of(record_id):
-        if s.digest == digest and s.decision == decision and s.decided == decided and not s.revoked:
+        if (s.digest == digest and s.decision == decision and s.decided == decided and s.kind == kind
+                and not s.revoked):
             raise SignoffError("this decision on this text is recorded already: %s" % s.id)
-    sid = "%s-%s-%s" % (record_id, decided, sha256(canonical([digest, decision, board, decided]))[:6])
+    sid = "%s-%s-%s" % (record_id, decided, sha256(canonical([digest, decision, board, decided, kind]))[:6])
     data = {"format": FORMAT, "id": sid, "record": record_id, "title": record.title, "version": record.version,
-            "approval_sha256": digest, "decision": decision, "board": board.strip(), "decided_by": decided_by,
+            "approval_sha256": digest, "requirements_sha256": requirements, "kind": kind, "decision": decision, "board": board.strip(), "decided_by": decided_by,
             "chair_approved": bool(chair_approved), "decided": decided,
             "conditions": [c.strip() for c in conditions if c.strip()], "expires": expires,
             "reference": reference.strip(), "evidence": evidence.strip(), "commit": build.commit,
             "recorded_at": at or utc_now()}
+    if kind == "minor":
+        data["amends"] = amends
     path = folder / (sid + ".json")
     try:
         _write_new(path, data)

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
 from .governance_repo import TOOLCHAIN_ROOT, find_governance_root
+from .governance.approval_rules import KINDS
 from .builder import build_publish_package
 from .config import PublishConfig, load_publish_config, load_target_config, read_config_file
 from .credentials import (
@@ -165,6 +166,10 @@ def _build_parser() -> argparse.ArgumentParser:
     signoff.add_argument("--decided", default="", help="the date of the decision, YYYY-MM-DD")
     signoff.add_argument("--reference", default="", help="the decision's reference in the board's minutes")
     signoff.add_argument("--evidence", default="", help="a link to the minutes or the recording")
+    signoff.add_argument("--kind", default="board", choices=KINDS,
+                         help="what the decision is: editorial, adoption_review, board or minor")
+    signoff.add_argument("--amends", default="",
+                         help="for a minor sign-off, the approval_sha256 of the approved text it amends")
     signoff.add_argument("--no-chair", action="store_true", help="the chair has not approved it yet")
     signoff.add_argument("--conditions", default="", help="the board's conditions, separated by semicolons")
     signoff.add_argument("--expires", default="", help="the date the approval lapses, YYYY-MM-DD")
@@ -748,6 +753,7 @@ def _handle_signoff(args: argparse.Namespace) -> Dict[str, Any]:
         root, args.action, args.target, date=args.date, decision=args.decision, board=args.board, by=args.by,
         decided=args.decided, reference=args.reference, evidence=args.evidence, no_chair=args.no_chair,
         conditions=args.conditions, expires=args.expires, adopt=args.adopt, reason=args.reason, at=args.at,
+        kind=args.kind, amends=args.amends,
     ), governance_root=str(root))
 
 

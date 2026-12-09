@@ -112,14 +112,15 @@ def _line(s, digest: str) -> str:
         state = "this text"
     else:
         state = "an earlier text"
-    return "  %s  %-24s %s  %s, by %s  [%s]" % (s.id, DECISION_WORDS.get(s.decision, s.decision), s.decided,
-                                                 s.board, ", ".join(s.decided_by), state)
+    return "  %s  %-24s %-15s %s  %s, by %s  [%s]" % (s.id, DECISION_WORDS.get(s.decision, s.decision), s.kind,
+                                                      s.decided, s.board, ", ".join(s.decided_by), state)
 
 
 def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[str] = None, decision: str = "approved",
                    board: str = "", by: str = "", decided: str = "", reference: str = "", evidence: str = "",
                    no_chair: bool = False, conditions: str = "", expires: str = "", adopt: bool = False,
-                   reason: str = "", at: Optional[str] = None) -> Dict[str, object]:
+                   reason: str = "", at: Optional[str] = None, kind: str = "board",
+                   amends: str = "") -> Dict[str, object]:
     """Record, revoke or list a board's decisions, as terrane-governance's
     `signoff` command did, on this toolchain's checks."""
     from .content import read_corpus as reread
@@ -135,7 +136,8 @@ def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[
                 return {"ok": False, "exit_code": 2, "report": ["error: --adopt goes with an approval, not with %s" % decision]}
             state = prepare(root, date, record_errors(root))
             s = record_signoff(state, target, decision, board, by.split(","), decided, reference, evidence,
-                               chair_approved=not no_chair, conditions=conditions.split(";"), expires=expires, at=at)
+                               chair_approved=not no_chair, conditions=conditions.split(";"), expires=expires, at=at,
+                               kind=kind, amends=amends)
             lines += ["recorded %s: %s on %s's present text (%s)" % (s.id, s.decision, s.record, s.digest[:12]),
                       "  %s" % state.config.rel(s.path)]
             if adopt:
