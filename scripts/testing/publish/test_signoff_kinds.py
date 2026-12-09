@@ -498,6 +498,32 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertEqual(self.state()["kinds"], ["board"])
         self.assertNotIn("adopted_signoff_missing", self.gate_codes("AI-07"))
 
+    def test_a_malformed_baseline_fails_the_quality_gate(self):   # Ruling R10
+        from docs_studio_publish.governance.board import record_errors
+
+        path = self.root / "register/baseline.v1.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"format": "other", "records": {}}), encoding="utf-8")
+        found = [f for f in record_errors(self.root) if f.code == "signoff_register_invalid"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("register/baseline.v1.json", found[0].message)
+
+    def test_a_draft_baseline_entry_says_it_covers_nothing(self):   # Ruling R11, B2
+        signoff_report(self.root, "baseline")                      # AI-07 reads Draft
+        line = signoff_report(self.root, "list", "AI-07")["report"][0]
+        self.assertIn("baselined as Draft; covers no sign-off", line)
+        self.assertNotIn("exempt", line)
+        listing = signoff_report(self.root, "list")["report"]
+        self.assertFalse([l for l in listing if "approved before this register" in l], listing)
+        self.assertTrue([l for l in listing if "covering no sign-off" in l], listing)
+
+    def test_a_covering_baseline_entry_names_its_kinds(self):   # Ruling R11, B2
+        digest = prepare(self.root, TODAY).digests["AI-07"]
+        self.write_baseline_file({"AI-07": {"sha256": digest, "status": "Adopted"}})
+        line = signoff_report(self.root, "list", "AI-07")["report"][0]
+        self.assertIn("baselined as Adopted", line)
+        self.assertIn("covers board", line)
+
     def test_adopt_under_the_list_form_is_unchanged(self):
         self.record(adopt=True)   # the copy's governance.yaml keeps require: [Adopted, Deprecated]
 

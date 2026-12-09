@@ -81,7 +81,7 @@ def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] 
         entry = baseline.records.get(rid)
         return standing(book, rid, digest, on, entry.sha256 if entry else "",
                         config.approval.needed_kinds(entry.status) if entry else (), legacy=legacy.get(rid, ""),
-                        requirements=requirements[rid])
+                        requirements=requirements[rid], baseline_status=entry.status if entry else "")
     return Board(
         config=config, corpus=corpus, date=date, digests=digests, requirements=requirements, signoffs=book,
         standings={rid: stand(rid, digest) for rid, digest in digests.items()},
@@ -220,21 +220,27 @@ def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[
             state = prepare(root, date)
             if target and state.corpus.get(target) is None:
                 return {"ok": False, "exit_code": 2, "report": ["error: no record %s" % target]}
-            quiet = exempt = 0
+            quiet = exempt = bare = 0
             for rid in ([target] if target else sorted(state.digests)):
                 st = state.standings[rid]
                 if st.state in ("none", "baseline") and not target:
                     if st.state == "none":
                         quiet += 1
-                    else:
+                    elif st.baseline_kinds:
                         exempt += 1
+                    else:
+                        bare += 1
                     continue
                 lines.append("%s  %s  %s" % (rid, state.statuses[rid].governed, describe(st)))
                 lines += [_line(s, state.digests[rid], state.legacy.get(rid, "")) for s in state.signoffs.of(rid)]
             if quiet:
                 lines.append("%d other record%s with no sign-off" % (quiet, "" if quiet == 1 else "s"))
             if exempt:
-                lines.append("%d other record%s approved before this register" % (exempt, "" if exempt == 1 else "s"))
+                lines.append("%d other record%s approved before this register, covered by the baseline until "
+                             "the text changes" % (exempt, "" if exempt == 1 else "s"))
+            if bare:
+                lines.append("%d other record%s in the baseline covering no sign-off (baselined at a status that "
+                             "needed none)" % (bare, "" if bare == 1 else "s"))
             problems = ["error: %s" % message for _, message in state.signoffs.problems]
             problems += ["error: %s" % message for message in state.baseline.problems]
             return {"ok": not problems, "exit_code": 1 if problems else 0, "report": lines + problems}

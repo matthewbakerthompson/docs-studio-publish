@@ -86,7 +86,7 @@ from docs_studio_publish.diagrams import (  # noqa: E402
     rewrite_markdown,
 )
 from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
-from docs_studio_publish.record_governance import RecordGovernance
+from docs_studio_publish.record_governance import REGISTER_PROBLEMS, RecordGovernance
 from docs_studio_publish.governance_repo import (  # noqa: E402
     GovernanceRepoError,
     apply_manifest,
@@ -334,10 +334,11 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
         pat["derived_principles"] = [principle_by_id[pid] for pid in pat["derived_principle_ids"] if pid in principle_by_id]
 
     # Each record's board sign-off and the governance blocks it leaves out,
-    # which the quality gate holds an in-force record to (record_governance).
+    # which the quality gate holds an in-force record to (record_governance),
+    # and what in the sign-off register does not read, which fails the gate.
+    governed: Dict[str, Any] = {"principles": principles, "standards": standards, "patterns": patterns}
     if MANIFEST is not None:
-        RecordGovernance(MANIFEST).attach_all(
-            {"principles": principles, "standards": standards, "patterns": patterns})
+        RecordGovernance(MANIFEST).attach_all(governed)
 
     references = _manifest_rows("references")
     policy_register = _manifest_rows("policy_register")
@@ -349,6 +350,8 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
         registers["policy_register"] = policy_register
     if control_register:
         registers["control_register"] = control_register
+    if governed.get(REGISTER_PROBLEMS):
+        registers[REGISTER_PROBLEMS] = governed[REGISTER_PROBLEMS]
 
     return {
         **registers,

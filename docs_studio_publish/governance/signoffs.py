@@ -329,6 +329,8 @@ class Standing:
     #: The kinds the baseline covers: those the rules require at the entry's
     #: status, less any a later decision on this text turned down.
     baseline_kinds: Tuple[str, ...] = ()
+    #: The governed status the baseline entry recorded, where there is one.
+    baseline_status: str = ""
 
     @property
     def approved(self) -> bool:
@@ -368,13 +370,22 @@ def _covering(live: List[Signoff], digest: str, on: dt.date, requirements: str =
 
 
 def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "",
-             baseline_kinds: Iterable[str] = (), legacy: str = "", requirements: str = "") -> Standing:
+             baseline_kinds: Iterable[str] = (), legacy: str = "", requirements: str = "",
+             baseline_status: str = "") -> Standing:
     """Where a record stands with the board on a date: a sign-off decided
     after the date was not there yet, so a build of a past date reads the
     approvals of that date. `legacy` is the present text's legacy digest,
     for the record's `governance-signoff/1` files; `requirements` its
     requirements fingerprint, which a minor sign-off must keep to carry
-    anything over."""
+    anything over; `baseline_status` the status its baseline entry records."""
+    st = _standing(book, record_id, digest, on, baseline_digest, baseline_kinds, legacy, requirements)
+    if st.baseline:
+        st.baseline_status = baseline_status
+    return st
+
+
+def _standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str,
+              baseline_kinds: Iterable[str], legacy: str, requirements: str) -> Standing:
     mine = [s for s in book.of(record_id) if dt.date.fromisoformat(s.decided) <= on]
     live = [s for s in mine if not s.revoked]
     kinds: Dict[str, Signoff] = {}
@@ -407,7 +418,10 @@ def describe(st: Standing) -> str:
     """A record's standing in words, for `signoff list` and the site."""
     s = st.signoff
     if st.state == "baseline":
-        return "approved before this register; exempt until its text changes"
+        label = "baselined as %s" % st.baseline_status if st.baseline_status else "baselined"
+        if not st.baseline_kinds:
+            return "%s; covers no sign-off" % label
+        return "%s: covers %s until its text changes" % (label, ", ".join(st.baseline_kinds))
     if s is None:
         return "no sign-off"
     said = "%s %s (%s)" % (DECISION_WORDS.get(s.decision, s.decision).lower(), s.decided, s.board)

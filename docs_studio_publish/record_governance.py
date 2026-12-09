@@ -58,6 +58,59 @@ _INCLUDE_RE = re.compile(r"\{\{include:([^}]+)\}\}")
 DOCTYPE_OF = {"principles": "principle", "standards": "ea_standard", "patterns": "pattern"}
 
 
+#: The model's key for what in the sign-off register does not read: a sign-off
+#: file or the baseline, each message naming its file. The quality gate
+#: reports each as `signoff_register_invalid`.
+REGISTER_PROBLEMS = "signoff_register_problems"
+
+
+def _board(manifest: GovernanceManifest, today: Optional[dt.date] = None):
+    """The board's view of the repository, or None where it keeps no sign-offs
+    and no baseline."""
+    folder = manifest.path("signoffs")
+    from .governance.config import load_config
+
+    baseline = load_config(manifest.root).path("baseline")
+    if (folder is None or not folder.is_dir() or not any(folder.glob("*.json"))) and not (
+            baseline is not None and baseline.is_file()):
+        return None
+    from .governance.board import prepare
+
+    return prepare(manifest.root, (today or dt.date.today()).isoformat())
+
+
+def register_problems(board) -> List[str]:
+    """What in the sign-off register does not read, each naming its file: a
+    sign-off file, or the baseline. Never an exemption: what does not read
+    approves nothing and covers nothing."""
+    if board is None:
+        return []
+    return [message for _, message in board.signoffs.problems] + list(board.baseline.problems)
+
+
+def _standings(board) -> Dict[str, Dict[str, Any]]:
+    if board is None:
+        return {}
+    words = {"approved": "approved", "incomplete": "incomplete", "stale": "stale", "decided": "declined",
+             "revoked": "revoked", "baseline": "baseline"}
+    out: Dict[str, Dict[str, Any]] = {}
+    for rid, st in board.standings.items():
+        if st.state == "none":
+            continue
+        if st.signoff is None:    # approved before this register: there is no sign-off to name
+            out[rid] = {"id": "", "decision": "", "decided": "", "board": "", "kind": "",
+                        "state": words.get(st.state, st.state), "issues": [], "kinds": sorted(st.baseline_kinds),
+                        "baseline": st.baseline, "values": {}}
+            continue
+        s = st.signoff
+        out[rid] = {"id": s.id, "decision": s.decision, "decided": s.decided, "board": s.board, "kind": s.kind,
+                    "state": words.get(st.state, st.state), "issues": list(st.issues),
+                    "kinds": sorted(set(st.kinds) | set(st.baseline_kinds)), "baseline": st.baseline,
+                    # The approval record's values, as the decision fills them.
+                    "values": s.values() if st.state == "approved" else {}}
+    return out
+
+
 def signoffs_by_record(manifest: GovernanceManifest, *, today: Optional[dt.date] = None) -> Dict[str, Dict[str, Any]]:
     """Where each record stands with the board, on its present text.
 
@@ -67,34 +120,7 @@ def signoffs_by_record(manifest: GovernanceManifest, *, today: Optional[dt.date]
     one the board signed, the chair approved it, it has not expired and its
     conditions are met. A record edited after its approval is `stale`.
     """
-    folder = manifest.path("signoffs")
-    from .governance.config import load_config
-
-    baseline = load_config(manifest.root).path("baseline")
-    if (folder is None or not folder.is_dir() or not any(folder.glob("*.json"))) and not (
-            baseline is not None and baseline.is_file()):
-        return {}
-    from .governance.board import prepare
-
-    board = prepare(manifest.root, (today or dt.date.today()).isoformat())
-    words = {"approved": "approved", "incomplete": "incomplete", "stale": "stale", "decided": "declined",
-             "revoked": "revoked", "baseline": "baseline"}
-    out: Dict[str, Dict[str, Any]] = {}
-    for rid, st in board.standings.items():
-        if st.state == "none":
-            continue
-        if st.signoff is None:    # approved before this register: there is no sign-off to name
-            out[rid] = {"id": "", "decision": "", "decided": "", "board": "", "state": words.get(st.state, st.state),
-                        "issues": [], "kinds": sorted(st.baseline_kinds), "baseline": st.baseline,
-                        "values": {}}
-            continue
-        s = st.signoff
-        out[rid] = {"id": s.id, "decision": s.decision, "decided": s.decided, "board": s.board,
-                    "state": words.get(st.state, st.state), "issues": list(st.issues),
-                    "kinds": sorted(set(st.kinds) | set(st.baseline_kinds)), "baseline": st.baseline,
-                    # The approval record's values, as the decision fills them.
-                    "values": s.values() if st.state == "approved" else {}}
-    return out
+    return _standings(_board(manifest, today))
 
 
 def required_chunks(manifest: GovernanceManifest) -> Dict[str, List[str]]:
@@ -137,7 +163,10 @@ class RecordGovernance:
 
     def __init__(self, manifest: GovernanceManifest):
         self.manifest = manifest
-        self.signoffs = signoffs_by_record(manifest)
+        board = _board(manifest)
+        self.signoffs = _standings(board)
+        #: What in the sign-off register does not read, each naming its file.
+        self.problems = register_problems(board)
         self.required = required_chunks(manifest)
         self.chunk_paths = self._chunk_paths()
 
@@ -223,10 +252,18 @@ class RecordGovernance:
         entity["unresolved_variables"] = self.unresolved(entity, source)
         entity["review_dates_missing"] = self.undated(source)
 
-    def attach_all(self, collections: Mapping[str, List[Dict[str, Any]]]) -> None:
-        for collection, entities in collections.items():
+    def attach_all(self, collections: Dict[str, Any]) -> None:
+        """Attach to every record in `collections`, and set what in the register
+        does not read under `REGISTER_PROBLEMS`, where the quality gate reads it."""
+        for collection, entities in list(collections.items()):
+            if collection == REGISTER_PROBLEMS:
+                continue
             for entity in entities:
                 self.attach(entity, collection)
+        if self.problems:
+            collections[REGISTER_PROBLEMS] = list(self.problems)
+        else:
+            collections.pop(REGISTER_PROBLEMS, None)
 
 
 def for_root(root: Path) -> Optional[RecordGovernance]:

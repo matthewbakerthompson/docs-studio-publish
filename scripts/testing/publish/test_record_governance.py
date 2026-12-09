@@ -66,6 +66,25 @@ class RecordGovernanceTest(unittest.TestCase):
         self.signoff()
         self.assertNotEqual(self.attached()["signoff"].get("state"), "approved")
 
+    def register_errors(self):
+        model = {"standards": [{"id": "APP-01", "source_path": "standards/APP-01_x.v1.md", "status": "Draft"}]}
+        RecordGovernance(self.manifest).attach_all(model)
+        return [f for f in evaluate_model_quality(model, GovernancePolicy()).errors
+                if f.code == "signoff_register_invalid"]
+
+    def test_a_malformed_baseline_is_a_gate_error_naming_the_file(self):   # Ruling R10
+        self.assertEqual(self.register_errors(), [])
+        (self.root / "register/baseline.v1.json").write_text("{not json", encoding="utf-8")
+        errors = self.register_errors()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("register/baseline.v1.json", errors[0].message)
+
+    def test_a_signoff_file_that_does_not_read_is_a_gate_error_naming_the_file(self):   # Ruling R10
+        (self.root / "register/signoffs/APP-01-2026-12-01-bbbbbb.json").write_text("{not json", encoding="utf-8")
+        errors = self.register_errors()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("register/signoffs/APP-01-2026-12-01-bbbbbb.json", errors[0].message)
+
     def test_the_manifest_rule_and_organization_reach_the_policy(self):
         policy = GovernancePolicy.from_mapping(apply_manifest({}, self.manifest)["governance"])
         self.assertTrue(policy.organization_unnamed)
@@ -129,6 +148,29 @@ class AdoptionBarTest(unittest.TestCase):
         errors = [f for f in evaluate_model_quality(model, self.KINDED).errors if f.code == "adopted_signoff_missing"]
         self.assertTrue(errors and "editorial" in errors[0].message and "adoption_review" in errors[0].message)
         self.assertIn("governance.yaml approval.require", errors[0].message)
+
+    def adoption_message(self, signoff, policy):
+        model = adopted_model()
+        model["standards"][0].update(signoff=signoff, missing_required_chunks=[])
+        return next(f.message for f in evaluate_model_quality(model, policy).errors
+                    if f.code == "adopted_signoff_missing")
+
+    def test_the_reason_names_the_kinds_covered_and_missing(self):   # Ruling R11, B1
+        message = self.adoption_message({"state": "approved", "kinds": ["board"]}, self.KINDED)
+        self.assertIn("covered: board", message)
+        self.assertIn("missing: editorial, adoption_review", message)
+        self.assertNotIn("no board sign-off", message)
+        baseline = self.adoption_message({"state": "baseline", "baseline": True, "kinds": ["editorial"]}, self.KINDED)
+        self.assertIn("covered: editorial", baseline)
+        self.assertIn("missing: adoption_review, board", baseline)
+
+    def test_a_declined_reason_names_the_kind_that_decided(self):   # Ruling R11, B1
+        message = self.adoption_message({"state": "declined", "id": "S-1", "decision": "rejected", "kind": "editorial",
+                                         "kinds": ["board"]}, self.KINDED)
+        self.assertNotIn("the board's", message)
+        self.assertIn("editorial", message)
+        self.assertIn("rejected", message)
+        self.assertIn("covered: board", message)
 
     def test_the_list_form_holds_a_deprecated_record_to_the_adopted_rule(self):
         model = adopted_model()
