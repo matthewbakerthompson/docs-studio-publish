@@ -95,6 +95,22 @@ def approval_digest(record: Record, neutral_text: str) -> str:
     return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": text}))
 
 
+def legacy_digest(record: Record, neutral_text: str) -> str:
+    """What a `governance-signoff/1` file binds to: the digest as it was
+    taken before sign-off kinds, with nothing masked as derived and the
+    organization's settings at their values (`Resolver(..., neutral=True,
+    settings_as_names=False)`). An approval in that format stands on it
+    until the text changes, as it always did."""
+    fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
+    return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": approval_text(neutral_text)}))
+
+
+def on_text(s: "Signoff", digest: str, legacy: str = "") -> bool:
+    """Whether a sign-off is on a text: a format 2 file by the text's
+    fingerprint, a format 1 file by its legacy digest, never the other way."""
+    return bool(s.digest) and s.digest == (digest if s.is_v2 else legacy)
+
+
 # ---------------------------------------------------------------- the records
 
 @dataclass
@@ -320,16 +336,18 @@ class Standing:
 
 
 def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = frozenset(),
-              blocked: frozenset = frozenset()) -> List[Signoff]:
+              blocked: frozenset = frozenset(), legacy: str = "") -> List[Signoff]:
     """The approving sign-offs covering a text: those on it, and those on the
     text a minor sign-off on it amends, when that text has a format 2
     approval over the same requirements. `seen` ends a cycle. `blocked` is
     the kinds a newer text turned down (or has approved only incompletely),
-    which an older text's approval cannot bring back."""
+    which an older text's approval cannot bring back. `legacy` is the
+    present text's legacy digest, which a format 1 file is matched against;
+    an older text has none, so a format 1 file is never carried."""
     # Per kind, the latest decision on the text decides: a later rejection or
     # deferral of a kind takes that kind's approval away.
     latest: Dict[str, Signoff] = {}
-    for s in sorted((s for s in live if s.digest == digest), key=Signoff.order):
+    for s in sorted((s for s in live if on_text(s, digest, legacy)), key=Signoff.order):
         latest[s.kind] = s
     direct = [s for s in latest.values() if s.decision in APPROVING and not s.issues(on)]
     out = [s for s in direct if s.kind not in blocked]
@@ -346,17 +364,18 @@ def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = f
 
 
 def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "",
-             baseline_kinds: Iterable[str] = ()) -> Standing:
+             baseline_kinds: Iterable[str] = (), legacy: str = "") -> Standing:
     """Where a record stands with the board on a date: a sign-off decided
     after the date was not there yet, so a build of a past date reads the
-    approvals of that date."""
+    approvals of that date. `legacy` is the present text's legacy digest,
+    for the record's `governance-signoff/1` files."""
     mine = [s for s in book.of(record_id) if dt.date.fromisoformat(s.decided) <= on]
     live = [s for s in mine if not s.revoked]
     kinds: Dict[str, Signoff] = {}
-    for s in sorted(_covering(live, digest, on), key=Signoff.order):
+    for s in sorted(_covering(live, digest, on, legacy=legacy), key=Signoff.order):
         kinds[s.kind] = s
     baseline = bool(baseline_digest) and baseline_digest == digest
-    here = [s for s in live if s.digest == digest]
+    here = [s for s in live if on_text(s, digest, legacy)]
     latest: Dict[str, Signoff] = {}
     for s in here:
         latest[s.kind] = s
@@ -372,7 +391,7 @@ def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_dige
     older = [s for s in live if s.decision in APPROVING]
     if older:
         return Standing(record_id, "stale", older[-1])
-    withdrawn = [s for s in mine if s.revoked and s.digest == digest]
+    withdrawn = [s for s in mine if s.revoked and on_text(s, digest, legacy)]
     if withdrawn:
         return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline, baseline_kinds=covered)
     return Standing(record_id, "none")
@@ -484,8 +503,8 @@ def record_signoff(build, record_id: str, decision: str, board: str, decided_by:
             raise SignoffError("what %s requires has changed since the text it amends; this change takes the "
                                "full route" % record_id)
     for s in build.signoffs.of(record_id):
-        if (s.digest == digest and s.decision == decision and s.decided == decided and s.kind == kind
-                and not s.revoked):
+        if (on_text(s, digest, build.legacy.get(record_id, "")) and s.decision == decision
+                and s.decided == decided and s.kind == kind and not s.revoked):
             raise SignoffError("this decision on this text is recorded already: %s" % s.id)
     sid = "%s-%s-%s" % (record_id, decided, sha256(canonical([digest, decision, board, decided, kind]))[:6])
     data = {"format": FORMAT, "id": sid, "record": record_id, "title": record.title, "version": record.version,

@@ -79,6 +79,14 @@ def _entry_ok(value) -> bool:
             and value.get("status") in VOCABULARY)
 
 
+def unsigned(board) -> List[str]:
+    """The records the baseline takes: those with no sign-off in the register
+    (spec 6.7). A record with one, even a file that does not read, is under
+    the register's rules already, and its format 1 approval stands on its own."""
+    signed = {s.record for s in board.signoffs.signoffs} | {rid for rid, _ in board.signoffs.problems if rid}
+    return [rid for rid in sorted(board.digests) if rid not in signed]
+
+
 def write_baseline(board) -> Path:
     """The baseline, written once from the board's present fingerprints."""
     path = board.config.path("baseline")
@@ -89,7 +97,7 @@ def write_baseline(board) -> Path:
         raise BaselineError("%s exists; a baseline is written once" % rel)
     data = {"format": FORMAT, "written_at": utc_now(), "commit": board.commit,
             "records": {rid: {"sha256": board.digests[rid], "status": board.statuses[rid].governed}
-                        for rid in sorted(board.digests)}}
+                        for rid in unsigned(board)}}
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(path, "x", encoding="utf-8", newline="\n") as handle:

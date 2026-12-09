@@ -151,13 +151,18 @@ class Resolver:
     one date."""
 
     def __init__(self, config: Config, date: str, relations: Optional[Dict[str, Dict[str, str]]] = None,
-                 signoffs: Optional[Dict[str, Dict[str, str]]] = None, neutral: bool = False):
+                 signoffs: Optional[Dict[str, Dict[str, str]]] = None, neutral: bool = False,
+                 settings_as_names: bool = True):
         self.relations = relations or {}
         self.signoffs = signoffs or {}
         #: Resolve for a sign-off's digest: what a decision moves, and the
         #: date, left as names, so neither the decision nor the day a build
         #: runs changes what the decision bound to (`signoffs.py`).
         self.neutral = neutral
+        #: Under `neutral`, leave the organization's settings as names too.
+        #: False only for the digest a `governance-signoff/1` file binds to,
+        #: which took them as their values (`signoffs.legacy_digest`).
+        self.settings_as_names = settings_as_names
         self.config = config
         self.date = dt.date.fromisoformat(date)
         self.registry, self.registry_problems = load_registry(config)
@@ -305,7 +310,7 @@ class Resolver:
                 return "<review_date>"
             if review:
                 return (self.date + dt.timedelta(days=int(review.group(1)))).isoformat()
-            if self.neutral and self._is_setting(key, record):
+            if self.neutral and self.settings_as_names and self._is_setting(key, record):
                 return "<%s>" % key
             value = _lookup(variables, key)
             if isinstance(value, list):

@@ -71,7 +71,8 @@ class SignoffKindsTest(unittest.TestCase):
 
     def write_signoff(self, **fields):
         """A valid format 2 file written straight into the register: the present
-        text and requirements unless `approval_sha256` says otherwise."""
+        text and requirements unless `approval_sha256` says otherwise. A field
+        given as None is left out."""
         board = prepare(self.root, TODAY)
         data = {"format": "governance-signoff/2", "record": self.RECORD, "title": "t", "version": "1",
                 "approval_sha256": board.digests[self.RECORD], "requirements_sha256": board.requirements[self.RECORD],
@@ -80,6 +81,7 @@ class SignoffKindsTest(unittest.TestCase):
                 "reference": "hand", "evidence": "https://example.invalid/hand", "commit": "",
                 "recorded_at": "2026-01-01T00:00:00Z"}
         data.update(fields)
+        data = {k: v for k, v in data.items() if v is not None}
         folder = self.root / "register" / "signoffs"
         folder.mkdir(parents=True, exist_ok=True)
         sid = "%s-%s-%06x" % (self.RECORD, TODAY, len(list(folder.glob("*.json"))) + 1)
@@ -299,6 +301,57 @@ class SignoffKindsTest(unittest.TestCase):
             data.pop(key, None)
         data.update(keep)
         path.write_text(json.dumps(data), encoding="utf-8")
+
+    def legacy_digest(self, rid):
+        """A record's fingerprint as this toolchain took it before sign-off kinds,
+        worked out here independently: nothing masked as derived, the
+        organization's settings resolved to their values, `LIFECYCLE` masked."""
+        from docs_studio_publish.governance.fingerprint import canonical, sha256
+        from docs_studio_publish.governance.signoffs import LIFECYCLE, _plain, approval_text
+
+        class Before(Resolver):
+            def _is_setting(self, key, record):
+                return False
+
+        config = load_config(self.root)
+        corpus = read_corpus(config)
+        record = corpus.get(rid)
+        text = Before(config, TODAY, relation_values(corpus), neutral=True).resolve(record).text
+        fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
+        return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": approval_text(text)}))
+
+    def write_version_1(self, digest, **fields):
+        return self.write_signoff(format="governance-signoff/1", kind=None, requirements_sha256=None,
+                                  approval_sha256=digest, **fields)
+
+    def test_a_version_1_approval_stands_until_its_text_changes(self):   # Ruling R7
+        legacy = self.legacy_digest("AI-07")
+        self.assertNotEqual(legacy, prepare(self.root, TODAY).digests["AI-07"])  # the fingerprint itself moved
+        self.write_version_1(legacy)
+        state = self.state()
+        self.assertEqual(state["state"], "approved")
+        self.assertIn("board", state["kinds"])
+        self.edit("validated before it is used", "checked before it is used")
+        state = self.state()
+        self.assertEqual(state["state"], "stale")
+        self.assertEqual(state["kinds"], [])
+
+    def test_each_format_is_matched_only_against_its_own_fingerprint(self):   # Ruling R7
+        legacy = self.legacy_digest("AI-07")
+        self.write_signoff(approval_sha256=legacy)                       # format 2 on the legacy digest
+        self.assertNotEqual(self.state()["state"], "approved")
+        self.assertEqual(self.state()["kinds"], [])
+        shutil.rmtree(self.root / "register")
+        self.write_version_1(prepare(self.root, TODAY).digests["AI-07"])  # format 1 on the new digest
+        self.assertNotEqual(self.state()["state"], "approved")
+        self.assertEqual(self.state()["kinds"], [])
+
+    def test_a_record_with_a_signoff_is_left_out_of_the_baseline(self):   # Ruling R7, spec 6.7
+        self.record(kind="editorial")
+        self.assertEqual(signoff_report(self.root, "baseline")["exit_code"], 0)
+        data = json.loads((self.root / "register/baseline.v1.json").read_text(encoding="utf-8"))
+        self.assertNotIn("AI-07", data["records"])
+        self.assertIn("AI-01", data["records"])
 
     def test_a_version_1_file_with_version_2_keys_is_a_problem(self):
         for keep in ({"kind": "minor"}, {"requirements_sha256": "a" * 64}, {"amends": "a" * 64}):
