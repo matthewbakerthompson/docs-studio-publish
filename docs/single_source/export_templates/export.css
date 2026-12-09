@@ -385,6 +385,15 @@ pre code {
   font-size: inherit;
 }
 
+/* Code prints the characters it is made of. The monospace fonts above draw
+   `/*`, `::`, `://`, `--`, `!=` and `...` as ligatures, and Chromium's PDF
+   gives those glyphs no text: searching or copying `infra/*.tf` from the PDF
+   finds `infra` and two NUL characters, and `!=` can print as a not-equal
+   sign. */
+code, pre, kbd, samp {
+  font-variant-ligatures: none;
+}
+
 /* ── Diagrams ────────────────────────────────────────────────────
    A mermaid fence is rendered to SVG and inlined here as a <figure>, so what a
    reader of the PDF sees is a picture rather than the instructions for drawing
