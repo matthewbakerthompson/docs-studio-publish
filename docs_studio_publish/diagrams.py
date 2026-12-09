@@ -783,21 +783,27 @@ def _svg_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
     paginated from that HTML in a separate process where a relative path need not
     resolve. Inlining removes both problems and the fetch that goes with them.
 
-    The blank lines are required rather than cosmetic: pandoc only treats HTML as a
-    raw block when it starts one, and a `<figure>` opening mid-paragraph is escaped
-    into visible angle brackets.
+    A fenced raw block (`{=html}`), not an HTML block in the markdown. Pandoc reads
+    the text between the tags of an HTML block as markdown, and an SVG is not
+    markdown: a sequence diagram's own `<style>` has `@keyframes`, which pandoc
+    read as a citation, and `[id$=...]` selectors, which it read as TeX math.
+    The stray markup closed the SVG early, so every sequence diagram lost its
+    arrows and messages. Pandoc also re-indented the labels mermaid wraps, putting
+    line breaks inside them. A raw block reaches the HTML byte for byte, comments
+    included, so the fingerprint's markers still find it.
     """
-    return [
-        "",
-        DIAGRAM_BEGIN.format(digest=block.source_sha256),
-        f'<figure class="mermaid-diagram" role="img"'
-        f' aria-label="{_escape_attr(block.alt_text)}"'
-        f' data-diagram-sha256="{block.source_sha256}">',
-        _svg_body(asset.path.read_text(encoding="utf-8")),
-        "</figure>",
-        DIAGRAM_END,
-        "",
-    ]
+    body = "\n".join(
+        [
+            DIAGRAM_BEGIN.format(digest=block.source_sha256),
+            f'<figure class="mermaid-diagram" role="img"'
+            f' aria-label="{_escape_attr(block.alt_text)}"'
+            f' data-diagram-sha256="{block.source_sha256}">',
+            _svg_body(asset.path.read_text(encoding="utf-8")).rstrip("\n"),
+            "</figure>",
+            DIAGRAM_END,
+        ]
+    )
+    return _raw_block("html", body)
 
 
 def _image_replacement(

@@ -14,6 +14,8 @@ log says `docx=pandoc` is the failure this whole route exists to remove.
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -263,15 +265,43 @@ class RewriteMarkdownTest(unittest.TestCase):
         )
         self.assertNotIn("<?xml", text)
 
-    def test_the_raw_html_block_is_surrounded_by_blank_lines(self):
-        """Pandoc only treats HTML as a raw block when it starts one."""
+    def test_the_svg_is_a_fenced_raw_html_block_surrounded_by_blank_lines(self):
+        """An HTML block would be read as markdown inside; a raw block is not read at all."""
         block = self.blocks[0]
         text, _ = rewrite_markdown(
             DOCUMENT, [block], report_with(block, "svg", self.svg_asset(block)), fmt="svg"
         )
         lines = text.splitlines()
         opening = next(i for i, line in enumerate(lines) if line.startswith("<!--diagram"))
-        self.assertEqual(lines[opening - 1], "")
+        self.assertEqual(lines[opening - 1], "```{=html}")
+        self.assertEqual(lines[opening - 2], "")
+        closing = next(i for i, line in enumerate(lines) if line == DIAGRAM_END)
+        self.assertEqual(lines[closing + 1], "```")
+        self.assertEqual(lines[closing + 2], "")
+
+    @unittest.skipUnless(shutil.which("pandoc"), "pandoc is not installed")
+    def test_a_sequence_diagrams_stylesheet_reaches_the_html_untouched(self):
+        """`@keyframes` was read as a citation and `[id$=...]` as TeX math, closing the SVG."""
+        block = self.blocks[1]
+        style = (
+            "<style>#x{font-size:16px;}@keyframes dash{to{stroke-dashoffset:0;}}"
+            '[id$="-arrowhead"] path{fill:#333;} $a$ [@cite]</style>'
+        )
+        path = self.root / "sequence.svg"
+        path.write_text(
+            f'<svg id="{block.svg_id}" viewBox="0 0 10 10">{style}'
+            '<line x1="0" y1="0" x2="10" y2="10"/><text>request</text></svg>',
+            encoding="utf-8",
+        )
+        text, _ = rewrite_markdown(DOCUMENT, [block], report_with(block, "svg", path), fmt="svg")
+        source = self.root / "doc.md"
+        source.write_text(text, encoding="utf-8")
+        result = subprocess.run(
+            ["pandoc", str(source), "-t", "html"], check=True, capture_output=True, text=True
+        )
+        self.assertIn(style, result.stdout)
+        self.assertIn("<text>request</text></svg>\n</figure>", result.stdout)
+        self.assertNotIn("Could not convert TeX math", result.stderr)
 
     def test_the_png_route_writes_a_sized_pandoc_image(self):
         block = self.blocks[0]

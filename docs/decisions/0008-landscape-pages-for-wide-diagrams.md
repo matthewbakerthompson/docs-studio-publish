@@ -59,6 +59,13 @@ landscape-shaped, so an engine that prints mixed sheet sizes would need no chang
 If pypdf is missing, the build says so and the page stays turned on its sheet, which is
 the template's own fallback.
 
+**Diagrams reach pandoc as raw blocks.** The SVG for the PDF and HTML exports is now a
+```` ```{=html} ```` block rather than an HTML block. Pandoc read the text inside an HTML
+block as markdown, so a sequence diagram's `<style>` became a citation (`@keyframes`) and
+TeX math (`[id$=...]`). That closed the SVG early, and all 18 sequence diagrams lost their
+arrows and messages. The fingerprint markers are inside the raw block and still reach the
+HTML.
+
 ## Consequences
 
 - The engine call is no longer exactly pandoc's. The extra script adds nothing to a page
