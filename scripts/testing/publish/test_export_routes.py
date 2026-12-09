@@ -337,6 +337,20 @@ class PdfRenderedInTwoStepsTests(unittest.TestCase):
         self.assertEqual(engine_stage[-2], "-o")
         self.assertTrue(engine_stage[-3].endswith(".html"), engine_stage)
 
+    def test_pagedjs_cli_is_handed_the_wide_page_script_before_its_input(self):
+        """The script marks landscape pages; the build turns them upright afterwards."""
+        runner = RecordedRun()
+        self.render(runner)
+        engine_stage = runner.calls[1]
+        at = engine_stage.index("--additional-script")
+        self.assertEqual(Path(engine_stage[at + 1]).name, "pagedjs_wide_pages.js")
+        self.assertTrue(Path(engine_stage[at + 1]).is_file())
+        self.assertLess(at, len(engine_stage) - 3)
+
+    def test_other_engines_are_called_as_pandoc_would_call_them(self):
+        self.assertEqual(BUILD.pdf_engine_options("prince"), [])
+        self.assertEqual(BUILD.pdf_engine_options("weasyprint"), [])
+
     def test_pandoc_is_no_longer_asked_to_spawn_the_engine(self):
         runner = RecordedRun()
         self.render(runner)

@@ -4,7 +4,7 @@ Some architecture diagrams are very horizontal: PAT-023's is 3061 px wide and
 under 500 px tall. Fitted to the portrait text column it prints at a fifth of
 its drawn size, with labels too small to read. The remedy is the one an author
 uses in Word by hand: put the drawing on a landscape page of its own, between
-the portrait pages around it. This module does that for the DOCX.
+the portrait pages around it. This module does that for both exports.
 
 **Which drawings.** The rule is the governance template's own (its figure script
 in `branding/export_template.html`), so a drawing that gets a landscape page in
@@ -34,6 +34,16 @@ the rest, so `fit_landscape_sections` finishes the job on the written DOCX:
 * The portrait sections take the reference document's page size and margins, so
   the document's own pages decide what portrait means; the landscape section
   takes the same paper turned, with the margins of the PDF's landscape page.
+
+**PDF.** `export.css` puts such a figure on the paged.js named page `wide` (A4
+landscape). The pinned pagedjs-cli 0.4.3 / Chromium 116 prints every sheet at
+the width of the first, so the template turns that page onto the portrait sheet,
+its top at the binding edge. `rotate_wide_pages` then sets `/Rotate 90` on
+exactly those pages, so a viewer shows them upright. Which pages they are is
+known only inside the paginated document; `scripts/tools/pagedjs_wide_pages.js`
+writes it into the PDF as named destinations, and this module reads them back and
+removes them. A page that is already landscape-shaped is left alone: if a later
+renderer prints mixed sheet sizes, there is nothing to turn.
 """
 
 from __future__ import annotations
@@ -44,7 +54,9 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # -- Which drawings go landscape ---------------------------------------------------
 
@@ -382,3 +394,98 @@ def fit_landscape_sections(docx: Path) -> SectionFit:
         if temp.exists():
             temp.unlink()
     return fit
+
+
+# -- PDF landscape pages ---------------------------------------------------------
+
+#: The pagedjs-cli additional script that marks the `wide` pages in the PDF.
+WIDE_PAGE_SCRIPT = REPO_ROOT / "scripts/tools/pagedjs_wide_pages.js"
+
+#: The named destinations that script writes, one per wide page.
+WIDE_PAGE_DESTINATION = re.compile(r"^/?docs-studio-wide-page-\d+$")
+
+
+class LandscapeUnavailable(RuntimeError):
+    """pypdf is not installed, so the wide pages stay turned on their sheets."""
+
+
+def rotate_wide_pages(pdf: Path) -> List[int]:
+    """Set /Rotate 90 on the pages marked wide, remove the marks, and say which.
+
+    Returns the zero-based indices of the pages turned. A PDF with no marks is
+    not rewritten. A marked page that is already landscape-shaped is not turned,
+    because nothing printed it sideways.
+    """
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except ImportError as exc:  # pragma: no cover - exercised where pypdf is absent
+        raise LandscapeUnavailable(str(exc)) from exc
+
+    reader = PdfReader(str(pdf))
+    marks: Dict[str, int] = {}
+    for name, destination in reader.named_destinations.items():
+        if WIDE_PAGE_DESTINATION.match(str(name)):
+            marks[str(name)] = reader.get_destination_page_number(destination)
+    if not marks:
+        return []
+
+    writer = PdfWriter(clone_from=reader)
+    turned_pages: List[int] = []
+    for index in sorted(set(marks.values())):
+        if index < 0 or index >= len(writer.pages):
+            continue
+        page = writer.pages[index]
+        box = page.mediabox
+        if float(box.height) <= float(box.width):
+            continue
+        page.rotation = 90
+        turned_pages.append(index)
+
+    _remove_destinations(writer, marks)
+
+    handle, temp_name = tempfile.mkstemp(prefix=pdf.stem, suffix=".pdf", dir=str(pdf.parent))
+    os.close(handle)
+    temp = Path(temp_name)
+    try:
+        with temp.open("wb") as stream:
+            writer.write(stream)
+        os.replace(temp, pdf)
+    finally:
+        if temp.exists():
+            temp.unlink()
+    return turned_pages
+
+
+def _remove_destinations(writer, names: Sequence[str]) -> None:
+    """Take the marks back out, from the catalog's /Dests or its /Names tree.
+
+    Chromium writes them to the catalog's /Dests dictionary. The /Names tree is
+    handled too, so a renderer that writes named destinations there does not
+    leave the marks behind.
+    """
+    from pypdf.generic import ArrayObject, NameObject
+
+    root = writer._root_object
+    wanted = {str(name).lstrip("/") for name in names}
+    dests = root.get("/Dests")
+    if dests is not None:
+        dests = dests.get_object()
+        for key in list(dests.keys()):
+            if str(key).lstrip("/") in wanted:
+                del dests[key]
+    names_tree = root.get("/Names")
+    tree = names_tree.get_object().get("/Dests") if names_tree is not None else None
+    pending = [tree.get_object()] if tree is not None else []
+    while pending:
+        node = pending.pop()
+        pending.extend(kid.get_object() for kid in node.get("/Kids", []) or [])
+        flat = node.get("/Names")
+        if flat is None:
+            continue
+        pairs = list(flat.get_object())
+        kept: List = []
+        for at in range(0, len(pairs) - 1, 2):
+            if str(pairs[at]) not in wanted:
+                kept.extend(pairs[at : at + 2])
+        if len(kept) != len(pairs):
+            node[NameObject("/Names")] = ArrayObject(kept)

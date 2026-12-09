@@ -773,15 +773,63 @@ def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[s
 
 
 def pdf_engine_command(
-    engine_argv: Sequence[str], source_html: Path, out_pdf: Path
+    engine_argv: Sequence[str],
+    source_html: Path,
+    out_pdf: Path,
+    options: Sequence[str] = (),
 ) -> List[str]:
     """The argv for a CSS paged-media engine turning one HTML file into one PDF.
 
     This is pandoc's own call, observed rather than guessed: pandoc invokes an
     HTML PDF engine as `engine <input.html> -o <output.pdf>` and passes nothing
     else, which is why taking the invocation over does not change the output.
+    `options` go before the input, and are what this build adds to that call:
+    see `pdf_engine_options`.
     """
-    return [*engine_argv, str(source_html), "-o", str(out_pdf)]
+    return [*engine_argv, *options, str(source_html), "-o", str(out_pdf)]
+
+
+def pdf_engine_options(engine_name: str) -> List[str]:
+    """What this build adds to the engine's call, beyond what pandoc passed.
+
+    One script, for pagedjs-cli only: it marks the pages paged.js laid out on
+    the named page `wide`, so `landscape.rotate_wide_pages` can set /Rotate on
+    them afterwards. It adds nothing to a page and is inert in a document with no
+    wide page. Other engines print mixed sheet sizes themselves, or take no such
+    script.
+    """
+    if engine_name == "pagedjs-cli" and landscape.WIDE_PAGE_SCRIPT.is_file():
+        return ["--additional-script", str(landscape.WIDE_PAGE_SCRIPT)]
+    return []
+
+
+def turn_wide_pages_upright(out_pdf: Path) -> None:
+    """Set /Rotate on the PDF's landscape pages, saying what it did or why not.
+
+    Never fails the export: a page left turned on its sheet reads sideways, which
+    is the template's own fallback, and the PDF is otherwise complete.
+    """
+    if not out_pdf.is_file():
+        return
+    try:
+        turned = landscape.rotate_wide_pages(out_pdf)
+    except landscape.LandscapeUnavailable as exc:
+        print(
+            f"[build] PDF: {out_pdf.name}: landscape pages left turned on the portrait sheet "
+            f"(pypdf is not installed: {exc})",
+            file=sys.stderr,
+        )
+        return
+    except Exception as exc:  # noqa: BLE001 - a PDF pypdf cannot read is reported, not fatal
+        print(
+            f"[build] PDF: {out_pdf.name}: landscape pages not turned upright: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return
+    if turned:
+        pages = ", ".join(str(index + 1) for index in turned)
+        print(f"[build] PDF: {out_pdf.name}: landscape page(s) {pages} set upright (/Rotate 90)")
 
 
 def render_pdf_via_engine(
@@ -824,12 +872,18 @@ def render_pdf_via_engine(
 
             stage = "engine"
             run_hidden(
-                pdf_engine_command(resolve_launch_argv(engine_path), source_html, out_pdf),
+                pdf_engine_command(
+                    resolve_launch_argv(engine_path),
+                    source_html,
+                    out_pdf,
+                    pdf_engine_options(engine_name),
+                ),
                 check=True,
                 capture_output=True,
                 text=True,
                 timeout=PDF_ENGINE_TIMEOUT_SECONDS,
             )
+            turn_wide_pages_upright(out_pdf)
     except FileNotFoundError:
         if stage == "html":
             return "skip:pdf:pandoc-not-found"

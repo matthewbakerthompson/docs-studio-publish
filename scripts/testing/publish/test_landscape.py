@@ -1,8 +1,10 @@
-"""Tests for landscape pages: which drawings get one, and how the DOCX makes it.
+"""Tests for landscape pages: which drawings get one, and how each export makes it.
 
 The rule is the governance template's, and is pinned here with the template's
 own numbers. The Word side is tested on document.xml text, and once through
-pandoc where pandoc is installed.
+pandoc where pandoc is installed. The PDF side is tested on PDFs pypdf writes,
+so no browser is needed; `scripts/tools/pagedjs_wide_pages.js` is what puts the
+marks into a real one, and a real build is what proves that end to end.
 """
 
 import re
@@ -263,6 +265,73 @@ class PandocWritesTheSectionsTest(unittest.TestCase):
             cx = int(re.search(r'<wp:extent cx="(\d+)"', xml).group(1))
             self.assertEqual(cx, page.text_width * landscape.EMU_PER_TWIP)
             self.assertGreater(cx / 914400, 9)
+
+
+def write_pdf(path: Path, pages, marks):
+    """A PDF with blank pages of the given (width, height) and named destinations."""
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NullObject
+
+    writer = PdfWriter()
+    for width, height in pages:
+        writer.add_blank_page(width=width, height=height)
+    dests = DictionaryObject()
+    for name, index in marks.items():
+        dests[NameObject(f"/{name}")] = ArrayObject(
+            [writer.pages[index].indirect_reference, NameObject("/XYZ"), NullObject(), NullObject(), NullObject()]
+        )
+    dests[NameObject("/toc-entry")] = ArrayObject(
+        [writer.pages[0].indirect_reference, NameObject("/Fit")]
+    )
+    writer._root_object[NameObject("/Dests")] = writer._add_object(dests)
+    with path.open("wb") as stream:
+        writer.write(stream)
+
+
+A4 = (595.0, 842.0)
+
+
+class RotateWidePagesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pdf = Path(self.tmp.name) / "doc.pdf"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def reader(self):
+        from pypdf import PdfReader
+
+        return PdfReader(str(self.pdf))
+
+    def test_exactly_the_marked_pages_are_turned(self):
+        write_pdf(self.pdf, [A4, A4, A4, A4], {"docs-studio-wide-page-3": 2})
+        self.assertEqual(landscape.rotate_wide_pages(self.pdf), [2])
+        self.assertEqual([page.rotation for page in self.reader().pages], [0, 0, 90, 0])
+
+    def test_the_marks_are_removed_and_other_destinations_kept(self):
+        write_pdf(self.pdf, [A4, A4], {"docs-studio-wide-page-2": 1})
+        landscape.rotate_wide_pages(self.pdf)
+        names = set(self.reader().named_destinations)
+        self.assertNotIn("/docs-studio-wide-page-2", names)
+        self.assertIn("/toc-entry", names)
+
+    def test_a_pdf_with_no_marks_is_not_rewritten(self):
+        write_pdf(self.pdf, [A4, A4], {})
+        before = self.pdf.read_bytes()
+        self.assertEqual(landscape.rotate_wide_pages(self.pdf), [])
+        self.assertEqual(self.pdf.read_bytes(), before)
+
+    def test_a_page_already_printed_landscape_is_not_turned(self):
+        write_pdf(self.pdf, [A4, (842.0, 595.0)], {"docs-studio-wide-page-2": 1})
+        self.assertEqual(landscape.rotate_wide_pages(self.pdf), [])
+        self.assertEqual([page.rotation for page in self.reader().pages], [0, 0])
+
+    def test_the_script_that_writes_the_marks_is_shipped(self):
+        script = landscape.WIDE_PAGE_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("pagedjs_wide_page", script)
+        self.assertIn("docs-studio-wide-page-", script)
+        self.assertTrue(landscape.WIDE_PAGE_DESTINATION.match("/docs-studio-wide-page-12"))
 
 
 if __name__ == "__main__":
