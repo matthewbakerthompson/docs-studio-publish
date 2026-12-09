@@ -11,7 +11,8 @@ from pathlib import Path
 from docs_studio_publish.governance.board import prepare, signoff_report
 from docs_studio_publish.governance.config import load_config
 from docs_studio_publish.governance.content import read_corpus
-from docs_studio_publish.governance.fingerprints import extract_sections, normalize_heading
+from docs_studio_publish.governance.fingerprints import extract_sections, normalize_heading, requirements_digest
+from docs_studio_publish.governance.signoffs import approval_digest
 from docs_studio_publish.governance.singlesource import Resolver, relation_values
 from docs_studio_publish.governance_repo import load_manifest
 from docs_studio_publish.record_governance import RecordGovernance
@@ -100,6 +101,7 @@ class SignoffKindsTest(unittest.TestCase):
     def test_an_example_change_moves_only_the_full_text(self):
         full, req = self.fingerprints("AI-07")
         self.edit("### 2.2 Practical Examples\n\n", "### 2.2 Practical Examples\n\nA new example.\n\n")
+        self.assertNotEqual(self.fingerprints("AI-07")[0], full)
         self.assertEqual(self.fingerprints("AI-07")[1], req)
 
     def test_a_statement_change_moves_both(self):
@@ -126,6 +128,19 @@ class SignoffKindsTest(unittest.TestCase):
         raw = self.doc.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         self.doc.write_bytes(raw)
         self.assertEqual(self.fingerprints("AI-07"), before)
+
+    def test_crlf_text_given_directly_digests_like_lf(self):
+        # the corpus reader already folds CRLF, so hand the digests CRLF text itself
+        config = load_config(self.root)
+        corpus = read_corpus(config)
+        record = corpus.get("AI-07")
+        lf = Resolver(config, TODAY, relation_values(corpus), neutral=True).resolve(record).text
+        self.assertNotIn("\r", lf)
+        crlf = lf.replace("\n", "\r\n")
+        parts = config.approval.parts_for(record.kind)
+        self.assertEqual(approval_digest(record, crlf), approval_digest(record, lf))
+        self.assertEqual(requirements_digest(record, crlf, parts), requirements_digest(record, lf, parts))
+        self.assertEqual(extract_sections(crlf, parts.sections), extract_sections(lf, parts.sections))
 
     def test_headings_match_by_name_not_numbering(self):
         for line in ("## 3 Applicability", "## 3. applicability ", "### 3) Applicability (scope)"):
