@@ -18,6 +18,7 @@ from typing import Dict, Iterable, List, Optional
 from .config import Config, load_config
 from .content import Corpus, read_corpus
 from .findings import Finding
+from .fingerprints import requirements_digest
 from .index import build_index, check_index, counts_line, write_index
 from .lifecycle import Status, resolve
 from .signoffs import Book, Standing, approval_digest, read_book, standing
@@ -30,6 +31,8 @@ class Board:
     corpus: Corpus
     date: str
     digests: Dict[str, str]
+    #: Each record's fingerprint over only what it requires.
+    requirements: Dict[str, str]
     signoffs: Book
     standings: Dict[str, Standing]
     statuses: Dict[str, Status]
@@ -53,10 +56,13 @@ def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] 
     on = dt.date.fromisoformat(date)
     corpus = read_corpus(config)
     neutral = Resolver(config, date, relation_values(corpus), neutral=True)
-    digests = {r.id: approval_digest(r, neutral.resolve(r).text) for r in corpus.all()}
+    texts = {r.id: neutral.resolve(r).text for r in corpus.all()}
+    digests = {r.id: approval_digest(r, texts[r.id]) for r in corpus.all()}
+    requirements = {r.id: requirements_digest(r, texts[r.id], config.approval.parts_for(r.kind))
+                    for r in corpus.all()}
     book = read_book(config, digests)
     return Board(
-        config=config, corpus=corpus, date=date, digests=digests, signoffs=book,
+        config=config, corpus=corpus, date=date, digests=digests, requirements=requirements, signoffs=book,
         standings={rid: standing(book, rid, digest, on) for rid, digest in digests.items()},
         statuses={r.id: resolve(r.status, config.lifecycle) for r in corpus.all()},
         commit=source_commit(Path(root)), findings=list(findings),

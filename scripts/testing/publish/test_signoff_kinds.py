@@ -8,9 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from docs_studio_publish.governance.board import signoff_report
+from docs_studio_publish.governance.board import prepare, signoff_report
 from docs_studio_publish.governance.config import load_config
 from docs_studio_publish.governance.content import read_corpus
+from docs_studio_publish.governance.fingerprints import extract_sections, normalize_heading
 from docs_studio_publish.governance.singlesource import Resolver, relation_values
 from docs_studio_publish.governance_repo import load_manifest
 from docs_studio_publish.record_governance import RecordGovernance
@@ -45,10 +46,20 @@ class SignoffKindsTest(unittest.TestCase):
         RecordGovernance(load_manifest(self.root)).attach(entity, "standards")
         return entity["signoff"]
 
-    def edit(self, old, new):
-        text = self.doc.read_text(encoding="utf-8")
+    def edit_file(self, path, old, new):
+        text = path.read_text(encoding="utf-8")
         self.assertEqual(text.count(old), 1, old)
-        self.doc.write_text(text.replace(old, new), encoding="utf-8")
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def edit(self, old, new):
+        self.edit_file(self.doc, old, new)
+
+    def pattern(self, pid):
+        return next((self.root / "patterns").glob(f"{pid}_*.md"))
+
+    def fingerprints(self, rid):
+        board = prepare(self.root, TODAY)
+        return board.digests[rid], board.requirements[rid]
 
     def resolved_text(self):
         config = load_config(self.root)
@@ -78,6 +89,56 @@ class SignoffKindsTest(unittest.TestCase):
         self.record()
         self.edit("validated before it is used", "checked before it is used")
         self.assertEqual(self.state()["state"], "stale")
+
+
+    def test_an_owner_change_moves_only_the_full_text(self):
+        full, req = self.fingerprints("AI-07")
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        self.assertNotEqual(self.fingerprints("AI-07")[0], full)
+        self.assertEqual(self.fingerprints("AI-07")[1], req)
+
+    def test_an_example_change_moves_only_the_full_text(self):
+        full, req = self.fingerprints("AI-07")
+        self.edit("### 2.2 Practical Examples\n\n", "### 2.2 Practical Examples\n\nA new example.\n\n")
+        self.assertEqual(self.fingerprints("AI-07")[1], req)
+
+    def test_a_statement_change_moves_both(self):
+        full, req = self.fingerprints("AI-07")
+        self.edit("validated before it is used", "checked before it is used")
+        self.assertNotEqual(self.fingerprints("AI-07")[1], req)
+
+    def test_a_pattern_check_moves_the_requirements_and_an_operational_note_does_not(self):
+        full, req = self.fingerprints("PAT-001")
+        self.edit_file(self.pattern("PAT-001"), "## 9) Operational considerations\n\n",
+                       "## 9) Operational considerations\n\nA note.\n\n")
+        self.assertEqual(self.fingerprints("PAT-001")[1], req)
+        self.edit_file(self.pattern("PAT-001"), "## 7) Verification / capture (how we prove pattern adoption)\n\n",
+                       "## 7) Verification / capture (how we prove pattern adoption)\n\nAlso check X.\n\n")
+        self.assertNotEqual(self.fingerprints("PAT-001")[1], req)
+
+    def test_a_principle_has_no_requirements_parts(self):
+        board = prepare(self.root, TODAY)
+        pid = board.corpus.ids("principle")[0]
+        self.assertEqual(board.requirements[pid], board.digests[pid])
+
+    def test_crlf_and_lf_fingerprint_the_same(self):
+        before = self.fingerprints("AI-07")
+        raw = self.doc.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        self.doc.write_bytes(raw)
+        self.assertEqual(self.fingerprints("AI-07"), before)
+
+    def test_headings_match_by_name_not_numbering(self):
+        for line in ("## 3 Applicability", "## 3. applicability ", "### 3) Applicability (scope)"):
+            self.assertEqual(normalize_heading(line), "applicability")
+        self.assertEqual(normalize_heading("## 7) Verification / capture (how we prove pattern adoption)"),
+                         "verification / capture")
+
+    def test_a_missing_requirements_section_is_stable_until_added(self):
+        text = "# T\n\n## 2) When to use / when not to use\n\nUse it.\n"
+        self.assertEqual(extract_sections(text, ["Compliance notes / exceptions"]),
+                         {"compliance notes / exceptions": ""})
+        added = text + "\n## 11) Compliance notes / exceptions\n\nNone.\n"
+        self.assertNotEqual(extract_sections(added, ["Compliance notes / exceptions"])["compliance notes / exceptions"], "")
 
 
 if __name__ == "__main__":
