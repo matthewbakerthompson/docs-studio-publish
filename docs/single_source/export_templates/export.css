@@ -317,6 +317,27 @@ tbody td {
   vertical-align: top;
 }
 
+/* A column is never narrower than the longest string it cannot break, and
+   automatic table layout widens the table past `width: 100%` rather than
+   break one. Paths and keys in inline code, such as
+   `.architecture/pattern-application.yaml`, are strings of that kind: a few
+   in one table push it past the right margin of the PDF and off the page.
+   So code in a cell may wrap at any character. Ordinary words still wrap
+   only at spaces and hyphens. */
+th code, td code {
+  overflow-wrap: anywhere;
+}
+
+/* Pandoc gives each column of a wide pipe table a <col style="width: N%">,
+   in proportion to the dashes in its separator row. Governance documents
+   write their tables with equal `---` separators, so those widths are
+   equal shares nobody chose: a short "Checked by" column gets as much room as
+   the prose beside it. Size columns by their content instead. Remove this
+   rule if documents ever set their column widths on purpose. */
+table col {
+  width: auto !important;
+}
+
 /* ── Code ────────────────────────────────────────────────────── */
 code {
   font-family: var(--font-mono);
