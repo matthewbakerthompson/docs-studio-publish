@@ -130,6 +130,12 @@ class AdoptionBarTest(unittest.TestCase):
         self.assertTrue(errors and "editorial" in errors[0].message and "adoption_review" in errors[0].message)
         self.assertIn("governance.yaml approval.require", errors[0].message)
 
+    def test_the_list_form_holds_a_deprecated_record_to_the_adopted_rule(self):
+        model = adopted_model()
+        model["standards"][0].update(status="Deprecated", signoff={}, missing_required_chunks=[])
+        listed = GovernancePolicy(signoff_required=("Adopted",), organization="Example Organization")
+        self.assertIn("adopted_signoff_missing", self.codes(model, listed))
+
     def test_every_kind_present_passes(self):
         model = adopted_model()
         model["standards"][0].update(signoff={"state": "approved", "kinds": ["adoption_review", "board", "editorial"]},

@@ -96,6 +96,14 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertEqual(self.state()["state"], "approved")
         self.assertEqual(self.state()["kinds"], ["adoption_review", "board", "editorial", "minor"])
 
+    def test_a_later_rejection_of_a_kind_takes_its_approval_away(self):
+        self.record(kind="editorial", at="2026-01-01T00:00:00Z")
+        self.record(kind="board", at="2026-01-01T00:00:01Z")
+        self.assertEqual(self.state()["kinds"], ["board", "editorial"])
+        self.record(kind="editorial", decision="rejected", at="2026-01-01T00:00:02Z")
+        self.assertNotIn("editorial", self.state()["kinds"])
+        self.assertIn("board", self.state()["kinds"])
+
     def test_without_the_minor_signoff_nothing_is_carried(self):
         self.record(kind="editorial")
         self.edit("owner: InfoSec", "owner: Security Architecture")

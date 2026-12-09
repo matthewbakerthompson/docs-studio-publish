@@ -319,7 +319,12 @@ def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = f
     """The approving sign-offs covering a text: those on it, and those on the
     text a minor sign-off on it amends, when that text has a format 2
     approval over the same requirements. `seen` ends a cycle."""
-    direct = [s for s in live if s.digest == digest and s.decision in APPROVING and not s.issues(on)]
+    # Per kind, the latest decision on the text decides: a later rejection or
+    # deferral of a kind takes that kind's approval away.
+    latest: Dict[str, Signoff] = {}
+    for s in sorted((s for s in live if s.digest == digest), key=Signoff.order):
+        latest[s.kind] = s
+    direct = [s for s in latest.values() if s.decision in APPROVING and not s.issues(on)]
     out = list(direct)
     for m in direct:
         if m.kind != "minor" or not m.amends or m.amends == digest or m.amends in seen:
