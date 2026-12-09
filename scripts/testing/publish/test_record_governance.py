@@ -73,6 +73,18 @@ class RecordGovernanceTest(unittest.TestCase):
         self.assertTrue(policy.requires_signoff("Deprecated"))
         self.assertFalse(policy.requires_signoff("Proposed"))
 
+    def test_the_mapping_form_reaches_the_policy_and_the_config(self):
+        from docs_studio_publish.governance.config import load_config
+        (self.root / "governance.yaml").write_text(MANIFEST.replace(
+            "  require: [Adopted, Deprecated]\n",
+            "  require:\n    Proposed: [editorial, adoption_review]\n"
+            "    Adopted: [editorial, adoption_review, board]\n"), encoding="utf-8")
+        manifest = load_manifest(self.root)
+        policy = GovernancePolicy.from_mapping(apply_manifest({}, manifest)["governance"])
+        self.assertEqual(policy.required_kinds("Proposed"), ("editorial", "adoption_review"))
+        self.assertTrue(policy.requires_signoff("Proposed"))
+        self.assertEqual(load_config(self.root).approval.kinds_for("Adopted")[-1], "board")
+
 
 class AdoptionBarTest(unittest.TestCase):
     POLICY = GovernancePolicy(signoff_required=("Adopted", "Deprecated"), organization="Example Organization")
