@@ -35,6 +35,7 @@ this one reads it through that repository's `governance.yaml`. See
 - `docs/setup_checklist.md`: everything a human has to do in a portal before any of this works. **Start here for a new deployment.**
 - `docs/sharepoint_publish_runbook.md`: setup and operating runbook.
 - `docs/architecture.md`: architecture and data flow, with diagrams.
+- `docs/diagrams/system/`: pictures of the whole governance system, toolchain and governance repository together, including the planned Word intake. Drawn from a Terrane model and two Mermaid files; the same folder is in the governance repository.
 - `docs/decisions/`: decision records, one per decision worth defending later.
 - `docs/operations_guide.md`: day-to-day content, export, approval, and publishing workflow.
 - `docs/publish_package_contract.md`: manifest, CLI, and evidence contract.

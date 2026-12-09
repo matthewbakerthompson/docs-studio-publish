@@ -18,6 +18,8 @@ scripts/
   approval/                 the PowerShell the pipeline's approval steps run
   tools/                    diagnostics; governance_checkout.py finds the governance repository
   testing/                  the test suite; governance_corpus.py gives content tests a copy of it
+docs/diagrams/system/       pictures of the whole governance system: Terrane and Mermaid
+                            sources, SVG and PNG; the same folder is in the governance repository
 docs/single_source/
   export_templates/         the default export templates and export_toolchain.v1.json (pinned renderers)
   schemas/                  the canonical model's schema and the toolchain declaration's

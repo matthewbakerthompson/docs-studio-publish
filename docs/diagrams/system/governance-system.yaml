@@ -1,0 +1,685 @@
+# Architecture governance, as a Terrane sketch.
+#
+# Draw it from Terrane's engine folder (50_ENGINE of a Terrane 1.4.0 checkout):
+#   python -m terrane draw <this file> --png --date 2026-12-08
+# Each view is written beside this file as governance-system--<id>.svg and
+# .png. See README.md.
+#
+# Actors are people and roles. Systems are repositories, pipelines and
+# applications. Interfaces connect systems. Data assets are files, lists and
+# registers. Technology services are platform settings and identity.
+#
+# Status (drawn as the border):
+#   Active   built: code, templates and settings exist.
+#   Planned  designed, not built: Word intake and review. Dashed.
+# Terrane draws status on boxes only, so a line that is built only on an
+# unmerged branch says "(branch)" in its label.
+#
+# The approval environment is a system because approvers act on it. The
+# production environment is a technology service: it only gates the
+# Publish stage.
+#
+# The intake's Approvals list and the Submissions list's Status column are
+# data assets, not systems. Flows and pipelines both read and write them, and
+# as systems they would close loops that scramble the layout.
+#
+# Angle brackets mark values the organization fills in.
+
+model:
+  name: Architecture governance
+
+actors:
+  - actor_id: ACT-AUTHORS
+    name: Content authors and domain owners
+    actor_kind: Role
+    internal: "Yes"
+    description: >
+      Edit Draft records on a branch. Domain owners check their domain's
+      standards. Under the planned intake, changes to Proposed or in-force
+      text need the intake's approvals.
+  - actor_id: ACT-EA-DEVS
+    name: EA devs
+    actor_kind: Role
+    internal: "Yes"
+    description: >
+      Review, finish and merge changes. Record ARB's decision with signoff
+      record. Planned: draw submitted sketches in Mermaid, the EA check before
+      the SVP, and intake request and intake collect for their own changes.
+  - actor_id: ACT-APPROVERS
+    name: Approver group <APPROVER_GROUP>
+    actor_kind: Role
+    internal: "Yes"
+    description: >
+      Approve or reject in the Azure DevOps Approvals check. Today that is
+      every governed change. Under the planned intake, only changes that alter
+      published output without touching a record's approved text: branding,
+      templates, pipelines, settings.
+  - actor_id: ACT-ARB
+    name: Architecture Review Board
+    actor_kind: Role
+    internal: "Yes"
+    description: >
+      Approves adoption at its own meetings, logged in its own governance log.
+      An EA dev records the decision as a board sign-off. Planned: the
+      sign-off names the submission it approves (--reference), and adopting
+      is refused unless the record's text is that submission's approved text.
+  - actor_id: ACT-RECORDS
+    name: Records management
+    actor_kind: Role
+    internal: "Yes"
+    description: Owns the Purview retention label on the evidence archive.
+  - actor_id: ACT-AUDIT
+    name: Internal audit
+    actor_kind: Role
+    internal: "Yes"
+    description: Reads the publication register in the evidence archive.
+  - actor_id: ACT-BUILD-ENG
+    name: Build engineers
+    actor_kind: Role
+    internal: "Yes"
+    description: Maintain and release docs-studio-publish. Rotate the publishing credential.
+  - actor_id: ACT-WRITER
+    name: Writer
+    actor_kind: Role
+    internal: "Yes"
+    status: Planned
+    description: >
+      Anyone with access to the intake site. Submits, revises the same file,
+      sends it for each round.
+  - actor_id: ACT-EDITORS
+    name: Editors <EDITOR_1>, <EDITOR_2>
+    actor_kind: Role
+    internal: "Yes"
+    status: Planned
+    description: >
+      Mark up the Word file; approve or send back each round. Either one
+      approves a minor change.
+  - actor_id: ACT-SVP
+    name: SVP <SVP>
+    actor_kind: Role
+    internal: "Yes"
+    status: Planned
+    description: The department's SVP. Approves, sends back or rejects the clean copy.
+  - actor_id: ACT-STAND-INS
+    name: Stand-ins <EDITOR_STAND_IN>, <SVP_STAND_IN>
+    actor_kind: Role
+    internal: "Yes"
+    status: Planned
+    description: Approve in place of an editor or the SVP who wrote the submission.
+
+systems:
+  - system_id: SYS-GOV-REPO
+    name: Governance repository
+    description: >
+      architecture-governance-method. Azure Repos in <PROJECT> today; Azure
+      Repos or GitHub is a deferred decision, set in platform.yaml. Content
+      only.
+  - system_id: SYS-GOV-GITHUB
+    name: Public copy on GitHub
+    hosting: SaaS
+    provider: GitHub
+  - system_id: SYS-TOOLCHAIN
+    name: docs-studio-publish
+    component_type: batch-application
+    description: CLI commands derive, index, signoff, build, quality, publish, author.
+  - system_id: SYS-TEMPLATES
+    name: Pipeline templates
+    component_type: workflow-service
+    description: governance-approval.yml and credential-expiry-check.yml in docs-studio-publish.
+  - system_id: SYS-INTAKE-CMDS
+    name: Intake commands
+    status: Planned
+    component_type: batch-application
+    description: >
+      intake convert (Word to a record), intake run --step (the pipeline's
+      steps), intake request (an EA dev's own change), intake collect
+      (Approvals list rows to sign-off files).
+  - system_id: SYS-PIPELINE
+    name: Governance pipeline
+    provider: Azure DevOps
+    component_type: workflow-service
+    description: >
+      pipelines/azure-pipelines.yml. Stages Validate, GovernanceApproval,
+      Publish. Planned: GovernanceApproval verifies sign-offs against the
+      Approvals list instead of waiting for a person.
+  - system_id: SYS-ENV-APPROVAL
+    name: Approvals check
+    provider: Azure DevOps
+    component_type: workflow-service
+    description: >
+      The Approvals check on the docs-studio-governance-approval environment.
+      Names the approver group; self-approval off.
+  - system_id: SYS-EXPIRY
+    name: Credential expiry check
+    provider: Azure DevOps
+    component_type: workflow-service
+    description: pipelines/credential-expiry-check.yml, Mondays 06:00 UTC.
+  - system_id: SYS-INTAKE-PIPE
+    name: Intake pipeline
+    status: Planned
+    provider: Azure DevOps
+    component_type: workflow-service
+    description: >
+      pipelines/azure-pipelines.intake.yml, queued by the flows. Steps copy,
+      check, draw, log, prepare, land.
+  - system_id: SYS-SP-LIBRARY
+    name: SharePoint document library
+    provider: Microsoft SharePoint
+    component_type: document-management
+    description: >
+      Governance site <site URL>. Word, PDF and HTML. Each Word file carries
+      the record id, commit and a digest.
+  - system_id: SYS-SP-PAGES
+    name: SharePoint site pages
+    provider: Microsoft SharePoint
+    component_type: intranet
+    description: Governance pages. Deferred and Retired records are withheld.
+  - system_id: SYS-EVIDENCE
+    name: Evidence archive
+    provider: Microsoft SharePoint
+    component_type: document-management
+    description: >
+      A separate SharePoint site <evidence site URL>, labelled "EA Governance
+      Evidence - 7 Years".
+  - system_id: SYS-PURVIEW
+    name: Microsoft Purview
+    provider: Microsoft Purview
+  - system_id: SYS-TEAMS
+    name: Microsoft Teams
+    provider: Microsoft Teams
+    component_type: messaging
+  - system_id: SYS-TEAMS-FLOW
+    name: Teams notification flow
+    provider: Power Automate
+    component_type: notification-service
+    description: Optional. Posts an adaptive card. Has no approval authority.
+  - system_id: SYS-OUTLOOK
+    name: Outlook
+    provider: Microsoft Outlook
+    component_type: collaboration-suite
+  # Word intake and review, planned.
+  - system_id: SYS-INTAKE-PAGE
+    name: Intake page
+    status: Planned
+    provider: Microsoft SharePoint
+    component_type: intranet
+    description: >
+      <intake site URL>. Submit, Start a change, the two blank templates, My
+      submissions.
+  - system_id: SYS-SUBMISSIONS
+    name: Submissions list
+    status: Planned
+    provider: Microsoft SharePoint
+    component_type: work-tracking
+    description: >
+      One row per submission. A submission can cover several records, such as
+      a change to a shared governance block. People act through item actions
+      on the row.
+  - system_id: SYS-SUBFILES
+    name: Submission files library
+    status: Planned
+    provider: Microsoft SharePoint
+    component_type: document-management
+    description: >
+      One folder per submission: the working Word file, drawings/ (the EA
+      dev's Mermaid files), approved/ copies, the clean copy, the comparison
+      and the review log.
+  - system_id: SYS-FLOW-CREATED
+    name: "Flow 1: Submission created"
+    status: Planned
+    provider: Power Automate
+    component_type: workflow-service
+  - system_id: SYS-FLOW-ACTIONS
+    name: "Flow 2: Item actions"
+    status: Planned
+    provider: Power Automate
+    component_type: workflow-service
+    description: Send for review, Withdraw, Pass EA check, Drawings done, Send back, Close.
+  - system_id: SYS-FLOW-ROUND
+    name: "Flow 3: Editorial round"
+    status: Planned
+    provider: Power Automate
+    component_type: workflow-service
+  - system_id: SYS-FLOW-SVP
+    name: "Flow 4: SVP review"
+    status: Planned
+    provider: Power Automate
+    component_type: workflow-service
+  - system_id: SYS-FLOW-MINOR
+    name: "Flow 5: Minor approval"
+    status: Planned
+    provider: Power Automate
+    component_type: workflow-service
+  - system_id: SYS-FLOW-NOTICES
+    name: "Flow 6: Notices"
+    status: Planned
+    provider: Power Automate
+    component_type: notification-service
+  - system_id: SYS-FLOW-DAILY
+    name: "Flow 7: Daily housekeeping"
+    status: Planned
+    provider: Power Automate
+    component_type: workflow-service
+    description: Re-issues approvals before Power Automate's 30-day limit; sends reminders.
+  # Consumers.
+  - system_id: SYS-TERRANE
+    name: Terrane
+    description: Pins the governance repository by tag in the estate's model.yaml.
+  - system_id: SYS-BACKSTAGE
+    name: Backstage
+    provider: Backstage
+    component_type: knowledge-base
+  - system_id: SYS-GRC
+    name: GRC tool (AuditBoard today)
+    provider: AuditBoard
+    component_type: grc
+  - system_id: SYS-SERVICENOW
+    name: ServiceNow
+    provider: ServiceNow
+  - system_id: SYS-PROCESS-STUDIO
+    name: process-studio
+  - system_id: SYS-HTML-SITE
+    name: Static HTML site
+    component_type: web-app
+
+data_assets:
+  - data_asset_id: DA-RECORDS
+    name: Governance records
+    source_of_truth: SYS-GOV-REPO
+    description: >
+      Principles, standards, patterns and documents. Statuses Draft,
+      Proposed, Adopted, Deferred, Deprecated, Retired.
+  - data_asset_id: DA-REGISTERS
+    name: Policy and control registers
+    source_of_truth: SYS-GOV-REPO
+    description: policies/register.csv, controls/register.csv
+  - data_asset_id: DA-SIGNOFFS
+    name: Sign-offs (register/signoffs)
+    source_of_truth: SYS-GOV-REPO
+    description: >
+      Board sign-offs today. Planned kinds editorial, adoption_review, board
+      and minor, each tied to a full-text and a requirements fingerprint.
+      One decision on a submission covering several records gives each record
+      its own sign-off. Organization settings are outside both fingerprints.
+  - data_asset_id: DA-REVIEWS
+    name: Review logs (register/reviews)
+    status: Planned
+    source_of_truth: SYS-GOV-REPO
+    description: Every round's comments, committed with the sign-offs.
+  - data_asset_id: DA-INDEX
+    name: Governance index (governance.v1.json)
+    source_of_truth: SYS-GOV-REPO
+  - data_asset_id: DA-SETTINGS
+    name: Config and pipeline files
+    source_of_truth: SYS-GOV-REPO
+    description: >
+      governance.yaml, platform.yaml, config/publish.config.json, pipelines/.
+      Organization settings ({{org.*}}, {{system.*}}) are set once in
+      governance.yaml and fill in every record. Record approvals don't cover
+      them: a settings change goes to the Approvals check.
+  - data_asset_id: DA-BASELINE
+    name: Baseline (register/baseline.v1.json)
+    status: Planned
+    source_of_truth: SYS-GOV-REPO
+    description: >
+      Written once by signoff baseline: each existing record's full-text
+      fingerprint. An unchanged baseline record needs no sign-offs. Its first
+      change takes the full route. Records created later are never in it.
+  - data_asset_id: DA-APPROVAL-EV
+    name: Approval evidence
+    source_of_truth: SYS-PIPELINE
+    description: The governance-approval pipeline artifact.
+  - data_asset_id: DA-PUBREG
+    name: Publication register
+    source_of_truth: SYS-EVIDENCE
+  - data_asset_id: DA-APPROVALS
+    name: Approvals list (append-only)
+    status: Planned
+    source_of_truth: SYS-INTAKE-PAGE
+    description: >
+      <Submission approvals>, a SharePoint list. Written only by the flows'
+      service account and the intake pipeline. The trusted record of every
+      approval.
+  - data_asset_id: DA-SUB-STATUS
+    name: Submission status (display only)
+    status: Planned
+    source_of_truth: SYS-SUBMISSIONS
+    description: The Submissions list's Status column. Nothing decides on it.
+
+tech_services:
+  - tech_service_id: TS-BRANCH-POLICY
+    name: Main branch policy
+    product: Azure DevOps
+    description: Required reviewers, no self-approval, no force push or bypass.
+  - tech_service_id: TS-PROD-ENV
+    name: Production environment
+    product: Azure DevOps
+    description: docs-studio-production. main branch only, no approvals check.
+  - tech_service_id: TS-VARGROUPS
+    name: Variable groups
+    product: Azure DevOps
+    description: docs-studio-governance and docs-studio-governance-secrets.
+  - tech_service_id: TS-LEASES
+    name: Retention leases (180 days)
+    product: Azure DevOps
+  - tech_service_id: TS-ENTRA-APP
+    name: Entra app registration
+    product: Microsoft Entra ID
+  - tech_service_id: TS-SITES-SELECTED
+    name: Sites.Selected grants
+    product: Microsoft Graph
+    description: One site-scoped write grant per SharePoint site.
+  - tech_service_id: TS-CERT
+    name: Certificate for SharePoint REST
+    description: Needed only for site navigation and the home page.
+  - tech_service_id: TS-KEYVAULT
+    name: Key Vault
+    cloud_provider: Azure
+
+interfaces:
+  - {interface_id: INT-GITHUB-ORG, source_system_id: SYS-GOV-GITHUB, target_system_id: SYS-GOV-REPO,
+     name: Manual sync, integration_style: Batch}
+  - {interface_id: INT-REPO-PIPELINE, source_system_id: SYS-GOV-REPO, target_system_id: SYS-PIPELINE,
+     name: Triggers on PR and merge, integration_style: Event}
+  - {interface_id: INT-PIPELINE-TEMPLATE, source_system_id: SYS-PIPELINE, target_system_id: SYS-TEMPLATES,
+     name: Extends (pinned tag), integration_style: Event}
+  - {interface_id: INT-PIPELINE-TOOLCHAIN, source_system_id: SYS-PIPELINE, target_system_id: SYS-TOOLCHAIN,
+     name: Runs build and checks, integration_style: Event}
+  - {interface_id: INT-PIPELINE-FLOW, source_system_id: SYS-PIPELINE, target_system_id: SYS-TEAMS-FLOW,
+     name: Approval request, integration_style: Event}
+  - {interface_id: INT-FLOW-TEAMS, source_system_id: SYS-TEAMS-FLOW, target_system_id: SYS-TEAMS,
+     name: Adaptive card, integration_style: Event}
+  - {interface_id: INT-PIPELINE-APPROVAL, source_system_id: SYS-PIPELINE, target_system_id: SYS-ENV-APPROVAL,
+     name: Waits for approval, integration_style: Event}
+  - {interface_id: INT-PIPELINE-LIBRARY, source_system_id: SYS-PIPELINE, target_system_id: SYS-SP-LIBRARY,
+     name: "Word, PDF, HTML bundle", integration_style: Event}
+  - {interface_id: INT-PIPELINE-EVIDENCE, source_system_id: SYS-PIPELINE, target_system_id: SYS-EVIDENCE,
+     name: Publication register, integration_style: Event}
+  - {interface_id: INT-PURVIEW-EVIDENCE, source_system_id: SYS-PURVIEW, target_system_id: SYS-EVIDENCE,
+     name: Retention label, integration_style: Event}
+  - {interface_id: INT-REPO-EXPIRY, source_system_id: SYS-GOV-REPO, target_system_id: SYS-EXPIRY,
+     name: Weekly schedule, integration_style: Batch}
+  - {interface_id: INT-EXPIRY-TEMPLATE, source_system_id: SYS-EXPIRY, target_system_id: SYS-TEMPLATES,
+     name: Extends (pinned tag), integration_style: Event}
+  - {interface_id: INT-TOOLCHAIN-PAGES, source_system_id: SYS-TOOLCHAIN, target_system_id: SYS-SP-PAGES,
+     name: Site pages (CLI), integration_style: Event}
+  - {interface_id: INT-PIPELINE-BACKSTAGE, source_system_id: SYS-PIPELINE, target_system_id: SYS-BACKSTAGE,
+     name: "Catalog entities, TechDocs", integration_style: Batch}
+  - {interface_id: INT-PIPELINE-GRC, source_system_id: SYS-PIPELINE, target_system_id: SYS-GRC,
+     name: "OSCAL catalog, AuditBoard CSV", integration_style: Batch}
+  - {interface_id: INT-PIPELINE-SITE, source_system_id: SYS-PIPELINE, target_system_id: SYS-HTML-SITE,
+     name: HTML site, integration_style: Batch}
+  - {interface_id: INT-REPO-TERRANE, source_system_id: SYS-GOV-REPO, target_system_id: SYS-TERRANE,
+     name: "Pin by tag, index import (branch)", integration_style: Batch}
+  - {interface_id: INT-REPO-PROCESS, source_system_id: SYS-GOV-REPO, target_system_id: SYS-PROCESS-STUDIO,
+     name: Registers (branch), status: Proposed, integration_style: Batch}
+  - {interface_id: INT-PROCESS-TERRANE, source_system_id: SYS-PROCESS-STUDIO, target_system_id: SYS-TERRANE,
+     name: Business layer import, integration_style: Batch}
+  - {interface_id: INT-TERRANE-SERVICENOW, source_system_id: SYS-TERRANE, target_system_id: SYS-SERVICENOW,
+     name: CSDM export, integration_style: Batch}
+  # Word intake and review, planned. One interface per pair of systems: a
+  # second one between the same two is dropped from the drawing.
+  - {interface_id: INT-PAGE-LIST, source_system_id: SYS-INTAKE-PAGE, target_system_id: SYS-SUBMISSIONS,
+     name: "New submission, Start a change", status: Planned, integration_style: Event}
+  - {interface_id: INT-LIST-CREATED, source_system_id: SYS-SUBMISSIONS, target_system_id: SYS-FLOW-CREATED,
+     name: New row, status: Planned, integration_style: Event}
+  - {interface_id: INT-CREATED-FILES, source_system_id: SYS-FLOW-CREATED, target_system_id: SYS-SUBFILES,
+     name: "Copies attachment, sets permissions", status: Planned, integration_style: Event}
+  - {interface_id: INT-CREATED-PIPE, source_system_id: SYS-FLOW-CREATED, target_system_id: SYS-INTAKE-PIPE,
+     name: Queues copy, status: Planned, integration_style: Event}
+  - {interface_id: INT-LIST-ACTIONS, source_system_id: SYS-SUBMISSIONS, target_system_id: SYS-FLOW-ACTIONS,
+     name: Item action, status: Planned, integration_style: Event}
+  - {interface_id: INT-ACTIONS-PIPE, source_system_id: SYS-FLOW-ACTIONS, target_system_id: SYS-INTAKE-PIPE,
+     name: "Queues check, draw", status: Planned, integration_style: Event}
+  - {interface_id: INT-ROUND-TEAMS, source_system_id: SYS-FLOW-ROUND, target_system_id: SYS-TEAMS,
+     name: Approval to each editor, status: Planned, integration_style: Event}
+  - {interface_id: INT-ROUND-PIPE, source_system_id: SYS-FLOW-ROUND, target_system_id: SYS-INTAKE-PIPE,
+     name: "Queues log, prepare", status: Planned, integration_style: Event}
+  - {interface_id: INT-SVP-TEAMS, source_system_id: SYS-FLOW-SVP, target_system_id: SYS-TEAMS,
+     name: Approval to the SVP, status: Planned, integration_style: Event}
+  - {interface_id: INT-SVP-PIPE, source_system_id: SYS-FLOW-SVP, target_system_id: SYS-INTAKE-PIPE,
+     name: Queues land, status: Planned, integration_style: Event}
+  - {interface_id: INT-MINOR-TEAMS, source_system_id: SYS-FLOW-MINOR, target_system_id: SYS-TEAMS,
+     name: "One approval, first answer counts", status: Planned, integration_style: Event}
+  - {interface_id: INT-MINOR-PIPE, source_system_id: SYS-FLOW-MINOR, target_system_id: SYS-INTAKE-PIPE,
+     name: Queues land, status: Planned, integration_style: Event}
+  - {interface_id: INT-LIST-NOTICES, source_system_id: SYS-SUBMISSIONS, target_system_id: SYS-FLOW-NOTICES,
+     name: Status changed, status: Planned, integration_style: Event}
+  - {interface_id: INT-NOTICES-OUTLOOK, source_system_id: SYS-FLOW-NOTICES, target_system_id: SYS-OUTLOOK,
+     name: Email to the writer, status: Planned, integration_style: Event}
+  - {interface_id: INT-NOTICES-TEAMS, source_system_id: SYS-FLOW-NOTICES, target_system_id: SYS-TEAMS,
+     name: Card to the EA channel, status: Planned, integration_style: Event}
+  - {interface_id: INT-DAILY-TEAMS, source_system_id: SYS-FLOW-DAILY, target_system_id: SYS-TEAMS,
+     name: "Re-issued approvals, reminders", status: Planned, integration_style: Batch}
+  - {interface_id: INT-PIPE-CMDS, source_system_id: SYS-INTAKE-PIPE, target_system_id: SYS-INTAKE-CMDS,
+     name: intake run --step, status: Planned, integration_style: Event}
+  - {interface_id: INT-PIPE-FILES, source_system_id: SYS-INTAKE-PIPE, target_system_id: SYS-SUBFILES,
+     name: "Word copy, drawings, clean copy, review log", status: Planned, integration_style: Event}
+  - {interface_id: INT-PIPE-REPO, source_system_id: SYS-INTAKE-PIPE, target_system_id: SYS-GOV-REPO,
+     name: "intake/<id>: draft PR, then sign-offs", status: Planned, integration_style: Event}
+
+relations:
+  actor_uses_system:
+    - {actor_id: ACT-AUTHORS, system_id: SYS-GOV-REPO, interaction: "Edits, opens PR"}
+    - {actor_id: ACT-AUTHORS, system_id: SYS-TOOLCHAIN, interaction: Local build}
+    - {actor_id: ACT-EA-DEVS, system_id: SYS-GOV-REPO, interaction: "Reviews, merges"}
+    - {actor_id: ACT-EA-DEVS, system_id: SYS-TOOLCHAIN, interaction: "derive, index, signoff"}
+    - {actor_id: ACT-EA-DEVS, system_id: SYS-SUBMISSIONS, interaction: "Drawings done, Pass EA check, Send back"}
+    - {actor_id: ACT-EA-DEVS, system_id: SYS-SUBFILES, interaction: Draw sketches in Mermaid}
+    - {actor_id: ACT-EA-DEVS, system_id: SYS-INTAKE-CMDS, interaction: "intake request, intake collect"}
+    - {actor_id: ACT-APPROVERS, system_id: SYS-ENV-APPROVAL, interaction: Approves or rejects}
+    - {actor_id: ACT-APPROVERS, system_id: SYS-TEAMS, interaction: Notified}
+    - {actor_id: ACT-ARB, system_id: SYS-GOV-REPO, interaction: Sign-off (recorded by EA devs)}
+    - {actor_id: ACT-RECORDS, system_id: SYS-PURVIEW, interaction: Manages retention label}
+    - {actor_id: ACT-AUDIT, system_id: SYS-EVIDENCE, interaction: Reads (read-only)}
+    - {actor_id: ACT-BUILD-ENG, system_id: SYS-TOOLCHAIN, interaction: "Maintains, releases"}
+    - {actor_id: ACT-BUILD-ENG, system_id: SYS-EXPIRY, interaction: Rotates credential}
+    - {actor_id: ACT-WRITER, system_id: SYS-INTAKE-PAGE, interaction: "Submits, starts a change"}
+    - {actor_id: ACT-WRITER, system_id: SYS-SUBMISSIONS, interaction: "Send for review, Withdraw"}
+    - {actor_id: ACT-WRITER, system_id: SYS-SUBFILES, interaction: Revises the Word file}
+    - {actor_id: ACT-WRITER, system_id: SYS-OUTLOOK, interaction: Notices}
+    - {actor_id: ACT-EDITORS, system_id: SYS-SUBFILES, interaction: Mark up the same file}
+    - {actor_id: ACT-EDITORS, system_id: SYS-TEAMS, interaction: Approve or send back}
+    - {actor_id: ACT-SVP, system_id: SYS-TEAMS, interaction: "Approves, sends back or rejects"}
+    - {actor_id: ACT-STAND-INS, system_id: SYS-TEAMS, interaction: Approve when an approver wrote it}
+  system_reads_writes:
+    - {system_id: SYS-TOOLCHAIN, data_asset_id: DA-RECORDS, operation: "read, derive"}
+    - {system_id: SYS-TOOLCHAIN, data_asset_id: DA-REGISTERS, operation: read}
+    - {system_id: SYS-TOOLCHAIN, data_asset_id: DA-INDEX, operation: write}
+    - {system_id: SYS-TOOLCHAIN, data_asset_id: DA-SIGNOFFS, operation: write}
+    - {system_id: SYS-TOOLCHAIN, data_asset_id: DA-SETTINGS, operation: read}
+    - {system_id: SYS-TOOLCHAIN, data_asset_id: DA-BASELINE, operation: "write once, read"}
+    - {system_id: SYS-PIPELINE, data_asset_id: DA-APPROVAL-EV, operation: "write, read"}
+    - {system_id: SYS-PIPELINE, data_asset_id: DA-PUBREG, operation: append}
+    - {system_id: SYS-PIPELINE, data_asset_id: DA-APPROVALS, operation: Verifies sign-offs (Graph)}
+    - {system_id: SYS-PIPELINE, data_asset_id: DA-SUB-STATUS, operation: "Published, Adopted"}
+    - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-APPROVALS, operation: "checked, prepared rows"}
+    - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-SUB-STATUS, operation: write}
+    - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-SIGNOFFS, operation: write (collect)}
+    - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-REVIEWS, operation: write (collect)}
+    - {system_id: SYS-FLOW-CREATED, data_asset_id: DA-SUB-STATUS, operation: write}
+    - {system_id: SYS-FLOW-ACTIONS, data_asset_id: DA-APPROVALS, operation: ea_check row}
+    - {system_id: SYS-FLOW-ACTIONS, data_asset_id: DA-SUB-STATUS, operation: write}
+    - {system_id: SYS-FLOW-ROUND, data_asset_id: DA-APPROVALS, operation: "reads checks, adds answers"}
+    - {system_id: SYS-FLOW-ROUND, data_asset_id: DA-SUB-STATUS, operation: write}
+    - {system_id: SYS-FLOW-SVP, data_asset_id: DA-APPROVALS, operation: "reads, adds decision"}
+    - {system_id: SYS-FLOW-SVP, data_asset_id: DA-SUB-STATUS, operation: write}
+    - {system_id: SYS-FLOW-MINOR, data_asset_id: DA-APPROVALS, operation: "reads, adds decision"}
+  system_uses_tech_service:
+    - {system_id: SYS-GOV-REPO, tech_service_id: TS-BRANCH-POLICY}
+    - {system_id: SYS-PIPELINE, tech_service_id: TS-PROD-ENV}
+    - {system_id: SYS-PIPELINE, tech_service_id: TS-VARGROUPS}
+    - {system_id: SYS-PIPELINE, tech_service_id: TS-LEASES}
+    - {system_id: SYS-PIPELINE, tech_service_id: TS-ENTRA-APP}
+    - {system_id: SYS-TOOLCHAIN, tech_service_id: TS-ENTRA-APP}
+    - {system_id: SYS-TOOLCHAIN, tech_service_id: TS-CERT}
+    - {system_id: SYS-EXPIRY, tech_service_id: TS-ENTRA-APP}
+    - {system_id: SYS-EXPIRY, tech_service_id: TS-CERT}
+    - {system_id: SYS-INTAKE-PIPE, tech_service_id: TS-ENTRA-APP}
+    - {system_id: SYS-SP-LIBRARY, tech_service_id: TS-SITES-SELECTED}
+    - {system_id: SYS-SP-PAGES, tech_service_id: TS-SITES-SELECTED}
+    - {system_id: SYS-EVIDENCE, tech_service_id: TS-SITES-SELECTED}
+    - {system_id: SYS-INTAKE-PAGE, tech_service_id: TS-SITES-SELECTED}
+  tech_service_connects_to:
+    - {from_tech_service_id: TS-SITES-SELECTED, to_tech_service_id: TS-ENTRA-APP, connection: Granted to}
+    - {from_tech_service_id: TS-CERT, to_tech_service_id: TS-ENTRA-APP, connection: Uploaded to}
+    - {from_tech_service_id: TS-VARGROUPS, to_tech_service_id: TS-KEYVAULT, connection: Linked}
+    - {from_tech_service_id: TS-ENTRA-APP, to_tech_service_id: TS-KEYVAULT, connection: Client secret}
+
+views:
+  - view_id: system-context
+    title: System context
+    kind: diagram
+    layout: LR
+    description: How a governance record moves from authors to the systems that use it. Built parts only.
+    node_label: name
+    scope:
+      include:
+        - type: actors
+          where:
+            id_in: [ACT-AUTHORS, ACT-EA-DEVS, ACT-APPROVERS, ACT-ARB]
+        - type: systems
+          where:
+            id_in: [SYS-GOV-GITHUB, SYS-GOV-REPO, SYS-PIPELINE, SYS-TOOLCHAIN, SYS-ENV-APPROVAL, SYS-SP-LIBRARY,
+                    SYS-SP-PAGES, SYS-EVIDENCE, SYS-BACKSTAGE, SYS-GRC, SYS-HTML-SITE, SYS-TERRANE,
+                    SYS-PROCESS-STUDIO, SYS-SERVICENOW]
+    edges:
+      - {via: interfaces, label: name}
+      - {via: actor_uses_system, text: "{label}"}
+    style:
+      color_by: status
+    limits:
+      max_nodes: 30
+
+  - view_id: change-and-approval
+    title: Change and approval
+    kind: diagram
+    layout: LR
+    description: >
+      Today the Approvals check decides every change. Planned: record text is
+      approved in the intake, and the check keeps the rest.
+    node_label: name
+    scope:
+      include:
+        - type: actors
+          where:
+            id_in: [ACT-AUTHORS, ACT-EA-DEVS, ACT-APPROVERS, ACT-ARB]
+        - type: systems
+          where:
+            id_in: [SYS-GOV-REPO, SYS-TOOLCHAIN, SYS-PIPELINE, SYS-ENV-APPROVAL, SYS-TEAMS-FLOW, SYS-TEAMS,
+                    SYS-SP-LIBRARY, SYS-EVIDENCE]
+        - type: data_assets
+          where:
+            id_in: [DA-RECORDS, DA-SETTINGS, DA-SIGNOFFS, DA-BASELINE, DA-APPROVAL-EV, DA-APPROVALS]
+        - type: tech_services
+          where:
+            id_in: [TS-BRANCH-POLICY]
+    edges:
+      - {via: interfaces, label: name}
+      - {via: actor_uses_system, text: "{label}"}
+      - {via: system_reads_writes, text: "{label}"}
+      - {via: system_uses_tech_service, text: ""}
+    style:
+      color_by: status
+    limits:
+      max_nodes: 30
+
+  - view_id: intake-and-review
+    title: Intake and editorial review
+    kind: diagram
+    layout: LR
+    description: Planned. A Word submission through the check and the editors' rounds to a draft pull request.
+    node_label: name
+    scope:
+      include:
+        - type: actors
+          where:
+            id_in: [ACT-WRITER, ACT-EDITORS, ACT-STAND-INS, ACT-EA-DEVS]
+        - type: systems
+          where:
+            id_in: [SYS-INTAKE-PAGE, SYS-SUBMISSIONS, SYS-SUBFILES, SYS-FLOW-CREATED, SYS-FLOW-ACTIONS,
+                    SYS-FLOW-ROUND, SYS-FLOW-NOTICES, SYS-FLOW-DAILY, SYS-INTAKE-PIPE, SYS-INTAKE-CMDS,
+                    SYS-GOV-REPO, SYS-TEAMS, SYS-OUTLOOK]
+        - type: data_assets
+          where:
+            id_in: [DA-APPROVALS]
+    edges:
+      - {via: interfaces, label: name}
+      - {via: actor_uses_system, text: "{label}"}
+      - {via: system_reads_writes, text: "{label}"}
+    style:
+      color_by: status
+    limits:
+      max_nodes: 30
+
+  - view_id: adoption-and-minor
+    title: Adoption, ARB and minor changes
+    kind: diagram
+    layout: LR
+    description: Planned. The SVP's review, landing the sign-offs, ARB's decision, and the one-editor minor route.
+    node_label: name
+    scope:
+      include:
+        - type: actors
+          where:
+            id_in: [ACT-EDITORS, ACT-SVP, ACT-STAND-INS, ACT-EA-DEVS, ACT-ARB]
+        - type: systems
+          where:
+            id_in: [SYS-FLOW-SVP, SYS-FLOW-MINOR, SYS-TEAMS, SYS-INTAKE-PIPE, SYS-INTAKE-CMDS, SYS-GOV-REPO,
+                    SYS-PIPELINE, SYS-SP-LIBRARY]
+        - type: data_assets
+          where:
+            id_in: [DA-APPROVALS, DA-SUB-STATUS, DA-SIGNOFFS, DA-REVIEWS]
+    edges:
+      - {via: interfaces, label: name}
+      - {via: actor_uses_system, text: "{label}"}
+      - {via: system_reads_writes, text: "{label}"}
+    style:
+      color_by: status
+    limits:
+      max_nodes: 30
+
+  - view_id: governance-consumers
+    title: Governance consumers
+    kind: diagram
+    layout: LR
+    description: What each downstream system receives. (branch) means built on an unmerged branch.
+    node_label: name
+    scope:
+      include:
+        - type: systems
+          where:
+            id_in: [SYS-GOV-REPO, SYS-PIPELINE, SYS-TOOLCHAIN, SYS-SP-LIBRARY, SYS-SP-PAGES, SYS-BACKSTAGE,
+                    SYS-GRC, SYS-HTML-SITE, SYS-TERRANE, SYS-PROCESS-STUDIO, SYS-SERVICENOW]
+    edges:
+      - {via: interfaces, label: name}
+    style:
+      color_by: status
+    limits:
+      max_nodes: 30
+
+  - view_id: platform-and-identity
+    title: Azure DevOps and identity
+    kind: diagram
+    layout: LR
+    description: What has to be configured in Azure DevOps, Entra ID, SharePoint and Purview.
+    node_label: name
+    scope:
+      include:
+        - type: actors
+          where:
+            id_in: [ACT-BUILD-ENG, ACT-RECORDS, ACT-AUDIT]
+        - type: systems
+          where:
+            id_in: [SYS-GOV-REPO, SYS-PIPELINE, SYS-EXPIRY, SYS-SP-LIBRARY, SYS-SP-PAGES, SYS-EVIDENCE,
+                    SYS-PURVIEW]
+        - type: tech_services
+    edges:
+      - {via: interfaces, label: name}
+      - {via: actor_uses_system, text: "{label}"}
+      - {via: system_uses_tech_service, text: ""}
+      - {via: tech_service_connects_to, text: "{label}"}
+    style:
+      color_by: status
+    limits:
+      max_nodes: 30
