@@ -346,10 +346,13 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertFalse(self.state().get("baseline", False))
 
     def test_a_minor_signoff_cannot_amend_baseline_text(self):
-        signoff_report(self.root, "baseline")
+        written = signoff_report(self.root, "baseline")
+        self.assertEqual(written["exit_code"], 0)
+        self.assertTrue((self.root / "register/baseline.v1.json").is_file())
         old = prepare(self.root, TODAY).digests["AI-07"]
         self.edit("owner: InfoSec", "owner: Security Architecture")
         report = signoff_report(self.root, "record", "AI-07", kind="minor", amends=old, **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
         self.assertIn("no approval of the text", report["report"][-1])
 
     def test_adopt_needs_the_submissions_approved_text_under_mapped_rules(self):
@@ -362,24 +365,86 @@ class SignoffKindsTest(unittest.TestCase):
         self.record(adopt=True, reference="SUB-12")
         self.assertIn("status: Adopted", self.doc.read_text(encoding="utf-8"))
 
-    def test_adopt_accepts_a_baseline_record(self):
+    def set_status(self, rid, old, new):
+        self.edit_file(self.doc_of(rid), "\nstatus: %s\n" % old, "\nstatus: %s\n" % new)
+
+    def doc_of(self, rid):
+        return next((self.root / "standards").rglob(f"{rid}_*.md"))
+
+    def state_of(self, rid):
+        entity = {"id": rid, "source_path": str(self.doc_of(rid).relative_to(self.root)).replace("\\", "/")}
+        RecordGovernance(load_manifest(self.root)).attach(entity, "standards")
+        return entity["signoff"]
+
+    def write_baseline_file(self, records):
+        path = self.root / "register/baseline.v1.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"format": "governance-baseline/1", "records": records}), encoding="utf-8")
+
+    def gate_codes(self, rid):
+        from docs_studio_publish.authoring.corpus import load_config as load_build_config, parse_sources
+        from docs_studio_publish.lifecycle import GovernancePolicy
+        from docs_studio_publish.quality import evaluate_model_quality
+
+        cfg = load_build_config(self.root)
+        report = evaluate_model_quality(parse_sources(self.root, cfg), GovernancePolicy.from_mapping(cfg.get("governance")))
+        return {f.code for f in report.errors if f.entity_id == rid}
+
+    def test_adopt_accepts_a_baseline_record_that_was_proposed(self):
         self.use_mapped_rules()
+        self.set_status("AI-07", "Draft", "Proposed")
         signoff_report(self.root, "baseline")
+        self.assertEqual(self.state()["kinds"], ["adoption_review", "editorial"])
         self.record(adopt=True, reference="ARB-2026-12 item 4")
+        self.assertEqual(self.state()["kinds"], ["adoption_review", "board", "editorial"])
+
+    def test_adopt_refuses_a_baseline_record_that_was_a_draft(self):
+        self.use_mapped_rules()
+        signoff_report(self.root, "baseline")                      # AI-07 reads Draft
+        self.assertEqual(self.state()["kinds"], [])
+        refused = signoff_report(self.root, "record", "AI-07", adopt=True, **dict(self.ARGS, reference="ARB-2026-12 item 4"))
+        self.assertEqual(refused["exit_code"], 1)
+        self.assertIn("not the text its submission", refused["report"][-1])
+
+    def test_a_baseline_draft_raised_to_adopted_by_hand_is_not_covered(self):
+        signoff_report(self.root, "baseline")
+        self.set_status("AI-01", "Draft", "Adopted")
+        state = self.state_of("AI-01")
+        self.assertTrue(state["baseline"])
+        self.assertEqual(state["kinds"], [])
+        self.assertIn("adopted_signoff_missing", self.gate_codes("AI-01"))
+
+    def test_a_rejection_on_baseline_text_ends_that_kinds_cover(self):
+        digest = prepare(self.root, TODAY).digests["AI-07"]
+        self.write_baseline_file({"AI-07": {"sha256": digest, "status": "Adopted"}})
+        self.assertEqual(self.state()["kinds"], ["board"])
+        self.record(kind="board", decision="rejected")
+        self.assertEqual(self.state()["kinds"], [])
 
     def test_adopt_under_the_list_form_is_unchanged(self):
         self.record(adopt=True)   # the copy's governance.yaml keeps require: [Adopted, Deprecated]
 
     def test_a_malformed_baseline_is_reported_and_exempts_nothing(self):
+        digest = prepare(self.root, TODAY).digests["AI-07"]
+        good = {"sha256": digest, "status": "Adopted"}
         path = self.root / "register/baseline.v1.json"
-        for bad in ("{not json", json.dumps({"format": "other"}),
-                    json.dumps({"format": "governance-baseline/1", "records": {"AI-07": "xyz"}})):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(bad, encoding="utf-8")
-            listing = signoff_report(self.root, "list", "AI-07")
-            self.assertEqual(listing["exit_code"], 1)
-            self.assertFalse(self.state().get("baseline", False))
-        path.write_text(json.dumps({"format": "governance-baseline/1", "records": {"NOPE-01": "0" * 64}}), encoding="utf-8")
+        bad_files = (
+            "{not json",
+            json.dumps({"format": "other", "records": {"AI-07": good}}),
+            json.dumps({"format": "governance-baseline/1", "records": {"AI-07": digest}}),
+            json.dumps({"format": "governance-baseline/1", "records": {"AI-07": good, "AI-01": {"sha256": "xyz", "status": "Draft"}}}),
+            json.dumps({"format": "governance-baseline/1", "records": {"AI-07": good, "AI-01": {"sha256": digest, "status": "Bogus"}}}),
+        )
+        for bad in bad_files:
+            with self.subTest(bad=bad[:60]):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(bad, encoding="utf-8")
+                listing = signoff_report(self.root, "list", "AI-07")
+                self.assertEqual(listing["exit_code"], 1)
+                state = self.state()
+                self.assertFalse(state.get("baseline", False))
+                self.assertEqual(state.get("kinds", []), [])
+        self.write_baseline_file({"NOPE-01": {"sha256": "0" * 64, "status": "Draft"}})
         self.assertTrue(any("NOPE-01" in line for line in signoff_report(self.root, "list")["report"]))
 
 

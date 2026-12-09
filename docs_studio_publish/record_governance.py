@@ -85,12 +85,13 @@ def signoffs_by_record(manifest: GovernanceManifest, *, today: Optional[dt.date]
             continue
         if st.signoff is None:    # approved before this register: there is no sign-off to name
             out[rid] = {"id": "", "decision": "", "decided": "", "board": "", "state": words.get(st.state, st.state),
-                        "issues": [], "kinds": [], "baseline": st.baseline, "values": {}}
+                        "issues": [], "kinds": sorted(st.baseline_kinds), "baseline": st.baseline,
+                        "values": {}}
             continue
         s = st.signoff
         out[rid] = {"id": s.id, "decision": s.decision, "decided": s.decided, "board": s.board,
                     "state": words.get(st.state, st.state), "issues": list(st.issues),
-                    "kinds": sorted(st.kinds), "baseline": st.baseline,
+                    "kinds": sorted(set(st.kinds) | set(st.baseline_kinds)), "baseline": st.baseline,
                     # The approval record's values, as the decision fills them.
                     "values": s.values() if st.state == "approved" else {}}
     return out

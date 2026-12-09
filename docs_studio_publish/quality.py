@@ -429,8 +429,6 @@ def _check_status_declarations(
 
 def _missing_kinds(signoff: Mapping[str, Any], needed: Sequence[str]) -> List[str]:
     """The kinds of sign-off a record still lacks on its present text."""
-    if signoff.get("baseline"):
-        return []
     if "kinds" in signoff:
         covered = {str(k) for k in signoff.get("kinds") or []}
     else:

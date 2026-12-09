@@ -308,8 +308,11 @@ class Standing:
     #: For each kind, the latest approving sign-off without issues that
     #: covers the present text, directly or carried over a minor sign-off.
     kinds: Dict[str, Signoff] = field(default_factory=dict)
-    #: The present text is the baseline's: covered for every kind.
+    #: The present text is the baseline's.
     baseline: bool = False
+    #: The kinds the baseline covers: those the rules require at the entry's
+    #: status, less any a later decision on this text turned down.
+    baseline_kinds: Tuple[str, ...] = ()
 
     @property
     def approved(self) -> bool:
@@ -342,7 +345,8 @@ def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = f
     return out
 
 
-def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "") -> Standing:
+def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "",
+             baseline_kinds: Iterable[str] = ()) -> Standing:
     """Where a record stands with the board on a date: a sign-off decided
     after the date was not there yet, so a build of a past date reads the
     approvals of that date."""
@@ -353,20 +357,24 @@ def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_dige
         kinds[s.kind] = s
     baseline = bool(baseline_digest) and baseline_digest == digest
     here = [s for s in live if s.digest == digest]
+    latest: Dict[str, Signoff] = {}
+    for s in here:
+        latest[s.kind] = s
+    covered = tuple(k for k in baseline_kinds if latest.get(k) is None or latest[k].decision in APPROVING) if baseline else ()
     if here:
         last = here[-1]
         if last.decision in APPROVING:
             issues = last.issues(on)
-            return Standing(record_id, "incomplete" if issues else "approved", last, issues, kinds, baseline)
-        return Standing(record_id, "decided", last, kinds=kinds, baseline=baseline)
+            return Standing(record_id, "incomplete" if issues else "approved", last, issues, kinds, baseline, covered)
+        return Standing(record_id, "decided", last, kinds=kinds, baseline=baseline, baseline_kinds=covered)
     if baseline:
-        return Standing(record_id, "baseline", baseline=True)
+        return Standing(record_id, "baseline", baseline=True, baseline_kinds=covered)
     older = [s for s in live if s.decision in APPROVING]
     if older:
         return Standing(record_id, "stale", older[-1])
     withdrawn = [s for s in mine if s.revoked and s.digest == digest]
     if withdrawn:
-        return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline)
+        return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline, baseline_kinds=covered)
     return Standing(record_id, "none")
 
 

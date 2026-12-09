@@ -343,8 +343,9 @@ unchanged. If it is changed, the change takes the full route. A minor sign-off
 cannot amend baseline text, because baseline text has no recorded approval.
 
 **The baseline.** Records approved before the register took kinds keep the
-approvals they had. `signoff baseline` records each record's full-text
-fingerprint once, in `register/baseline.v1.json`:
+approvals each had at the status it held then. `signoff baseline` records each
+record's full-text fingerprint and its status once, in
+`register/baseline.v1.json`:
 
 ```bash
 docs-studio-publish signoff baseline --governance-root <path>
@@ -353,15 +354,20 @@ docs-studio-publish signoff baseline --governance-root <path>
 Run it once, in the organization's own copy, when it switches to the mapping
 form, and commit the file through a reviewed pull request. It refuses to run
 when the file exists, because a baseline is written once. A record whose
-present text still matches its entry is covered for every kind, until its text
-changes. What `derive` writes and the organization's own settings are not part
+present text still matches its entry is covered for the kinds the rules
+require for the status in its entry, until its text changes: a record baselined
+as Proposed has the Proposed kinds, one baselined as Adopted has the Adopted
+kinds, and a record baselined as Draft has none, so raising it to Adopted by
+hand still needs its sign-offs. A decision on that same text that turns a kind
+down (a rejection, say) ends the cover for that kind. What `derive` writes and the organization's own settings are not part
 of that fingerprint, so a derived edit does not end the cover. A baseline file
 that does not read, or that names an unknown record, is reported by
 `signoff list` and exempts nothing.
 
 **The `--adopt` check.** Under the mapping form, when `Adopted` needs
 `adoption_review`, `signoff record ... --adopt` checks the text before it
-writes. It adopts a baseline record whose text is unchanged. Otherwise it needs
+writes. It adopts a baseline record whose text is unchanged and whose entry
+carries the adoption review (it was baselined as Proposed or later). Otherwise it needs
 a live, approving `adoption_review` sign-off whose `--reference` is the one
 given, covering the record's present text. If neither holds it refuses, saying
 the present text is not the text its submission was approved on, and that the

@@ -142,10 +142,16 @@ class AdoptionBarTest(unittest.TestCase):
                                      missing_required_chunks=[])
         self.assertNotIn("adopted_signoff_missing", self.codes(model, self.KINDED))
 
-    def test_a_baseline_record_is_covered_for_every_kind(self):
+    def test_a_baseline_record_is_covered_for_the_kinds_its_entry_carries(self):
         model = adopted_model()
-        model["standards"][0].update(signoff={"baseline": True}, missing_required_chunks=[])
+        model["standards"][0].update(signoff={"baseline": True, "kinds": ["adoption_review", "board", "editorial"]},
+                                     missing_required_chunks=[])
         self.assertNotIn("adopted_signoff_missing", self.codes(model, self.KINDED))
+
+    def test_a_baseline_flag_alone_covers_no_kind(self):
+        model = adopted_model()
+        model["standards"][0].update(signoff={"baseline": True, "kinds": []}, missing_required_chunks=[])
+        self.assertIn("adopted_signoff_missing", self.codes(model, self.KINDED))
 
     def test_without_a_signoff_rule_none_is_needed(self):
         model = adopted_model()

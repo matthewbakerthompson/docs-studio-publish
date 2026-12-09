@@ -1,9 +1,10 @@
-"""The baseline: the text each record had when approval kinds began.
+"""The baseline: the text and status each record had when approval kinds began.
 
-Records approved before the register took kinds keep the approvals they had.
-`signoff baseline` writes each record's full-text fingerprint once; a record
-whose present text still matches its entry is covered for every kind, until
-its text changes. The file is hand-editable in a pull request, so it is read
+Records approved before the register took kinds keep the approvals they had
+at the status they held then. `signoff baseline` writes each record's
+full-text fingerprint and governed status once; a record whose present text
+still matches its entry is covered for the kinds the rules require for the
+entry's status, until its text changes. A Draft entry covers nothing. The file is hand-editable in a pull request, so it is read
 defensively: what does not read is a problem, and exempts nothing.
 """
 
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
+from .lifecycle import VOCABULARY
 from .register import RegisterError, _no_duplicates, utc_now
 
 FORMAT = "governance-baseline/1"
@@ -25,11 +27,18 @@ class BaselineError(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class Entry:
+    #: The full-text fingerprint the record was baselined on.
+    sha256: str
+    #: Its governed status then (lifecycle VOCABULARY).
+    status: str
+
+
 @dataclass
 class Baseline:
     path: Optional[Path]
-    #: Record id to the full-text fingerprint it was baselined on.
-    records: Dict[str, str] = field(default_factory=dict)
+    records: Dict[str, Entry] = field(default_factory=dict)
     problems: List[str] = field(default_factory=list)
 
 
@@ -51,19 +60,23 @@ def read_baseline(config, known: Iterable[str]) -> Baseline:
     if not isinstance(records, dict):
         out.problems.append("%s has no records mapping" % rel)
         return out
-    bad = [rid for rid, value in records.items() if not isinstance(value, str) or not _HASH.match(value)]
+    bad = [str(rid) for rid, value in records.items() if not _entry_ok(value)]
     if bad:
-        out.problems.append("%s: %s %s not a SHA-256: %s" % (
-            rel, "an entry" if len(bad) == 1 else "entries", "is" if len(bad) == 1 else "are",
-            ", ".join(sorted(map(str, bad)))))
+        out.problems.append("%s: %s not {sha256: a SHA-256, status: one of %s}: %s" % (
+            rel, "an entry is" if len(bad) == 1 else "entries are", ", ".join(VOCABULARY), ", ".join(sorted(bad))))
         return out
     known = set(known)
     for rid, value in records.items():
         if rid not in known:
             out.problems.append("%s names %s, which is not a record" % (rel, rid))
         else:
-            out.records[rid] = value
+            out.records[rid] = Entry(value["sha256"], value["status"])
     return out
+
+
+def _entry_ok(value) -> bool:
+    return (isinstance(value, dict) and isinstance(value.get("sha256"), str) and bool(_HASH.match(value["sha256"]))
+            and value.get("status") in VOCABULARY)
 
 
 def write_baseline(board) -> Path:
@@ -75,7 +88,8 @@ def write_baseline(board) -> Path:
     if path.exists():
         raise BaselineError("%s exists; a baseline is written once" % rel)
     data = {"format": FORMAT, "written_at": utc_now(), "commit": board.commit,
-            "records": {rid: board.digests[rid] for rid in sorted(board.digests)}}
+            "records": {rid: {"sha256": board.digests[rid], "status": board.statuses[rid].governed}
+                        for rid in sorted(board.digests)}}
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(path, "x", encoding="utf-8", newline="\n") as handle:

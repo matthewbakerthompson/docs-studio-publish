@@ -65,10 +65,14 @@ def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] 
                     for r in corpus.all()}
     book = read_book(config, digests)
     baseline = read_baseline(config, digests)
+
+    def stand(rid, digest):
+        entry = baseline.records.get(rid)
+        return standing(book, rid, digest, on, entry.sha256 if entry else "",
+                        config.approval.kinds_for(entry.status) if entry else ())
     return Board(
         config=config, corpus=corpus, date=date, digests=digests, requirements=requirements, signoffs=book,
-        standings={rid: standing(book, rid, digest, on, baseline.records.get(rid, ""))
-                   for rid, digest in digests.items()},
+        standings={rid: stand(rid, digest) for rid, digest in digests.items()},
         statuses={r.id: resolve(r.status, config.lifecycle) for r in corpus.all()},
         commit=source_commit(Path(root)), findings=list(findings), baseline=baseline,
     )
@@ -110,14 +114,17 @@ def record_errors(root: Path) -> List[Finding]:
 
 def _check_adoption(state: Board, record_id: str, reference: str) -> None:
     """Under rules that ask for an adoption review, ARB adopts the text its
-    submission's reviewer approved: the baseline's text, or one a live
-    adoption_review sign-off on this reference covers."""
+    submission's reviewer approved: a baseline text whose entry carries the
+    adoption review, or one a live adoption_review sign-off on this reference
+    covers."""
     from .signoffs import SignoffError, _covering
 
     if "adoption_review" not in state.config.approval.kinds_for("Adopted"):
         return
     digest = state.digests.get(record_id)
-    if digest is None or state.baseline.records.get(record_id) == digest:
+    if digest is None:
+        return
+    if "adoption_review" in state.standings[record_id].baseline_kinds:
         return
     on = dt.date.fromisoformat(state.date)
     live = [s for s in state.signoffs.of(record_id)
