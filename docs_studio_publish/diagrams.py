@@ -80,6 +80,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
+from . import landscape
 from .errors import PublishError
 from .process import run_hidden
 
@@ -694,19 +695,84 @@ def rewrite_markdown(
 
     Replacements run from the end of the document backwards, so an earlier one
     cannot move the line numbers of a later one.
+
+    The raster route reads the SVG, where one was rendered, for the drawing's
+    size, which decides whether the figure gets a landscape section of its own. Wide
+    figures with nothing but blank lines between them share one landscape
+    section, as they share a landscape page in the PDF: a section of their own
+    each would put an empty portrait page between them.
     """
     lines = text.splitlines()
     unresolved: List[DiagramBlock] = []
-    for block in sorted(blocks, key=lambda item: item.first_line, reverse=True):
+    placed: List[_Placement] = []
+    for block in sorted(blocks, key=lambda item: item.first_line):
         asset = report.asset(block, fmt)
         if asset is None or not asset.path.is_file():
             unresolved.append(block)
             continue
-        replacement = (
-            _svg_replacement(block, asset) if fmt == "svg" else _image_replacement(block, asset)
+        if fmt == "svg":
+            placed.append(_Placement(block, asset, block.first_line))
+            continue
+        size = drawn_size(report, block)
+        placed.append(
+            _Placement(
+                block,
+                asset,
+                block.first_line,
+                size=size,
+                wide=size is not None and landscape.goes_landscape(*size),
+            )
         )
-        lines[block.first_line : block.last_line + 1] = replacement
-    return "\n".join(lines) + "\n", list(reversed(unresolved))
+
+    def continues(earlier: _Placement, later: _Placement) -> bool:
+        """Whether `later` shares `earlier`'s landscape section."""
+        between = lines[earlier.block.last_line + 1 : later.first]
+        return earlier.wide and later.wide and not any(line.strip() for line in between)
+
+    for at in range(len(placed) - 1, -1, -1):
+        item = placed[at]
+        if fmt == "svg":
+            replacement = _svg_replacement(item.block, item.asset)
+        else:
+            replacement = _image_replacement(
+                item.block,
+                item.asset,
+                item.size,
+                opens_section=not (at > 0 and continues(placed[at - 1], item)),
+                closes_section=not (at + 1 < len(placed) and continues(item, placed[at + 1])),
+            )
+        lines[item.first : item.block.last_line + 1] = replacement
+    return "\n".join(lines) + "\n", unresolved
+
+
+@dataclass
+class _Placement:
+    """One fence about to be replaced: from which line, and how."""
+
+    block: DiagramBlock
+    asset: RenderedAsset
+    first: int
+    size: Tuple[float, float] | None = None
+    wide: bool = False
+
+
+def drawn_size(report: DiagramRenderReport, block: DiagramBlock) -> Tuple[float, float] | None:
+    """The diagram's drawn size in px, from its SVG; None when there is no SVG to read."""
+    svg = report.asset(block, "svg")
+    if svg is None or not svg.path.is_file():
+        return None
+    return landscape.svg_size(svg.path.read_text(encoding="utf-8"))
+
+
+def _raw_block(fmt: str, body: str) -> List[str]:
+    """A pandoc raw block: passed to the writer for `fmt` untouched, dropped by the others.
+
+    The fence is longer than any run of backticks in the body, so nothing inside
+    can close it.
+    """
+    longest = max((len(run) for run in re.findall(r"`+", body)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return ["", f"{fence}{{={fmt}}}", body, fence, ""]
 
 
 def _svg_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
@@ -734,16 +800,40 @@ def _svg_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
     ]
 
 
-def _image_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
+def _image_replacement(
+    block: DiagramBlock,
+    asset: RenderedAsset,
+    size: Tuple[float, float] | None = None,
+    *,
+    opens_section: bool = True,
+    closes_section: bool = True,
+) -> List[str]:
     """A pandoc image reference, sized so it cannot overflow the DOCX text column.
+
+    A drawing the
+    template would give a landscape page (`landscape.goes_landscape`) gets a
+    landscape section of its own instead: a section break before the image, and
+    one after its caption that makes the section landscape. The image is sized to
+    the landscape text area, which pandoc caps at the portrait column;
+    `landscape.fit_landscape_sections` enlarges it in the written DOCX. A wide
+    figure that continues the landscape section of the one before it opens no
+    section, and one the next figure continues closes none.
 
     An absolute POSIX-style path, because pandoc resolves a relative image path
     against its working directory rather than against the input file, and the input
     here is a rewritten copy in a temporary directory.
     """
-    return [
-        "",
-        f"![{block.alt_text}]({asset.path.resolve().as_posix()})"
-        f"{{ width={DOCX_IMAGE_WIDTH_IN}in }}",
-        "",
-    ]
+    path = asset.path.resolve().as_posix()
+    caption = block.alt_text
+    if size is None or not landscape.goes_landscape(*size):
+        return ["", f"![{caption}]({path}){{ width={DOCX_IMAGE_WIDTH_IN}in }}", ""]
+    width_in, _ = landscape.landscape_image_size_in(size)
+    replacement = ["", f"![{caption}]({path}){{ width={width_in:.2f}in }}", ""]
+    if opens_section:
+        portrait_break = landscape.section_break_openxml(landscape.PORTRAIT_PAGE)
+        replacement[:0] = _raw_block("openxml", portrait_break)
+    if closes_section:
+        replacement += _raw_block(
+            "openxml", landscape.section_break_openxml(landscape.LANDSCAPE_PAGE)
+        )
+    return replacement

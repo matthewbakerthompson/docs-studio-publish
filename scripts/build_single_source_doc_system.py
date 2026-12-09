@@ -86,6 +86,7 @@ from docs_studio_publish.diagrams import (  # noqa: E402
     rewrite_markdown,
 )
 from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
+from docs_studio_publish import landscape  # noqa: E402
 from docs_studio_publish.record_governance import RecordGovernance
 from docs_studio_publish.governance_repo import (  # noqa: E402
     GovernanceRepoError,
@@ -888,7 +889,6 @@ def branded_pandoc_export(
 
     try:
         run_hidden(cmd, check=True, capture_output=True, text=True, timeout=PANDOC_TIMEOUT_SECONDS)
-        return f"ok:{fmt}:pandoc"
     except FileNotFoundError:
         return f"skip:{fmt}:pandoc-not-found"
     except subprocess.TimeoutExpired:
@@ -896,6 +896,36 @@ def branded_pandoc_export(
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "").strip()[:300]
         return f"error:{fmt}:pandoc:{detail}"
+    if fmt == "docx":
+        problem = finish_landscape_sections(out_file)
+        if problem:
+            return f"error:docx:landscape:{problem}"
+    return f"ok:{fmt}:pandoc"
+
+
+def finish_landscape_sections(out_docx: Path) -> str:
+    """Complete the landscape sections a wide diagram asked for; "" when all is well.
+
+    Pandoc writes the section breaks the diagram route put in the markdown, but
+    caps the drawing at the portrait column and leaves the running header and
+    footer on the last section only. `landscape.fit_landscape_sections` fixes
+    both. A DOCX without a section break is not opened for writing.
+
+    A failure is an export error rather than a warning: the document would print
+    its first pages without their header and the drawing at portrait size.
+    """
+    if not out_docx.is_file():
+        return ""
+    try:
+        fit = landscape.fit_landscape_sections(out_docx)
+    except Exception as exc:  # noqa: BLE001 - reported as the export's result
+        return f"{type(exc).__name__}: {exc}"[:300]
+    if fit.landscape_sections:
+        print(
+            f"[build] DOCX: {out_docx.name}: {fit.landscape_sections} landscape section(s), "
+            f"{fit.drawings_fitted} drawing(s) fitted to the landscape page"
+        )
+    return ""
 
 
 def _markdown_to_plain_lines(md_text: str) -> List[str]:
@@ -1135,7 +1165,13 @@ def prepare_diagrams(
     stage.documents_with_diagrams = len(blocks_by_document)
     stage.diagram_count = sum(len(blocks) for blocks in blocks_by_document.values())
     every_block = [block for blocks in blocks_by_document.values() for block in blocks]
-    asset_formats = sorted({ROUTE_FORMATS[fmt] for fmt in wanted})
+    asset_formats = {ROUTE_FORMATS[fmt] for fmt in wanted}
+    # The DOCX embeds the PNG, but whether a diagram gets a landscape section is
+    # decided on the SVG's size, as the governance template decides it for the
+    # PDF. A build that exports the PDF or HTML renders it anyway.
+    if "docx" in wanted:
+        asset_formats.add("svg")
+    asset_formats = sorted(asset_formats)
 
     print(
         f"[build] Rendering {stage.diagram_count} diagram(s) from "
