@@ -69,10 +69,10 @@ request happened to touch.
 flowchart TD
     authors["Domain Owners
     and Architects"] -->|"author markdown"| repo["Governance Repository
-    authored markdown
-    plus build and publish code"]
+    architecture-governance-method
+    content, registers, sign-offs"]
 
-    repo --> build["Build
+    repo --> build["Build, in this toolchain
     scripts/build_single_source_doc_system.py"]
     build --> model["Canonical Model
     model.v1.json
@@ -84,6 +84,7 @@ flowchart TD
     model --> tSite["site"]
     model --> tBackstage["backstage"]
     model --> tAudit["auditboard"]
+    model --> tOscal["oscal"]
 
     tSharePoint --> cSharePoint["SharePoint Document Library
     DOCX / PDF / HTML bundle
@@ -98,6 +99,9 @@ flowchart TD
     tAudit --> cAudit["AuditBoard
     control catalog
     Adopted content only"]
+    tOscal --> cOscal["Any GRC tool
+    OSCAL catalog
+    Adopted content only"]
 ```
 
 SharePoint appears twice because it holds two different kinds of thing. Formal
@@ -106,6 +110,20 @@ they go to a document library. The browsable catalog is something people read in
 browser, so it is published as real SharePoint pages. The `site` target renders
 the same catalog to disk, but as a preview and archival copy rather than the
 destination a reader is sent to.
+
+Not every target is delivered by the pipeline. The `Validate` stage generates
+the `site`, `backstage`, `auditboard` and `oscal` outputs as pipeline
+artifacts, for Backstage and the GRC tool to import. The `Publish` stage
+uploads only the SharePoint document bundle, then writes the publication
+register to the evidence archive. SharePoint site pages are published from the
+command line (`publish --target sharepoint_site`).
+
+The whole governance system is drawn in
+[`diagrams/system/`](diagrams/system/README.md): the people, the approval path,
+the consumers, what has to be configured in Azure DevOps and Entra ID, and the
+planned Word intake. Those pictures come from a Terrane model and two Mermaid
+files kept beside them, and the same folder is in the governance repository.
+The fences in this document stay the source of truth for what they show.
 
 Authored content dominates the repository, which is why the authoring experience
 and the approval gate matter more than the size of the codebase suggests.
@@ -814,6 +832,17 @@ pull request that produced the commit, recomputes the fingerprint from what it i
 about to publish, and refuses when that does not match what was approved. A
 commit pushed straight to `main` has no approval to consume and the stage stops —
 which is the control working, not a defect.
+
+**Planned: the Word intake.** The intake design (on the `feature/word-intake`
+branch) moves the approval of record text out of Azure DevOps. Writers submit
+Word files on a SharePoint site; two editors approve each round in Teams, an EA
+dev checks the converted result, and the department's SVP approves the clean
+copy. Every decision is written to an append-only SharePoint list.
+`GovernanceApproval` then stops waiting for a person when verified sign-offs
+cover every record the change touches, and asks the approver group only for
+changes outside record text: branding, templates, pipelines, settings. None of
+this is built. It is drawn, dashed as planned, in
+[`diagrams/system/`](diagrams/system/README.md).
 
 ### Segregation of duties
 
