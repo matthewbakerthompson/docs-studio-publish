@@ -335,12 +335,15 @@ class Standing:
         return self.state == "approved"
 
 
-def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = frozenset(),
+def _covering(live: List[Signoff], digest: str, on: dt.date, requirements: str = "", seen: frozenset = frozenset(),
               blocked: frozenset = frozenset(), legacy: str = "") -> List[Signoff]:
     """The approving sign-offs covering a text: those on it, and those on the
     text a minor sign-off on it amends, when that text has a format 2
-    approval over the same requirements. `seen` ends a cycle. `blocked` is
-    the kinds a newer text turned down (or has approved only incompletely),
+    approval over the same requirements. `requirements` is the present
+    text's requirements fingerprint: every link of a chain must keep it, so
+    a minor carries only where its own and its anchor's equal it, and
+    nothing is carried without it. `seen` ends a cycle. `blocked` is the
+    kinds a newer text turned down (or has approved only incompletely),
     which an older text's approval cannot bring back. `legacy` is the
     present text's legacy digest, which a format 1 file is matched against;
     an older text has none, so a format 1 file is never carried."""
@@ -355,24 +358,27 @@ def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = f
     for m in out[:]:
         if m.kind != "minor" or not m.amends or m.amends == digest or m.amends in seen:
             continue
-        anchored = any(s.digest == m.amends and s.decision in APPROVING and not s.issues(on)
-                       and s.requirements_digest and s.requirements_digest == m.requirements_digest
-                       for s in live)
+        if not requirements or m.requirements_digest != requirements:
+            continue
+        anchored = any(on_text(s, m.amends) and s.decision in APPROVING and not s.issues(on)
+                       and s.requirements_digest == requirements for s in live)
         if anchored:
-            out += _covering(live, m.amends, on, seen | {digest}, blocked)
+            out += _covering(live, m.amends, on, requirements, seen | {digest}, blocked)
     return out
 
 
 def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "",
-             baseline_kinds: Iterable[str] = (), legacy: str = "") -> Standing:
+             baseline_kinds: Iterable[str] = (), legacy: str = "", requirements: str = "") -> Standing:
     """Where a record stands with the board on a date: a sign-off decided
     after the date was not there yet, so a build of a past date reads the
     approvals of that date. `legacy` is the present text's legacy digest,
-    for the record's `governance-signoff/1` files."""
+    for the record's `governance-signoff/1` files; `requirements` its
+    requirements fingerprint, which a minor sign-off must keep to carry
+    anything over."""
     mine = [s for s in book.of(record_id) if dt.date.fromisoformat(s.decided) <= on]
     live = [s for s in mine if not s.revoked]
     kinds: Dict[str, Signoff] = {}
-    for s in sorted(_covering(live, digest, on, legacy=legacy), key=Signoff.order):
+    for s in sorted(_covering(live, digest, on, requirements, legacy=legacy), key=Signoff.order):
         kinds[s.kind] = s
     baseline = bool(baseline_digest) and baseline_digest == digest
     here = [s for s in live if on_text(s, digest, legacy)]

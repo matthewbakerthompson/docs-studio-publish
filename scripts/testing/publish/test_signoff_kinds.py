@@ -474,6 +474,30 @@ class SignoffKindsTest(unittest.TestCase):
         self.record(kind="board", decision="rejected")
         self.assertEqual(self.state()["kinds"], [])
 
+    def test_a_minor_signoff_carries_nothing_once_the_requirements_moved(self):   # Ruling R8
+        self.record(kind="board")
+        old_full, old_req = self.fingerprints("AI-07")
+        self.edit("validated before it is used", "checked before it is used")   # a statement: requirements move
+        self.assertNotEqual(self.fingerprints("AI-07")[1], old_req)
+        self.write_signoff(kind="minor", amends=old_full, requirements_sha256=old_req)   # written by hand
+        self.assertEqual(prepare(self.root, TODAY).signoffs.problems, [])
+        self.assertNotIn("board", self.state()["kinds"])
+        self.set_status("AI-07", "Draft", "Adopted")
+        self.assertIn("adopted_signoff_missing", self.gate_codes("AI-07"))
+
+    def use_rules(self, block):
+        yaml = self.root / "governance.yaml"
+        text, n = re.subn(r"(?m)^approval:\n(?:  .*\n)+", block, yaml.read_text(encoding="utf-8"))
+        self.assertEqual(n, 1)
+        yaml.write_text(text, encoding="utf-8")
+
+    def test_a_baselined_deprecated_record_is_held_to_the_adopted_rule(self):   # Ruling R9
+        self.use_rules("approval:\n  require: [Adopted]\n")
+        self.set_status("AI-07", "Draft", "Deprecated")
+        self.assertEqual(signoff_report(self.root, "baseline")["exit_code"], 0)
+        self.assertEqual(self.state()["kinds"], ["board"])
+        self.assertNotIn("adopted_signoff_missing", self.gate_codes("AI-07"))
+
     def test_adopt_under_the_list_form_is_unchanged(self):
         self.record(adopt=True)   # the copy's governance.yaml keeps require: [Adopted, Deprecated]
 

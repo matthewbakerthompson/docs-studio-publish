@@ -13,7 +13,7 @@ Both readers of `governance.yaml` (the package's `config.py` and the toolchain's
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 #: The kinds of sign-off, in the order a record collects them.
 KINDS: Tuple[str, ...] = ("editorial", "adoption_review", "board", "minor")
@@ -53,6 +53,31 @@ DEFAULT_REQUIREMENTS: Dict[str, RequirementParts] = {
 #: The record kinds `requirements` may name.
 _RECORD_KINDS = ("standard", "pattern", "principle")
 
+#: The status a record is asserted at, and the other one that stays in force.
+ADOPTED = "Adopted"
+DEPRECATED = "Deprecated"
+
+
+def _named(require: Mapping[str, Sequence[str]], status: str) -> Tuple[str, ...]:
+    wanted = str(status or "").strip().lower()
+    for name, kinds in require.items():
+        if str(name).lower() == wanted:
+            return tuple(kinds)
+    return ()
+
+
+def needed_kinds(require: Mapping[str, Sequence[str]], status: str, adopted: str = ADOPTED) -> Tuple[str, ...]:
+    """The kinds of sign-off a record at `status` needs on its present text:
+    the kinds the rules name for that status; for an in-force status
+    (`adopted`, Deprecated) the rules do not name, the kinds `adopted` needs.
+    `require: [Adopted]` has always held a Deprecated record to the Adopted
+    rule. The one definition the gate, the baseline and `--adopt` all use."""
+    own = _named(require, status)
+    in_force = {str(adopted).lower(), DEPRECATED.lower()}
+    if own or str(status or "").strip().lower() not in in_force:
+        return own
+    return _named(require, adopted)
+
 
 @dataclass(frozen=True)
 class ApprovalRules:
@@ -62,11 +87,12 @@ class ApprovalRules:
     requirements: Mapping[str, RequirementParts] = field(default_factory=lambda: dict(DEFAULT_REQUIREMENTS))
 
     def kinds_for(self, status: str) -> Tuple[str, ...]:
-        wanted = str(status or "").strip().lower()
-        for name, kinds in self.require.items():
-            if name.lower() == wanted:
-                return tuple(kinds)
-        return ()
+        """The kinds the rules name for exactly this status."""
+        return _named(self.require, status)
+
+    def needed_kinds(self, status: str) -> Tuple[str, ...]:
+        """The kinds a record at this status needs (`needed_kinds`)."""
+        return needed_kinds(self.require, status)
 
     def parts_for(self, record_kind: str) -> Optional[RequirementParts]:
         return self.requirements.get(str(record_kind or "").strip().lower())

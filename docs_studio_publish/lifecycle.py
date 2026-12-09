@@ -220,6 +220,16 @@ class GovernancePolicy:
                 return tuple(kinds)
         return ("board",) if self.requires_signoff(status) else ()
 
+    def needed_kinds(self, status: str) -> Tuple[str, ...]:
+        """The kinds a record at `status` needs to hold it, with an in-force
+        status the rules do not name held to the adopted status's kinds: the
+        one definition in `governance.approval_rules.needed_kinds`, which the
+        baseline and `--adopt` use too."""
+        from .governance.approval_rules import needed_kinds
+
+        named = set(self.statuses) | set(self.signoff_required) | set(self.signoff_kinds) | {status}
+        return needed_kinds({s: self.required_kinds(s) for s in named}, status, self.adopted_status)
+
     def __post_init__(self) -> None:
         by_lower = {status.lower(): status for status in self.statuses}
         aliases = {

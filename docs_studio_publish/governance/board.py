@@ -80,7 +80,8 @@ def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] 
     def stand(rid, digest):
         entry = baseline.records.get(rid)
         return standing(book, rid, digest, on, entry.sha256 if entry else "",
-                        config.approval.kinds_for(entry.status) if entry else (), legacy=legacy.get(rid, ""))
+                        config.approval.needed_kinds(entry.status) if entry else (), legacy=legacy.get(rid, ""),
+                        requirements=requirements[rid])
     return Board(
         config=config, corpus=corpus, date=date, digests=digests, requirements=requirements, signoffs=book,
         standings={rid: stand(rid, digest) for rid, digest in digests.items()},
@@ -130,7 +131,7 @@ def _check_adoption(state: Board, record_id: str, reference: str) -> None:
     covers."""
     from .signoffs import SignoffError, _covering
 
-    if "adoption_review" not in state.config.approval.kinds_for("Adopted"):
+    if "adoption_review" not in state.config.approval.needed_kinds("Adopted"):
         return
     digest = state.digests.get(record_id)
     if digest is None:
@@ -142,7 +143,8 @@ def _check_adoption(state: Board, record_id: str, reference: str) -> None:
             if dt.date.fromisoformat(s.decided) <= on and not s.revoked]
     reference = reference.strip()
     if any(s.kind == "adoption_review" and str(s.data.get("reference") or "").strip() == reference
-           for s in _covering(live, digest, on, legacy=state.legacy.get(record_id, ""))):
+           for s in _covering(live, digest, on, state.requirements[record_id],
+                              legacy=state.legacy.get(record_id, ""))):
         return
     raise SignoffError("%s's present text is not the text its submission %s was approved on; take the later "
                        "submission to the board" % (record_id, reference))

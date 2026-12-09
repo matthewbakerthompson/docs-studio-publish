@@ -4,7 +4,7 @@ the requirements parts."""
 import unittest
 
 from docs_studio_publish.governance.approval_rules import (
-    DEFAULT_REQUIREMENTS, ApprovalRulesError, parse_approval)
+    DEFAULT_REQUIREMENTS, ApprovalRulesError, needed_kinds, parse_approval)
 from docs_studio_publish.lifecycle import GovernancePolicy
 
 
@@ -41,6 +41,24 @@ class ParseApprovalTest(unittest.TestCase):
         custom = parse_approval({"requirements": {"principle": {"sections": ["Statement"], "fields": []}}})
         self.assertEqual(custom.parts_for("principle").sections, ("Statement",))
         self.assertEqual(custom.parts_for("standard"), DEFAULT_REQUIREMENTS["standard"])
+
+    def test_an_in_force_status_the_rules_do_not_name_needs_what_adopted_needs(self):   # Ruling R9
+        listed = parse_approval({"require": ["Adopted"]})
+        self.assertEqual(listed.needed_kinds("Deprecated"), ("board",))
+        self.assertEqual(listed.needed_kinds("Adopted"), ("board",))
+        self.assertEqual(listed.needed_kinds("Proposed"), ())
+        self.assertEqual(listed.needed_kinds("Retired"), ())
+        mapped = parse_approval({"require": {"Adopted": ["editorial", "board"], "Deprecated": ["board"]}})
+        self.assertEqual(mapped.needed_kinds("Deprecated"), ("board",))   # named: its own kinds
+        self.assertEqual(needed_kinds({"Adopted": ("board",)}, "deprecated"), ("board",))
+
+    def test_the_policy_and_the_rules_agree_on_what_a_status_needs(self):   # Ruling R9
+        for require in (["Adopted"], ["Adopted", "Deprecated"], {"Proposed": ["editorial"], "Adopted": ["board"]}):
+            rules = parse_approval({"require": require})
+            policy = GovernancePolicy(signoff_required=tuple(rules.require), signoff_kinds=dict(rules.require))
+            for status in ("Draft", "Proposed", "Adopted", "Deferred", "Deprecated", "Retired"):
+                with self.subTest(require=require, status=status):
+                    self.assertEqual(policy.needed_kinds(status), rules.needed_kinds(status))
 
     def test_the_policy_keeps_reading_the_list_form(self):
         policy = GovernancePolicy(signoff_required=("Adopted",))
