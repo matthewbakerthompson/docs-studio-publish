@@ -68,6 +68,53 @@ class SignoffKindsTest(unittest.TestCase):
         corpus = read_corpus(config)
         return Resolver(config, TODAY, relation_values(corpus)).resolve(corpus.get("AI-07")).text
 
+    def write_signoff(self, **fields):
+        """A valid format 2 file written straight into the register: the present
+        text and requirements unless `approval_sha256` says otherwise."""
+        board = prepare(self.root, TODAY)
+        data = {"format": "governance-signoff/2", "record": self.RECORD, "title": "t", "version": "1",
+                "approval_sha256": board.digests[self.RECORD], "requirements_sha256": board.requirements[self.RECORD],
+                "kind": "board", "decision": "approved", "board": "ARB-HAND", "decided_by": ["Chair"],
+                "chair_approved": True, "decided": TODAY, "conditions": [], "expires": "",
+                "reference": "hand", "evidence": "https://example.invalid/hand", "commit": "",
+                "recorded_at": "2026-01-01T00:00:00Z"}
+        data.update(fields)
+        folder = self.root / "register" / "signoffs"
+        folder.mkdir(parents=True, exist_ok=True)
+        sid = "%s-%s-%06x" % (self.RECORD, TODAY, len(list(folder.glob("*.json"))) + 1)
+        data["id"] = sid
+        (folder / (sid + ".json")).write_text(json.dumps(data), encoding="utf-8")
+        return data
+
+    def test_a_minor_signoff_carries_the_approvals_of_the_text_it_amends(self):
+        self.record(kind="editorial")
+        self.record(kind="adoption_review")
+        self.record(kind="board")
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        self.record(kind="minor", amends=old)
+        self.assertEqual(self.state()["state"], "approved")
+        self.assertEqual(self.state()["kinds"], ["adoption_review", "board", "editorial", "minor"])
+
+    def test_without_the_minor_signoff_nothing_is_carried(self):
+        self.record(kind="editorial")
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        self.assertEqual(self.state()["state"], "stale")
+        self.assertEqual(self.state()["kinds"], [])
+
+    def test_a_minor_signoff_amending_itself_or_in_a_cycle_carries_nothing_new(self):   # Review Focus 4
+        self.record(kind="board")
+        here = prepare(self.root, TODAY).digests["AI-07"]
+        self.write_signoff(kind="minor", amends=here)  # amends its own text
+        self.assertEqual(self.state()["kinds"], ["board", "minor"])
+        # a cycle: the present text's minor amends text Y, Y's minor amends the present text
+        other = "b" * 64
+        self.write_signoff(kind="minor", amends=other)
+        self.write_signoff(kind="minor", amends=here, approval_sha256=other)
+        state = self.state()  # returns: the walk terminates
+        self.assertEqual(state["state"], "approved")
+        self.assertEqual(state["kinds"], ["board", "minor"])
+
     def test_a_derived_change_keeps_the_approval(self):
         self.record()
         self.edit("#### 5.2.3 Satisfied by Patterns\n\n", "#### 5.2.3 Satisfied by Patterns\n\n- PAT-999 \u2014 Imaginary\n")

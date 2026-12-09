@@ -100,7 +100,7 @@ def record_errors(root: Path) -> List[Finding]:
     policy = GovernancePolicy.from_mapping(cfg.get("governance"))
     report = evaluate_model_quality(model, policy)
     return [Finding(f.code, "error", f.entity_id, f.message) for f in report.errors
-            if f.code != "adopted_signoff_missing"]
+            if f.code not in ("adopted_signoff_missing", "signoff_missing")]
 
 
 def _line(s, digest: str) -> str:

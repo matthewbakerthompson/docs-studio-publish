@@ -106,6 +106,41 @@ class AdoptionBarTest(unittest.TestCase):
         self.assertTrue({"adopted_signoff_missing", "adopted_missing_required_chunks",
                          "adopted_organization_unnamed"} <= self.codes(model, unnamed))
 
+    KINDED = GovernancePolicy(signoff_kinds={"Proposed": ("editorial", "adoption_review"),
+                                             "Adopted": ("editorial", "adoption_review", "board")},
+                              organization="Example Organization")
+
+    def test_a_proposed_record_needs_its_kinds(self):
+        model = adopted_model()
+        model["standards"][0].update(status="Proposed", signoff={"state": "approved", "kinds": ["editorial"]})
+        self.assertIn("signoff_missing", self.codes(model, self.KINDED))
+
+    def test_a_proposed_record_with_its_kinds_passes(self):
+        model = adopted_model()
+        model["standards"][0].update(status="Proposed",
+                                     signoff={"state": "approved", "kinds": ["editorial", "adoption_review"]})
+        flagged = {f.entity_id for f in evaluate_model_quality(model, self.KINDED).errors
+                   if f.code == "signoff_missing"}
+        self.assertNotIn(model["standards"][0]["id"], flagged)  # the sample's other records carry none
+
+    def test_an_adopted_record_names_the_kinds_it_lacks(self):
+        model = adopted_model()
+        model["standards"][0].update(signoff={"state": "approved", "kinds": ["board"]}, missing_required_chunks=[])
+        errors = [f for f in evaluate_model_quality(model, self.KINDED).errors if f.code == "adopted_signoff_missing"]
+        self.assertTrue(errors and "editorial" in errors[0].message and "adoption_review" in errors[0].message)
+        self.assertIn("governance.yaml approval.require", errors[0].message)
+
+    def test_every_kind_present_passes(self):
+        model = adopted_model()
+        model["standards"][0].update(signoff={"state": "approved", "kinds": ["adoption_review", "board", "editorial"]},
+                                     missing_required_chunks=[])
+        self.assertNotIn("adopted_signoff_missing", self.codes(model, self.KINDED))
+
+    def test_a_baseline_record_is_covered_for_every_kind(self):
+        model = adopted_model()
+        model["standards"][0].update(signoff={"baseline": True}, missing_required_chunks=[])
+        self.assertNotIn("adopted_signoff_missing", self.codes(model, self.KINDED))
+
     def test_without_a_signoff_rule_none_is_needed(self):
         model = adopted_model()
         model["standards"][0].update(signoff={}, missing_required_chunks=[])

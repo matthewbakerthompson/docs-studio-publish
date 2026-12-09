@@ -82,6 +82,7 @@ def signoffs_by_record(manifest: GovernanceManifest, *, today: Optional[dt.date]
         s = st.signoff
         out[rid] = {"id": s.id, "decision": s.decision, "decided": s.decided, "board": s.board,
                     "state": words.get(st.state, st.state), "issues": list(st.issues),
+                    "kinds": sorted(st.kinds), "baseline": st.baseline,
                     # The approval record's values, as the decision fills them.
                     "values": s.values() if st.state == "approved" else {}}
     return out

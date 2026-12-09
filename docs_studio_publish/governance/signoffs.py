@@ -304,32 +304,58 @@ class Standing:
     state: str
     signoff: Optional[Signoff] = None
     issues: List[str] = field(default_factory=list)
+    #: For each kind, the latest approving sign-off without issues that
+    #: covers the present text, directly or carried over a minor sign-off.
+    kinds: Dict[str, Signoff] = field(default_factory=dict)
+    #: The present text is the baseline's: covered for every kind.
+    baseline: bool = False
 
     @property
     def approved(self) -> bool:
         return self.state == "approved"
 
 
-def standing(book: Book, record_id: str, digest: str, on: dt.date) -> Standing:
+def _covering(live: List[Signoff], digest: str, on: dt.date, seen: frozenset = frozenset()) -> List[Signoff]:
+    """The approving sign-offs covering a text: those on it, and those on the
+    text a minor sign-off on it amends, when that text has a format 2
+    approval over the same requirements. `seen` ends a cycle."""
+    direct = [s for s in live if s.digest == digest and s.decision in APPROVING and not s.issues(on)]
+    out = list(direct)
+    for m in direct:
+        if m.kind != "minor" or not m.amends or m.amends == digest or m.amends in seen:
+            continue
+        anchored = any(s.digest == m.amends and s.decision in APPROVING and not s.issues(on)
+                       and s.requirements_digest and s.requirements_digest == m.requirements_digest
+                       for s in live)
+        if anchored:
+            out += _covering(live, m.amends, on, seen | {digest})
+    return out
+
+
+def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "") -> Standing:
     """Where a record stands with the board on a date: a sign-off decided
     after the date was not there yet, so a build of a past date reads the
     approvals of that date."""
     mine = [s for s in book.of(record_id) if dt.date.fromisoformat(s.decided) <= on]
     live = [s for s in mine if not s.revoked]
+    kinds: Dict[str, Signoff] = {}
+    for s in sorted(_covering(live, digest, on), key=Signoff.order):
+        kinds[s.kind] = s
+    baseline = bool(baseline_digest) and baseline_digest == digest
     here = [s for s in live if s.digest == digest]
     if here:
         last = here[-1]
         if last.decision in APPROVING:
             issues = last.issues(on)
-            return Standing(record_id, "incomplete" if issues else "approved", last, issues)
-        return Standing(record_id, "decided", last)
+            return Standing(record_id, "incomplete" if issues else "approved", last, issues, kinds, baseline)
+        return Standing(record_id, "decided", last, kinds=kinds, baseline=baseline)
     older = [s for s in live if s.decision in APPROVING]
     if older:
-        return Standing(record_id, "stale", older[-1])
+        return Standing(record_id, "stale", older[-1], baseline=baseline)
     withdrawn = [s for s in mine if s.revoked and s.digest == digest]
     if withdrawn:
-        return Standing(record_id, "revoked", withdrawn[-1])
-    return Standing(record_id, "none")
+        return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline)
+    return Standing(record_id, "none", baseline=baseline)
 
 
 def describe(st: Standing) -> str:
@@ -338,7 +364,8 @@ def describe(st: Standing) -> str:
     if s is None:
         return "no sign-off"
     said = "%s %s (%s)" % (DECISION_WORDS.get(s.decision, s.decision).lower(), s.decided, s.board)
-    return {"approved": "approved: %s" % said,
+    others = [k for k in st.kinds if k != "board"]
+    return {"approved": "approved: %s" % said + ("; kinds: %s" % ", ".join(sorted(st.kinds)) if others else ""),
             "incomplete": "approved, not yet in force: %s" % "; ".join(st.issues),
             "decided": "%s, on this text" % said,
             "stale": "changed since it was %s" % said,

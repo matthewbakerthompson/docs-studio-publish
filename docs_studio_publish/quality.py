@@ -179,6 +179,7 @@ def evaluate_model_quality(
     _check_policy_anchors(model, report)
     _check_status_declarations(model, report, active_policy)
     _check_adopted_content(model, report, active_policy)
+    _check_status_signoffs(model, report, active_policy)
     report.adoption = adoption_summary(model, active_policy)
     return report
 
@@ -426,6 +427,17 @@ def _check_status_declarations(
             )
 
 
+def _missing_kinds(signoff: Mapping[str, Any], needed: Sequence[str]) -> List[str]:
+    """The kinds of sign-off a record still lacks on its present text."""
+    if signoff.get("baseline"):
+        return []
+    if "kinds" in signoff:
+        covered = {str(k) for k in signoff.get("kinds") or []}
+    else:
+        covered = {"board"} if signoff.get("state") == "approved" else set()
+    return [k for k in needed if k not in covered]
+
+
 def _adoption_defects(
     entity: Mapping[str, Any], collection: str, policy: GovernancePolicy
 ) -> List[Tuple[str, str]]:
@@ -503,9 +515,15 @@ def _adoption_defects(
             )
         )
 
-    if policy.requires_signoff(policy.adopted_status):
+    status = resolve_entity_status(entity, policy).status
+    # An in-force record answers for its own status; any other, for the bar
+    # it would meet to be Adopted.
+    needed = policy.required_kinds(status if status in (policy.adopted_status, STATUS_DEPRECATED)
+                                   else policy.adopted_status)
+    if needed:
         signoff = entity.get("signoff") if isinstance(entity.get("signoff"), Mapping) else {}
-        if signoff.get("state") != "approved":
+        missing = _missing_kinds(signoff, needed)
+        if missing:
             why = {
                 "incomplete": f"the board's approval ({signoff.get('id')}) is not in force: "
                 + "; ".join(signoff.get("issues") or []),
@@ -517,7 +535,7 @@ def _adoption_defects(
             defects.append(
                 (
                     "adopted_signoff_missing",
-                    f"{entity_id} needs a board sign-off to be in force "
+                    f"{entity_id} needs {', '.join(missing)} sign-off(s) to be in force "
                     f"(governance.yaml approval.require), and {why}.",
                 )
             )
@@ -632,6 +650,36 @@ def _check_adopted_content(
             for code, message in _adoption_defects(entity, collection, policy):
                 report.findings.append(
                     QualityFinding(SEVERITY_ERROR, code, collection, entity_id, message)
+                )
+
+
+def _check_status_signoffs(
+    model: Dict[str, Any], report: QualityReport, policy: GovernancePolicy
+) -> None:
+    """A status other than the in-force ones can need sign-offs too (the
+    mapping form of `approval.require`): its records show them on their
+    present text."""
+    for collection in ENTITY_COLLECTIONS:
+        for entity in model.get(collection, []):
+            if not isinstance(entity, dict):
+                continue
+            status = resolve_entity_status(entity, policy).status
+            if status in (policy.adopted_status, STATUS_DEPRECATED):
+                continue  # held to the adoption bar above
+            needed = policy.required_kinds(status)
+            signoff = entity.get("signoff") if isinstance(entity.get("signoff"), Mapping) else {}
+            missing = _missing_kinds(signoff, needed) if needed else []
+            if missing:
+                entity_id = _text(entity, "id") or "<no id>"
+                report.findings.append(
+                    QualityFinding(
+                        SEVERITY_ERROR,
+                        "signoff_missing",
+                        collection,
+                        entity_id,
+                        f"{entity_id} is {status}, and {status} records need {', '.join(missing)} "
+                        "sign-off(s) on their present text (governance.yaml approval.require).",
+                    )
                 )
 
 
