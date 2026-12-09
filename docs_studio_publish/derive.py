@@ -270,6 +270,47 @@ def derive_pattern(text: str, facts: Facts) -> Tuple[str, List[str]]:
     return newer, sections
 
 
+# -- masking what derive writes ---------------------------------------------------
+
+
+#: What a sign-off's fingerprint holds in place of text `derive` writes.
+DERIVED = "<derived>"
+
+
+class _EveryId(Mapping):
+    """A titles mapping that answers `<derived>` for every id."""
+
+    def __getitem__(self, key: str) -> str:
+        return DERIVED
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+
+def mask_derived(kind: str, text: str) -> str:
+    """`text` with everything `derive` writes for a record of `kind` replaced
+    by `<derived>`, so a change to a cross-reference does not move a fingerprint.
+    A kind `derive` writes nothing into is returned unchanged."""
+    if kind == "standard":
+        out = text
+        for lead in (PRINCIPLES_LEAD, PATTERNS_LEAD, REFERENCES_LEAD):
+            out = _replace_bullets_after(out, lead, [DERIVED])
+        out = _replace_section(out, "#### 5.2.1 Derived from Principles", DERIVED, r"#### 5\.2\.2")
+        out = _replace_section(out, "#### 5.2.2 Related Standard", DERIVED, r"#### 5\.2\.3")
+        return _replace_section(out, "#### 5.2.3 Satisfied by Patterns", DERIVED, r"---|#### |## |\Z")
+    if kind == "principle":
+        out = _replace_section(text, "## 5. Related Standards", DERIVED, r"## ")
+        return _replace_section(out, "## 6. Related Patterns", DERIVED, r"---|## |\Z")
+    if kind == "pattern":
+        out = _relabel_block(text, "**Satisfies standards (IDs)**",
+                             ["**Derived from principles (IDs)**", "\n## ", "\n---"], _EveryId())
+        return _relabel_block(out, "**Derived from principles (IDs)**", ["\n## ", "\n---", "\n**"], _EveryId())
+    return text
+
+
 # -- domain narratives ---------------------------------------------------------------
 
 

@@ -85,8 +85,10 @@ def approval_digest(record: Record, neutral_text: str) -> str:
     """What a sign-off binds to. `neutral_text` is the record resolved with
     its decision's variables and the date left as names (`Resolver(...,
     neutral=True)`)."""
+    from ..derive import mask_derived
     fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
-    return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": approval_text(neutral_text)}))
+    text = approval_text(mask_derived(record.kind, neutral_text))
+    return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": text}))
 
 
 # ---------------------------------------------------------------- the records

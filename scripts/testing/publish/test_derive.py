@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from docs_studio_publish.derive import NO_PATTERN, derive_repository
+from docs_studio_publish.derive import NO_PATTERN, derive_repository, mask_derived
 from docs_studio_publish.governance_repo import load_manifest
 
 MANIFEST = """\
@@ -242,6 +242,35 @@ class DeriveTest(unittest.TestCase):
         derive_repository(self.manifest, write=True)
         data = path.read_bytes()
         self.assertNotIn(b"\n", data.replace(b"\r\n", b""), "no bare LF after rewriting a CRLF file")
+
+
+class MaskDerivedTest(unittest.TestCase):
+    def test_masking_a_standard_hides_what_derive_writes_and_keeps_the_rest(self):
+        text = STANDARD.format(sid="SEC-01", title="T", principles="SRD-01", related="SEC-02")
+        masked = mask_derived("standard", text)
+        self.assertNotIn("A stale title", masked)
+        self.assertNotIn("No approved pattern linked yet.", masked)
+        self.assertIn("- <derived>", masked)
+        self.assertIn("- R01 (must): Something must be true.", masked)
+        self.assertIn("Examples.", masked)
+        self.assertEqual(masked, mask_derived("standard", masked))
+
+    def test_masking_a_pattern_keeps_the_ids_and_drops_the_titles(self):
+        masked = mask_derived("pattern", PATTERN)
+        self.assertIn("- `SEC-01` — <derived>", masked)
+        self.assertIn("- `SRD-01` — <derived>", masked)
+        self.assertNotIn("A title from some other numbering", masked)
+
+    def test_masking_a_principle_hides_its_related_sections(self):
+        text = ("## 4. Other\n\nKeep.\n\n## 5. Related Standards\n\n- SEC-01 — Old\n\n"
+                "## 6. Related Patterns\n\n- PAT-1 — Old\n")
+        masked = mask_derived("principle", text)
+        self.assertIn("Keep.", masked)
+        self.assertNotIn("Old", masked)
+        self.assertEqual(masked.count("<derived>"), 2)
+
+    def test_any_other_kind_is_returned_unchanged(self):
+        self.assertEqual(mask_derived("document", PATTERN), PATTERN)
 
 
 if __name__ == "__main__":

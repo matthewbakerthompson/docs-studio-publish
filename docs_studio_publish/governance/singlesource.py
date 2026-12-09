@@ -287,6 +287,14 @@ class Resolver:
 
         return FOREACH_RE.sub(replace, text)
 
+    def _is_setting(self, key: str, record: Record) -> bool:
+        """Whether `{{key}}` names an organization setting (`organization`, or
+        a key under `variables:`) the record's own fields do not override."""
+        first = key.split(".")[0]
+        if first != "organization" and first not in self.config.variables:
+            return False
+        return record.meta.get(first) in ("", None)
+
     def _variables(self, text: str, variables: Dict[str, Any], record: Record, out: Resolved) -> str:
         def replace(m: re.Match) -> str:
             key = m.group(1)
@@ -297,6 +305,8 @@ class Resolver:
                 return "<review_date>"
             if review:
                 return (self.date + dt.timedelta(days=int(review.group(1)))).isoformat()
+            if self.neutral and self._is_setting(key, record):
+                return "<%s>" % key
             value = _lookup(variables, key)
             if isinstance(value, list):
                 return ", ".join(str(v) for v in value) if value else "_None_"
