@@ -100,41 +100,6 @@ block of the governance repository's `config/publish.config.json`, not in
 
 This repository includes functionality and content copied and adapted with permission from Matthew Baker Thompson's `ArchitectureMethod` repository. See `NOTICE.md`.
 
-### Relationship to ArchPort
-
-This repository was **split out of** `ArchitectureMethod` ("ArchPort"), and the
-two are already integrated. Reading this repository on its own gives a
-misleading picture of what exists, so the facts are stated here rather than left
-to be discovered.
-
-- **ArchPort has a full authoring application.** `ui/docs_studio.html`,
-  `ui/docs_studio.js` and `ui/docs_studio.css`, served by
-  `scripts/archport_studio_server.py`, are a Docs Studio editor built on Quill,
-  with markdown round-tripping, chunk reuse, document creation from templates, a
-  metadata guard, on-demand exports, and a `POST /api/docs/file` endpoint that
-  writes standards back to disk.
-- **The integration predates this repository.** ArchPort's
-  `scripts/sharepoint_connector.py:51` imports `docs_studio_publish.cli` and
-  forwards to it, so ArchPort's server already consumes this package as a
-  library for SharePoint publishing, and has since before this repository
-  existed.
-- **This repository has no editor. That is a known gap, not a design choice.**
-  Authoring here means editing markdown in an IDE. Nothing about that is
-  deliberate, and any claim that it is should be treated as wrong: extracting
-  the editor from ArchPort is planned work, not a decision already taken
-  against.
-
-One correction worth making explicitly, because the opposite was previously
-implied: **branded DOCX, PDF and HTML exports are not new here.** ArchPort
-already drove pandoc with the same `reference.docx` and `export_template.html`.
-What this repository adds on top of them is the **pinned toolchain**, the
-**rendered diagrams**, and the **export-route reporting** that names which route
-each format actually took.
-
-[`docs/inherited_system_comparison.md`](docs/inherited_system_comparison.md) is
-the full audit of what each side has, what was duplicated, and where the
-boundary should be.
-
 ## Install
 
 Three toolchains. Python produces the content, Pandoc renders the branded

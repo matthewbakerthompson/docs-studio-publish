@@ -11,8 +11,7 @@ model that can be filed, mailed, or opened from a network share years later.
 It is read-only. Nothing here is where a governance decision gets made, because
 a decision needs the content to be changeable and this target cannot change it.
 The reader-facing destination is `sharepoint_site`; the authoring surface is
-Docs Studio, which lives in the `ArchitectureMethod` repository this one was
-split out of (see `docs/inherited_system_comparison.md`).
+the `author` command (`docs_studio_publish/authoring`).
 
 Three properties are the reason it is kept rather than a duplicate of anything:
 the per-status reader notice below, the print stylesheet that preserves that

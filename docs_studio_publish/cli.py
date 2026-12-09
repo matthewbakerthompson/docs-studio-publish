@@ -223,9 +223,9 @@ def _add_author_parser(subparsers: Any) -> None:
     """Register `author`, the local authoring surface.
 
     A subcommand rather than a script so that `_build_parser` stays the one place
-    this tool's verbs are declared. **There is no `--host`.** ArchPort had one,
-    and one flag was all it took for an unauthenticated, write-capable file API
-    to be reachable from a network. The bind address is `127.0.0.1`, written once
+    this tool's verbs are declared. **There is no `--host`.** One flag is all
+    it takes for an unauthenticated, write-capable file API to be reachable
+    from a network. The bind address is `127.0.0.1`, written once
     in `docs_studio_publish/authoring/server.py`, so moving it is a code change
     that gets reviewed rather than an argument someone passes.
 
