@@ -115,16 +115,20 @@ class Signoff:
         return str(self.data.get("approval_sha256") or "")
 
     @property
+    def is_v2(self) -> bool:
+        return self.data.get("format") == FORMAT
+
+    @property
     def kind(self) -> str:
-        return str(self.data.get("kind") or "board")
+        return str(self.data.get("kind") or "board") if self.is_v2 else "board"
 
     @property
     def requirements_digest(self) -> str:
-        return str(self.data.get("requirements_sha256") or "")
+        return str(self.data.get("requirements_sha256") or "") if self.is_v2 else ""
 
     @property
     def amends(self) -> str:
-        return str(self.data.get("amends") or "")
+        return str(self.data.get("amends") or "") if self.is_v2 else ""
 
     @property
     def decision(self) -> str:
@@ -190,6 +194,8 @@ def _problems(data: dict, path: Path, known: Set[str]) -> List[str]:
     fmt = data.get("format", FORMAT)
     if fmt not in (FORMAT, FORMAT_V1):
         out.append("its format is %r, not %s" % (data.get("format"), FORMAT))
+    if fmt == FORMAT_V1:
+        out += ["a %s file has no %s" % (FORMAT_V1, key) for key in REQUIRED_V2 + ("amends",) if key in data]
     if fmt == FORMAT:
         out += ["it has no %s" % key for key in REQUIRED_V2 if key not in data]
         if "kind" in data and data.get("kind") not in KINDS:
@@ -422,7 +428,7 @@ def record_signoff(build, record_id: str, decision: str, board: str, decided_by:
     requirements = build.requirements[record_id]
     if kind == "minor":
         approved = [s for s in build.signoffs.of(record_id) if s.digest == amends and s.decision in APPROVING
-                    and not s.revoked and s.requirements_digest]
+                    and not s.revoked and s.is_v2 and s.requirements_digest]
         if not approved:
             raise SignoffError("%s has no approval of the text %s to amend" % (record_id, amends[:12]))
         if approved[-1].requirements_digest != requirements:

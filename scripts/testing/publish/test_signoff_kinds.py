@@ -219,6 +219,34 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertEqual(report["exit_code"], 1)
         self.assertIn("recorded already", report["report"][-1])
 
+    def as_version_1(self, **keep):
+        path = next((self.root / "register/signoffs").glob("*.json"))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["format"] = "governance-signoff/1"
+        for key in ("kind", "requirements_sha256", "amends"):
+            data.pop(key, None)
+        data.update(keep)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_a_version_1_file_with_version_2_keys_is_a_problem(self):
+        for keep in ({"kind": "minor"}, {"requirements_sha256": "a" * 64}, {"amends": "a" * 64}):
+            with self.subTest(keep=keep):
+                self.record(kind="editorial")
+                self.as_version_1(**keep)
+                board = prepare(self.root, TODAY)
+                shutil.rmtree(self.root / "register")
+                self.assertTrue(board.signoffs.problems)
+                self.assertEqual(board.signoffs.of("AI-07"), [])
+
+    def test_a_version_1_approval_cannot_anchor_a_minor_signoff(self):
+        self.record()
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        self.as_version_1()
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        report = signoff_report(self.root, "record", "AI-07", kind="minor", amends=old, **self.ARGS)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("has no approval of the text", report["report"][-1])
+
 
 if __name__ == "__main__":
     unittest.main()
