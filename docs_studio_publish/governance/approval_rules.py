@@ -118,6 +118,10 @@ def _kinds(value: Any, status: str, where: str) -> Tuple[str, ...]:
         if text not in KINDS:
             raise ApprovalRulesError("%s: approval.require.%s names %r, which is not a sign-off kind (%s)" % (
                 where, status, text, ", ".join(KINDS)))
+        if text == "minor":
+            raise ApprovalRulesError("%s: approval.require.%s names minor, which a status cannot require: a minor "
+                                     "sign-off carries a text's other approvals over a change, and is not one of "
+                                     "them (%s)" % (where, status, ", ".join(k for k in KINDS if k != "minor")))
         if text not in out:
             out.append(text)
     return tuple(out)
@@ -168,10 +172,17 @@ def _requirements(value: Any, where: str) -> Dict[str, RequirementParts]:
             parts = {}
         if not isinstance(parts, dict) or set(parts) - {"sections", "fields"}:
             raise ApprovalRulesError("%s: approval.requirements.%s takes sections and fields only" % (where, name))
-        out[name] = RequirementParts(
+        found = RequirementParts(
             sections=_strings(parts.get("sections"), "approval.requirements.%s.sections" % name, where),
             fields=_strings(parts.get("fields"), "approval.requirements.%s.fields" % name, where),
         )
+        # No sections and no fields is no requirements parts: the kind's
+        # requirements fingerprint is its full text, so every change to it
+        # takes the full route.
+        if found.sections or found.fields:
+            out[name] = found
+        else:
+            out.pop(name, None)
     return out
 
 

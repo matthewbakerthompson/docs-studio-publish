@@ -69,12 +69,20 @@ def extract_sections(text: str, names: Sequence[str]) -> Dict[str, str]:
     return out
 
 
-def requirements_digest(record: Record, neutral_text: str, parts: Optional[RequirementParts]) -> str:
-    """What a record requires, as one digest. A kind with no requirements
-    parts has its full-text fingerprint, so every change to it is a full one."""
-    if parts is None:
-        return approval_digest(record, neutral_text)
-    text = approval_text(mask_derived(record.kind, neutral_text.replace("\r\n", "\n")))
+def requirements_digest(record: Record, neutral_text: str, parts: Optional[RequirementParts],
+                        catalog: bool = False) -> str:
+    """What a record requires, as one digest. It is the full-text
+    fingerprint, so that every change is a full one, for a kind with no
+    requirements parts (None, or no sections and no fields) and for a record
+    in which none of the configured sections is found: a requirements
+    fingerprint over nothing, or over fields alone, would let a change to the
+    record's requirements pass as minor."""
+    if parts is None or not (parts.sections or parts.fields):
+        return approval_digest(record, neutral_text, catalog)
+    text = approval_text(mask_derived(record.kind, neutral_text.replace("\r\n", "\n"), catalog=catalog,
+                                      meta=record.meta))
+    sections = extract_sections(text, parts.sections)
+    if parts.sections and not any(sections.values()):
+        return approval_digest(record, neutral_text, catalog)
     fields = {f: _plain(record.title if f == "title" else record.meta.get(f)) for f in parts.fields}
-    return sha256(canonical({"id": record.id, "fields": fields,
-                             "sections": extract_sections(text, parts.sections)}))
+    return sha256(canonical({"id": record.id, "fields": fields, "sections": sections}))

@@ -10,9 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from docs_studio_publish.derive import REFERENCES_LEAD
+from docs_studio_publish.governance.approval_rules import RequirementParts
 from docs_studio_publish.governance.board import prepare, signoff_report
 from docs_studio_publish.governance.config import load_config
-from docs_studio_publish.governance.content import read_corpus
+from docs_studio_publish.governance.content import Record, read_corpus
 from docs_studio_publish.governance.fingerprints import extract_sections, normalize_heading, requirements_digest
 from docs_studio_publish.governance.signoffs import approval_digest
 from docs_studio_publish.governance.singlesource import Resolver, relation_values
@@ -524,6 +526,64 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertIn("baselined as Adopted", line)
         self.assertIn("covers board", line)
 
+    def test_a_chain_of_two_minor_signoffs_carries_the_original_approvals(self):   # Ruling R11, B4
+        self.record(kind="editorial", at="2026-01-01T00:00:00Z")
+        self.record(kind="board", at="2026-01-01T00:00:01Z")
+        first = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        self.record(kind="minor", amends=first, reference="minor 1", at="2026-01-01T00:00:02Z")
+        second = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("### 2.2 Practical Examples\n\n", "### 2.2 Practical Examples\n\nA new example.\n\n")
+        self.record(kind="minor", amends=second, reference="minor 2", at="2026-01-01T00:00:03Z")
+        state = self.state()
+        self.assertEqual(state["state"], "approved")
+        self.assertEqual(state["kinds"], ["board", "editorial", "minor"])
+
+    def signoff_files(self):
+        folder = self.root / "register/signoffs"
+        return sorted(p.name for p in folder.glob("*.json")) if folder.is_dir() else []
+
+    def test_a_refused_adopt_writes_no_signoff_and_keeps_the_status(self):   # Ruling R11, B4
+        self.use_mapped_rules()
+        self.record(kind="editorial", reference="SUB-12")
+        self.record(kind="adoption_review", reference="SUB-12")
+        files, text = self.signoff_files(), self.doc.read_bytes()
+        refused = signoff_report(self.root, "record", "AI-07", adopt=True, **dict(self.ARGS, reference="SUB-99"))
+        self.assertEqual(refused["exit_code"], 1)
+        self.assertEqual(self.signoff_files(), files)
+        self.assertEqual(self.doc.read_bytes(), text)
+
+    def test_adopt_goes_only_with_a_board_signoff(self):   # Ruling R11, B5
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        for kind, extra in (("editorial", {}), ("adoption_review", {}), ("minor", {"amends": old})):
+            with self.subTest(kind=kind):
+                report = signoff_report(self.root, "record", "AI-07", adopt=True, kind=kind, **dict(self.ARGS, **extra))
+                self.assertEqual(report["exit_code"], 2)
+                self.assertIn("--adopt goes with a board sign-off", report["report"][-1])
+        self.assertEqual(self.signoff_files(), [])
+        self.assertIn("\nstatus: Draft\n", self.doc.read_text(encoding="utf-8"))
+
+    def test_framework_references_count_as_derived_only_with_a_catalog(self):   # Ruling R11, B8
+        lead = "External frameworks and standards this requirement is derived from.\n\n"
+        self.record()
+        self.edit(lead, lead + "- **HAND-1** typed by hand\n")
+        self.assertEqual(self.state()["state"], "approved")             # the catalog writes section 5.1
+        shutil.rmtree(self.root / "register")
+        (self.root / "reference/governance_references.v1.csv").unlink()
+        self.record()
+        self.edit(lead, lead + "- **HAND-2** typed by hand\n")
+        self.assertEqual(self.state()["state"], "stale")                # without one, section 5.1 is authored
+
+    def test_a_revoked_approval_on_baseline_text_ends_that_kinds_cover(self):   # Ruling R11, B9
+        digest = prepare(self.root, TODAY).digests["AI-07"]
+        self.write_baseline_file({"AI-07": {"sha256": digest, "status": "Adopted"}})
+        self.record(kind="board")
+        sid = json.loads(next((self.root / "register/signoffs").glob("*.json")).read_text(encoding="utf-8"))["id"]
+        self.assertEqual(signoff_report(self.root, "revoke", sid, by="Chair", reason="withdrawn")["exit_code"], 0)
+        state = self.state()
+        self.assertEqual(state["kinds"], [])
+        self.assertEqual(state["state"], "revoked")
+
     def test_adopt_under_the_list_form_is_unchanged(self):
         self.record(adopt=True)   # the copy's governance.yaml keeps require: [Adopted, Deprecated]
 
@@ -549,6 +609,46 @@ class SignoffKindsTest(unittest.TestCase):
                 self.assertEqual(state.get("kinds", []), [])
         self.write_baseline_file({"NOPE-01": {"sha256": "0" * 64, "status": "Draft"}})
         self.assertTrue(any("NOPE-01" in line for line in signoff_report(self.root, "list")["report"]))
+
+
+class FingerprintInputsTest(unittest.TestCase):
+    """What the two fingerprints fall back to, and what they take as derived."""
+
+    TEXT = ("# T-01\n\n## 1. Standard Statements\n\n- R01 (must): Something must be true.\n\n## 2. Purpose\n\nWhy.\n\n"
+            "### 5.1 Framework References\n\n" + REFERENCES_LEAD + "\n\n- **HAND-1** typed by hand\n\n"
+            "#### 5.2.1 Derived from Principles\n\n- P-01\n\n#### 5.2.2 Related Standard\n\nTyped by hand.\n\n"
+            "#### 5.2.3 Satisfied by Patterns\n\nNone.\n")
+
+    def record(self, **meta):
+        return Record(kind="standard", id="T-01", title="T", path="t.md", source=Path("t.md"),
+                      meta=dict({"severity": "high"}, **meta))
+
+    def test_empty_requirements_parts_take_the_full_text(self):   # Ruling R11, B7
+        record = self.record()
+        self.assertEqual(requirements_digest(record, self.TEXT, RequirementParts()), approval_digest(record, self.TEXT))
+
+    def test_requirements_with_no_configured_section_found_take_the_full_text(self):   # Ruling R11, B7
+        record = self.record()
+        lost = RequirementParts(sections=("Nowhere To Be Found",), fields=("severity",))
+        self.assertEqual(requirements_digest(record, self.TEXT, lost), approval_digest(record, self.TEXT))
+        found = RequirementParts(sections=("Standard Statements", "Nowhere To Be Found"), fields=("severity",))
+        self.assertNotEqual(requirements_digest(record, self.TEXT, found), approval_digest(record, self.TEXT))
+
+    def test_related_standards_are_derived_only_when_the_record_names_them(self):   # Ruling R11, B8
+        edited = self.TEXT.replace("Typed by hand.", "Retyped by hand.")
+        bare = self.record()
+        self.assertNotEqual(approval_digest(bare, self.TEXT), approval_digest(bare, edited))
+        named = self.record(related_standards=["SEC-02"])
+        self.assertEqual(approval_digest(named, self.TEXT), approval_digest(named, edited))
+
+    def test_framework_references_are_derived_only_with_a_catalog(self):   # Ruling R11, B8
+        edited = self.TEXT.replace("HAND-1", "HAND-2")
+        record = self.record()
+        self.assertNotEqual(approval_digest(record, self.TEXT), approval_digest(record, edited))
+        self.assertEqual(approval_digest(record, self.TEXT, catalog=True), approval_digest(record, edited, catalog=True))
+        parts = RequirementParts(sections=("Standard Statements",), fields=("severity",))
+        self.assertEqual(requirements_digest(record, self.TEXT, parts, catalog=True),
+                         requirements_digest(record, edited, parts, catalog=True))
 
 
 if __name__ == "__main__":

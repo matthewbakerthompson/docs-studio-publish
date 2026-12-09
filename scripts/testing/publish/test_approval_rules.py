@@ -33,6 +33,18 @@ class ParseApprovalTest(unittest.TestCase):
             with self.assertRaises(ApprovalRulesError):
                 parse_approval(bad)
 
+    def test_minor_is_not_a_kind_a_status_can_require(self):   # Ruling R11, B6
+        for require in ({"Adopted": ["board", "minor"]}, {"Proposed": "minor"}):
+            with self.subTest(require=require):
+                with self.assertRaises(ApprovalRulesError) as caught:
+                    parse_approval({"require": require})
+                self.assertIn("minor", str(caught.exception))
+
+    def test_empty_requirements_parts_are_no_parts(self):   # Ruling R11, B7
+        for parts in ({"sections": [], "fields": []}, {}, None):
+            with self.subTest(parts=parts):
+                self.assertIsNone(parse_approval({"requirements": {"standard": parts}}).parts_for("standard"))
+
     def test_requirements_default_and_override_per_record_kind(self):
         rules = parse_approval(None)
         self.assertIn("Standard Statements", rules.parts_for("standard").sections)

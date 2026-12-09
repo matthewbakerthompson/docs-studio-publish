@@ -85,13 +85,15 @@ def _plain(value):
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
 
 
-def approval_digest(record: Record, neutral_text: str) -> str:
+def approval_digest(record: Record, neutral_text: str, catalog: bool = False) -> str:
     """What a sign-off binds to. `neutral_text` is the record resolved with
     its decision's variables and the date left as names (`Resolver(...,
-    neutral=True)`)."""
+    neutral=True)`). `catalog` says whether the repository keeps a reference
+    catalog, from which `derive` writes a standard's framework references."""
     from ..derive import mask_derived
     fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
-    text = approval_text(mask_derived(record.kind, neutral_text.replace("\r\n", "\n")))
+    text = approval_text(mask_derived(record.kind, neutral_text.replace("\r\n", "\n"), catalog=catalog,
+                                      meta=record.meta))
     return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": text}))
 
 
@@ -393,22 +395,30 @@ def _standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_dig
         kinds[s.kind] = s
     baseline = bool(baseline_digest) and baseline_digest == digest
     here = [s for s in live if on_text(s, digest, legacy)]
+    withdrawn = [s for s in mine if s.revoked and on_text(s, digest, legacy)]
+    # Per kind, the latest decision on this text decides what the baseline
+    # still covers: a rejection or a deferral turns the kind down, and so does
+    # an approval the board revoked. A revoked rejection is withdrawn, and
+    # decides nothing.
     latest: Dict[str, Signoff] = {}
-    for s in here:
-        latest[s.kind] = s
-    covered = tuple(k for k in baseline_kinds if latest.get(k) is None or latest[k].decision in APPROVING) if baseline else ()
+    for s in mine:
+        if on_text(s, digest, legacy) and (not s.revoked or s.decision in APPROVING):
+            latest[s.kind] = s
+    covered = tuple(k for k in baseline_kinds if latest.get(k) is None
+                    or (latest[k].decision in APPROVING and not latest[k].revoked)) if baseline else ()
     if here:
         last = here[-1]
         if last.decision in APPROVING:
             issues = last.issues(on)
             return Standing(record_id, "incomplete" if issues else "approved", last, issues, kinds, baseline, covered)
         return Standing(record_id, "decided", last, kinds=kinds, baseline=baseline, baseline_kinds=covered)
-    if baseline:
+    if baseline and (covered or not withdrawn):
         return Standing(record_id, "baseline", baseline=True, baseline_kinds=covered)
+    if baseline:    # the baseline text's approval was withdrawn, and nothing else covers it
+        return Standing(record_id, "revoked", withdrawn[-1], baseline=True)
     older = [s for s in live if s.decision in APPROVING]
     if older:
         return Standing(record_id, "stale", older[-1])
-    withdrawn = [s for s in mine if s.revoked and on_text(s, digest, legacy)]
     if withdrawn:
         return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline, baseline_kinds=covered)
     return Standing(record_id, "none")

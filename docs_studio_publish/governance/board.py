@@ -64,8 +64,11 @@ def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] 
     relations = relation_values(corpus)
     neutral = Resolver(config, date, relations, neutral=True)
     texts = {r.id: neutral.resolve(r).text for r in corpus.all()}
-    digests = {r.id: approval_digest(r, texts[r.id]) for r in corpus.all()}
-    requirements = {r.id: requirements_digest(r, texts[r.id], config.approval.parts_for(r.kind))
+    # `derive` writes a standard's framework references only from a catalog.
+    references = config.path("references")
+    catalog = references is not None and references.is_file()
+    digests = {r.id: approval_digest(r, texts[r.id], catalog) for r in corpus.all()}
+    requirements = {r.id: requirements_digest(r, texts[r.id], config.approval.parts_for(r.kind), catalog)
                     for r in corpus.all()}
     book = read_book(config, digests)
     baseline = read_baseline(config, digests)
@@ -181,6 +184,9 @@ def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[
                 return {"ok": False, "exit_code": 2, "report": ["error: name the record the board decided on"]}
             if adopt and decision not in ("approved", "approved_with_conditions"):
                 return {"ok": False, "exit_code": 2, "report": ["error: --adopt goes with an approval, not with %s" % decision]}
+            if adopt and kind != "board":
+                return {"ok": False, "exit_code": 2, "report": [
+                    "error: --adopt goes with a board sign-off, not with %s: only the board adopts a record" % kind]}
             state = prepare(root, date, record_errors(root))
             if adopt:
                 _check_adoption(state, target, reference)
