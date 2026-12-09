@@ -1676,6 +1676,9 @@ def build_context(cfg: Dict[str, Any]) -> BuildContext:
         fragments_root=fragments_root,
         chunks_root=chunks_root if chunks_root.exists() else None,
         chunk_registry_path=chunk_registry_path if chunk_registry_path.exists() else None,
+        # Everything this engine writes is read by pandoc as markdown, where a
+        # value such as `<YOUR_ORG>` would be taken for an HTML tag and dropped.
+        escape_values=True,
     )
 
     return BuildContext(
