@@ -12,7 +12,9 @@ these hold on a machine with neither node nor pandoc installed.
 """
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -536,6 +538,224 @@ class PdfMarkerTests(unittest.TestCase):
         self.assertIn("CONFIDENTIAL", PDFCHECK.DEFAULT_MARKERS)
         self.assertIn("ArchPort", PDFCHECK.DEFAULT_MARKERS)
         self.assertIn("Table of Contents", PDFCHECK.DEFAULT_MARKERS)
+
+
+EVIDENCE_TABLE = """<html><body>
+<p>Prose before the table names Claim too.</p>
+<table>
+<colgroup><col style="width: 50%" /><col style="width: 50%" /></colgroup>
+<thead><tr><th>Artifact</th><th>What it must show</th></tr></thead>
+<tbody>
+<tr><td>Claim</td><td>Section 8 completed: tier and owners,
+health endpoints, SLOs and the error budget policy.</td></tr>
+<tr><td>Grant</td><td>Signed grant bound to the claim&rsquo;s hash</td></tr>
+<tr><td>Runbook</td><td>Rollback; dependencies, rate limits, known sharp edges and the first
+15 minutes</td></tr>
+</tbody>
+</table>
+<script>var notACell = "<td>script</td>";</script>
+</body></html>"""
+
+# What pypdf extracts from a healthy render of EVIDENCE_TABLE: the header row in
+# capitals (export.css sets `text-transform: uppercase` on it), each cell's text
+# wrapped onto lines of its own, and the running header and footer around it.
+EVIDENCE_PAGE = (
+    "ArchPort | Enterprise Architecture\n"
+    "Prose before the table names Claim too.\n"
+    "ARTIFACT WHAT IT MUST SHOW\n"
+    "Claim Section 8 completed: tier and\nowners, health endpoints, SLOs and\n"
+    "the error budget policy.\n"
+    "Grant Signed grant bound to the\nclaim’s hash\n"
+    "Runbook Rollback; dependencies, rate\nlimits, known sharp edges and the\n"
+    "first 15 minutes\n"
+    "2 of 3 CO N F I D E N T I A L"
+)
+
+
+class TableCellExtractionTests(unittest.TestCase):
+    """The cells are read from the HTML export, the PDF's own source text."""
+
+    def test_every_header_and_body_cell_is_read_in_document_order(self):
+        self.assertEqual(
+            PDFCHECK.table_cells(EVIDENCE_TABLE),
+            [
+                "Artifact",
+                "What it must show",
+                "Claim",
+                "Section 8 completed: tier and owners, health endpoints, SLOs and the error budget policy.",
+                "Grant",
+                "Signed grant bound to the claim’s hash",
+                "Runbook",
+                "Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes",
+            ],
+        )
+
+    def test_markup_inside_a_cell_is_part_of_its_text(self):
+        html = "<table><tr><td><code>.architecture/grants/&lt;grant-id&gt;.yaml</code> (<em>signed</em>)</td></tr></table>"
+        self.assertEqual(PDFCHECK.table_cells(html), [".architecture/grants/<grant-id>.yaml (signed)"])
+
+    def test_an_empty_cell_is_not_a_cell_to_look_for(self):
+        self.assertEqual(PDFCHECK.table_cells("<table><tr><td> </td><td>x</td></tr></table>"), ["x"])
+
+    def test_a_nested_table_cell_is_read_on_its_own(self):
+        html = "<table><tr><td>outer <table><tr><td>inner</td></tr></table> tail</td></tr></table>"
+        self.assertEqual(PDFCHECK.table_cells(html), ["outer tail", "inner"])
+
+    def test_the_html_export_beside_a_pdf_is_the_one_the_build_writes(self):
+        self.assertEqual(
+            PDFCHECK.html_export_for(Path("docs/PAT-008_operational_resilience.v1.pdf")),
+            Path("docs/PAT-008_operational_resilience.v1.export.html"),
+        )
+
+
+class TableCellPresenceTests(unittest.TestCase):
+    """paged.js 0.4.3 drops table rows and lines at page breaks, silently.
+
+    Every other check passes on such a PDF: the brand, the contents, the footer
+    and the page count are all there. Only comparing the cells of the HTML the
+    PDF was printed from with the PDF's text shows that a row is gone.
+    """
+
+    def check(self, pages, html=EVIDENCE_TABLE):
+        return PDFCHECK.check_table_cells(PDFCHECK.table_cells(html), pages)
+
+    def test_a_healthy_render_has_every_cell(self):
+        result = self.check(["cover", EVIDENCE_PAGE])
+        self.assertEqual(result["cells"], 8)
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["split"], [])
+
+    def test_a_dropped_row_is_named(self):
+        page = EVIDENCE_PAGE.replace("Grant Signed grant bound to the\nclaim’s hash\n", "")
+        result = self.check([page])
+        self.assertEqual(result["missing"], ["Grant", "Signed grant bound to the claim’s hash"])
+
+    def test_a_dropped_row_is_found_even_when_its_first_cell_appears_elsewhere(self):
+        # "Claim" is also in the prose, so the row's name alone proves nothing;
+        # the description cell is what goes missing with it.
+        page = EVIDENCE_PAGE.replace(
+            "Claim Section 8 completed: tier and\nowners, health endpoints, SLOs and\n"
+            "the error budget policy.\n",
+            "",
+        )
+        result = self.check([page])
+        self.assertEqual(
+            result["missing"],
+            ["Section 8 completed: tier and owners, health endpoints, SLOs and the error budget policy."],
+        )
+
+    def test_a_cell_that_lost_one_line_is_named(self):
+        page = EVIDENCE_PAGE.replace("first 15 minutes\n", "")
+        result = self.check([page])
+        self.assertEqual(
+            result["missing"],
+            ["Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes"],
+        )
+
+    def test_a_row_split_over_a_page_break_is_present_and_reported_as_split(self):
+        first, second = EVIDENCE_PAGE.split("known sharp edges and the\n")
+        result = self.check([first + "known sharp edges and the\n3 of 4 CONFIDENTIAL", "ArchPort\n" + second])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(
+            result["split"],
+            ["Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes"],
+        )
+
+    def test_a_split_row_that_lost_the_line_at_the_break_is_missing(self):
+        first, second = EVIDENCE_PAGE.split("limits, known sharp edges and the\n")
+        result = self.check([first, second])
+        self.assertEqual(
+            result["missing"],
+            ["Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes"],
+        )
+
+    def test_the_halves_of_a_split_cell_must_be_on_consecutive_pages(self):
+        first, second = EVIDENCE_PAGE.split("known sharp edges and the\n")
+        result = self.check([first, "a page between", second])
+        self.assertIn(
+            "Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes",
+            result["missing"],
+        )
+
+    def test_a_link_target_printed_after_the_link_does_not_hide_the_cell(self):
+        # export.css prints `a[href^="http"]::after { content: " (" attr(href) ")" }`.
+        html = '<table><tr><td>See <a href="https://example.com/guide">the guide</a> for the steps</td></tr></table>'
+        page = "See the guide (https://example.com/\nguide) for the steps"
+        self.assertEqual(self.check([page], html=html)["missing"], [])
+
+    def test_a_ligature_in_the_pdf_matches_its_letters_in_the_html(self):
+        html = "<table><tr><td>Office workflow</td></tr></table>"
+        self.assertEqual(self.check(["Oﬃce workflow"], html=html)["missing"], [])
+
+
+def write_pdf(path: Path, pages: list) -> None:
+    """A real PDF with one string per page, as pypdf will read it back."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    pdf = canvas.Canvas(str(path), pagesize=A4)
+    for text in pages:
+        y = 800
+        for line in text.splitlines():
+            pdf.drawString(50, y, line)
+            y -= 14
+        pdf.showPage()
+    pdf.save()
+
+
+class TableCellPhaseTests(unittest.TestCase):
+    """verify.py's PDF phase fails on a lost cell and says which one."""
+
+    def run_phase(self, page_text: str, with_html: bool = True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-008_operational_resilience.v1.pdf"
+        write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", page_text])
+        if with_html:
+            PDFCHECK.html_export_for(pdf).write_text(EVIDENCE_TABLE, encoding="utf-8")
+        with mock.patch.object(VERIFY, "GOVERNANCE_ROOT", documents), \
+             mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=PDFCHECK.DEFAULT_MARKERS):
+            return VERIFY.phase_pdf(namespace())
+
+    def test_a_pdf_with_every_cell_passes_and_says_the_cells_were_checked(self):
+        result = self.run_phase(EVIDENCE_PAGE)
+        self.assertEqual(result.status, VERIFY.STATUS_OK, result.details)
+        self.assertIn("8 table cell(s)", result.summary)
+
+    def test_a_pdf_that_lost_a_row_fails_and_names_the_document_and_the_cell(self):
+        result = self.run_phase(
+            EVIDENCE_PAGE.replace("Grant Signed grant bound to the\nclaim’s hash\n", "")
+        )
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "table cell missing" in d]
+        self.assertEqual(len(problems), 2, problems)
+        for problem in problems:
+            self.assertIn("PAT-008_operational_resilience.v1.pdf", problem)
+        self.assertIn("'Grant'", problems[0])
+        self.assertIn("Signed grant bound to the claim", problems[1])
+
+    def test_a_pdf_without_its_html_export_fails_because_its_cells_cannot_be_checked(self):
+        result = self.run_phase(EVIDENCE_PAGE, with_html=False)
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        self.assertTrue(
+            any("PAT-008_operational_resilience.v1.export.html" in d for d in result.details),
+            result.details,
+        )
+
+    def test_the_standalone_check_fails_on_a_lost_cell_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            documents = Path(tmp)
+            pdf = documents / "PAT-008_operational_resilience.v1.pdf"
+            page = EVIDENCE_PAGE.replace("Grant Signed grant bound to the\nclaim’s hash\n", "")
+            write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", page])
+            PDFCHECK.html_export_for(pdf).write_text(EVIDENCE_TABLE, encoding="utf-8")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = PDFCHECK.main([str(documents)])
+        self.assertEqual(code, 1)
+        self.assertIn("Signed grant bound to the claim", printed.getvalue())
 
 
 if __name__ == "__main__":

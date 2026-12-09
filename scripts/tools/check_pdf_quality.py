@@ -11,6 +11,11 @@ timestamps and object ids that differ -- so comparing files is useless, while
 comparing extracted text tells you whether two renders say the same words on the
 same number of pages. Run this before and after a render change and compare.
 
+It also checks that every table cell of the HTML export the build writes beside
+each PDF (`<name>.export.html`, the same HTML the PDF engine prints) is in the
+PDF's text. paged.js can drop a table row, or a line of one, at a page break,
+and nothing else here notices: the brand, the contents and the footer survive.
+
 Usage:
     python scripts/tools/check_pdf_quality.py artifacts/doc_system/documents
     python scripts/tools/check_pdf_quality.py <dir> --json out.json
@@ -25,8 +30,10 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
+from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 # Chosen so a missing stylesheet, a missing table of contents and a missing
 # running footer each fail a distinct check rather than all showing up as
@@ -97,11 +104,127 @@ def describe_text_difference(before: str, after: str, *, limit: int = 6) -> List
     return lines
 
 
+def html_export_for(pdf: Path) -> Path:
+    """The HTML export the build writes beside a PDF, from the same markdown."""
+    return pdf.with_name(pdf.stem + ".export.html")
+
+
+class _CellCollector(HTMLParser):
+    """Collects the text of every <td> and <th>, in the order the cells open.
+
+    Text belongs to the innermost open cell, so a cell holding a nested table
+    keeps only its own words and the nested cells are checked on their own.
+    """
+
+    _SKIPPED = {"script", "style", "template"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cells: List[List[str]] = []
+        self._open: List[int] = []
+        self._skipping = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in self._SKIPPED:
+            self._skipping += 1
+        elif tag in ("td", "th"):
+            self.cells.append([])
+            self._open.append(len(self.cells) - 1)
+        elif tag == "br" and self._open:
+            self.cells[self._open[-1]].append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SKIPPED:
+            self._skipping = max(0, self._skipping - 1)
+        elif tag in ("td", "th") and self._open:
+            self._open.pop()
+
+    def handle_data(self, data: str) -> None:
+        if self._open and not self._skipping:
+            self.cells[self._open[-1]].append(data)
+
+
+def table_cells(html: str) -> List[str]:
+    """The text of every non-empty table cell in an HTML document."""
+    collector = _CellCollector()
+    collector.feed(html)
+    collector.close()
+    cells = (normalise("".join(pieces)) for pieces in collector.cells)
+    return [cell for cell in cells if cell]
+
+
+# Characters that print nothing, so they are never in the extracted text.
+_INVISIBLE = dict.fromkeys(map(ord, "­​‌‍⁠﻿"))
+# export.css prints a link's address after it (`a[href^="http"]::after`), which
+# puts text in the PDF that the HTML cell does not have.
+_PRINTED_LINK_TARGET = re.compile(r"\(https?://[^()]*\)")
+# Neither half of a cell split over a page break is shorter than this; below it,
+# two fragments found on adjacent pages are as likely to be chance as a split.
+_MIN_SPLIT_PART = 4
+
+
+def text_key(text: str) -> str:
+    """Text reduced to what survives printing and extraction unchanged.
+
+    No whitespace (see `contains_marker`); no case, because the stylesheet sets
+    table headers in capitals; compatibility forms folded, because a PDF may
+    extract a ligature as one character; printed link addresses dropped.
+    """
+    text = unicodedata.normalize("NFKC", text).translate(_INVISIBLE)
+    return _PRINTED_LINK_TARGET.sub("", squeeze(text)).casefold()
+
+
+def _longest(key: str, text: str, *, prefix: bool) -> int:
+    """The length of the longest prefix (or suffix) of key found in text.
+
+    Being found is monotone in the length -- a shorter prefix of a found prefix
+    is found too -- so a binary search gives the answer.
+    """
+    low, high = 0, len(key)
+    while low < high:
+        mid = (low + high + 1) // 2
+        part = key[:mid] if prefix else key[len(key) - mid:]
+        if part in text:
+            low = mid
+        else:
+            high = mid - 1
+    return low
+
+
+def check_table_cells(cells: Sequence[str], pages: Sequence[str]) -> Dict[str, Any]:
+    """Which table cells are not in the PDF's text, and which a page break split.
+
+    A cell is present when its text is on one page. A row that runs over a page
+    break leaves each cell's first lines on one page and the rest on the next,
+    with the running footer and header between them; such a cell is present if
+    its opening is on one page and the rest of it on the next, with nothing lost
+    between, and it is listed as split. Anything else is missing: a row that is
+    not there, or a cell that lost a line.
+    """
+    page_keys = [text_key(page) for page in pages]
+    missing: List[str] = []
+    split: List[str] = []
+    for cell in cells:
+        key = text_key(cell)
+        if not key or any(key in page for page in page_keys):
+            continue
+        for before, after in zip(page_keys, page_keys[1:]):
+            head = _longest(key, before, prefix=True)
+            tail = _longest(key, after, prefix=False)
+            if head + tail >= len(key) and min(head, tail) >= _MIN_SPLIT_PART:
+                split.append(cell)
+                break
+        else:
+            missing.append(cell)
+    return {"cells": len(cells), "missing": missing, "split": split}
+
+
 def inspect(path: Path, markers: tuple[str, ...]) -> Dict[str, Any]:
     from pypdf import PdfReader
 
     reader = PdfReader(str(path))
     pages = [page.extract_text() or "" for page in reader.pages]
+    html = html_export_for(path)
     text = normalise("\n".join(pages))
     # Extraction turns glyph positions back into characters, so where a line
     # broke can move a space without any word changing. The second digest
@@ -126,6 +249,16 @@ def inspect(path: Path, markers: tuple[str, ...]) -> Dict[str, Any]:
         # "N of M" is generated by counter(page)/counter(pages), which only a
         # paged-media engine produces.
         "page_furniture": bool(re.search(r"\b\d+ of \d+\b", text)),
+        # None when there is no HTML export to compare with, which is a failure
+        # of its own: the PDF's tables cannot be checked.
+        "table_cells": (
+            dict(
+                html=html.name,
+                **check_table_cells(table_cells(html.read_text(encoding="utf-8")), pages),
+            )
+            if html.is_file()
+            else None
+        ),
     }
 
 
@@ -156,7 +289,7 @@ def main(argv: List[str] | None = None) -> int:
         if not any(record["markers"].get(marker) for record in records)
     ]
 
-    print(f"{'document':44s} {'KB':>8s} {'pages':>6s}  furniture  markers")
+    print(f"{'document':44s} {'KB':>8s} {'pages':>6s}  furniture  {'cells':>9s}  markers")
     exit_code = 0
     for record in records:
         missing = [m for m in args.markers if not record["markers"].get(m)]
@@ -166,11 +299,29 @@ def main(argv: List[str] | None = None) -> int:
             marker_state += " + " + ", ".join(also)
         if record["diagram_source"]:
             marker_state += " + DIAGRAM SOURCE: " + ", ".join(record["diagram_source"])
+        cells = record["table_cells"]
+        if cells is None:
+            cell_state = "NO HTML"
+        else:
+            cell_state = f"{cells['cells'] - len(cells['missing'])}/{cells['cells']}"
         print(
             f"{record['name']:44s} {record['kb']:>8.1f} {record['pages']:>6d}  "
-            f"{'yes' if record['page_furniture'] else 'NO ':>9s}  {marker_state}"
+            f"{'yes' if record['page_furniture'] else 'NO ':>9s}  {cell_state:>9s}  {marker_state}"
         )
-        if missing or not record["page_furniture"] or record["diagram_source"]:
+        if cells is None:
+            print(f"    no {html_export_for(Path(record['name'])).name} beside it: its table cells are unchecked")
+        else:
+            for cell in cells["missing"]:
+                print(f"    table cell missing from the PDF: {cell[:100]!r}")
+            for cell in cells["split"]:
+                print(f"    table cell split over a page break: {cell[:100]!r}")
+        if (
+            missing
+            or not record["page_furniture"]
+            or record["diagram_source"]
+            or cells is None
+            or cells["missing"]
+        ):
             exit_code = 1
 
     if corpus_missing:
