@@ -300,7 +300,8 @@ class Standing:
     #: approved: a sign-off approves this text. incomplete: one would, but
     #: for its chair, expiry or conditions. decided: the board's last word on
     #: this text was rejected or deferred. stale: an approval of an earlier
-    #: text. revoked: the approval of this text was withdrawn. none.
+    #: text. revoked: the approval of this text was withdrawn.
+    #: baseline: approved before this register, and unchanged since. none.
     state: str
     signoff: Optional[Signoff] = None
     issues: List[str] = field(default_factory=list)
@@ -358,18 +359,22 @@ def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_dige
             issues = last.issues(on)
             return Standing(record_id, "incomplete" if issues else "approved", last, issues, kinds, baseline)
         return Standing(record_id, "decided", last, kinds=kinds, baseline=baseline)
+    if baseline:
+        return Standing(record_id, "baseline", baseline=True)
     older = [s for s in live if s.decision in APPROVING]
     if older:
-        return Standing(record_id, "stale", older[-1], baseline=baseline)
+        return Standing(record_id, "stale", older[-1])
     withdrawn = [s for s in mine if s.revoked and s.digest == digest]
     if withdrawn:
         return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline)
-    return Standing(record_id, "none", baseline=baseline)
+    return Standing(record_id, "none")
 
 
 def describe(st: Standing) -> str:
     """A record's standing in words, for `signoff list` and the site."""
     s = st.signoff
+    if st.state == "baseline":
+        return "approved before this register; exempt until its text changes"
     if s is None:
         return "no sign-off"
     said = "%s %s (%s)" % (DECISION_WORDS.get(s.decision, s.decision).lower(), s.decided, s.board)

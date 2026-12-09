@@ -50,6 +50,8 @@ DEFAULT_PATHS: Dict[str, str] = {
     "register": "register",
     # A board's sign-offs, one file each, committed beside the register.
     "signoffs": "register/signoffs",
+    # Written once by `signoff baseline`: the text each record had when approval kinds began.
+    "baseline": "register/baseline.v1.json",
     "out": "artifacts/governance",
 }
 

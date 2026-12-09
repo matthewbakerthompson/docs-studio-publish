@@ -154,8 +154,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "signoff",
         help="Record, revoke or list a board's decisions on records, each bound to the record's present text.",
     )
-    signoff.add_argument("action", choices=("record", "revoke", "met", "list"),
-                         help="record a decision; revoke one; say its conditions are met; list them")
+    signoff.add_argument("action", choices=("record", "revoke", "met", "list", "baseline"),
+                         help="record a decision; revoke one; say its conditions are met; list them; "
+                              "baseline: write, once, the text every record has now")
     signoff.add_argument("target", nargs="?", default="", help="the record (record, list) or the sign-off (revoke, met)")
     signoff.add_argument("--governance-root", type=Path, default=None)
     signoff.add_argument("--date", default=None, help="the date to read standings on, YYYY-MM-DD; today by default")

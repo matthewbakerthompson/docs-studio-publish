@@ -294,6 +294,81 @@ left by the source method. Setting `placeholders.block_adoption` to `false`
 downgrades every placeholder error to a warning — it exists for a migration
 window, not as a resting state.
 
+#### Approval rules and the baseline
+
+`approval: require:` in `governance.yaml` says which sign-offs a status needs
+on a record's present text. It takes two forms.
+
+- **The list form** names the statuses that need a `board` sign-off, and is
+  the form of the public governance repository:
+
+  ```yaml
+  approval:
+    require: [Adopted, Deprecated]
+  ```
+
+- **The mapping form** names the kinds of sign-off each status needs:
+
+  ```yaml
+  approval:
+    require:
+      Proposed: [editorial, adoption_review]
+      Adopted: [editorial, adoption_review, board]
+      Deprecated: [editorial, adoption_review, board]
+  ```
+
+  A repository that does not switch to the mapping form behaves as before.
+
+`approval:` takes `require` and `requirements` only; any other key is an error.
+`approval.requirements` says what counts as a record's requirements, by
+heading name rather than number. The defaults are:
+
+- a standard: the sections `Standard Statements`, `Applicability`,
+  `Exceptions and Considerations` and `Verification & Evidence`, and the fields
+  `title`, `severity`, `is_key_control`, `required_fields`, `evidence_types`
+  and `verification_summary`;
+- a pattern: the sections `When to use / when not to use`,
+  `Standards & principles traceability`, `Architecture`, `Pattern steps`,
+  `Required configuration / standards-aligned defaults`,
+  `Verification / capture` and `Compliance notes / exceptions`, and no fields;
+- any other kind of record has no requirements parts, so every change to it
+  takes the full route.
+
+There are four kinds of sign-off: `editorial`, `adoption_review`, `board` and
+`minor`. A `governance-signoff/1` file has no kind and reads as `board`. A
+`minor` sign-off (`--kind minor --amends <approval_sha256>`) amends a text that
+already has a recorded `governance-signoff/2` approval. It carries that text's
+approvals over to the present one, provided what the record requires is
+unchanged. If it is changed, the change takes the full route. A minor sign-off
+cannot amend baseline text, because baseline text has no recorded approval.
+
+**The baseline.** Records approved before the register took kinds keep the
+approvals they had. `signoff baseline` records each record's full-text
+fingerprint once, in `register/baseline.v1.json`:
+
+```bash
+docs-studio-publish signoff baseline --governance-root <path>
+```
+
+Run it once, in the organization's own copy, when it switches to the mapping
+form, and commit the file through a reviewed pull request. It refuses to run
+when the file exists, because a baseline is written once. A record whose
+present text still matches its entry is covered for every kind, until its text
+changes. What `derive` writes and the organization's own settings are not part
+of that fingerprint, so a derived edit does not end the cover. A baseline file
+that does not read, or that names an unknown record, is reported by
+`signoff list` and exempts nothing.
+
+**The `--adopt` check.** Under the mapping form, when `Adopted` needs
+`adoption_review`, `signoff record ... --adopt` checks the text before it
+writes. It adopts a baseline record whose text is unchanged. Otherwise it needs
+a live, approving `adoption_review` sign-off whose `--reference` is the one
+given, covering the record's present text. If neither holds it refuses, saying
+the present text is not the text its submission was approved on, and that the
+later submission goes to the board. The text ARB adopts is the text the
+submission's reviewer approved. Under the list form `--adopt` is unchecked, as
+before.
+
 Other starter-content work:
 
 1. Update organization names and references in `principles/`, `standards/` and `patterns/`

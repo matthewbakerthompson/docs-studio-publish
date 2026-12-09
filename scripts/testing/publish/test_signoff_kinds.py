@@ -3,6 +3,7 @@ of the real governance repository."""
 
 import datetime as dt
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -317,6 +318,69 @@ class SignoffKindsTest(unittest.TestCase):
         report = signoff_report(self.root, "record", "AI-07", kind="minor", amends=old, **self.ARGS)
         self.assertEqual(report["exit_code"], 1)
         self.assertIn("has no approval of the text", report["report"][-1])
+
+    MAPPED = ("approval:\n  require:\n    Proposed: [editorial, adoption_review]\n"
+              "    Adopted: [editorial, adoption_review, board]\n    Deprecated: [editorial, adoption_review, board]\n")
+
+    def use_mapped_rules(self):
+        yaml = self.root / "governance.yaml"
+        text, n = re.subn(r"(?m)^approval:\n(?:  .*\n)+", self.MAPPED, yaml.read_text(encoding="utf-8"))
+        self.assertEqual(n, 1)
+        yaml.write_text(text, encoding="utf-8")
+
+    def test_the_baseline_is_written_once(self):
+        self.assertEqual(signoff_report(self.root, "baseline")["exit_code"], 0)
+        data = json.loads((self.root / "register/baseline.v1.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["format"], "governance-baseline/1")
+        self.assertIn("AI-07", data["records"])
+        again = signoff_report(self.root, "baseline")
+        self.assertEqual(again["exit_code"], 1)
+        self.assertIn("written once", again["report"][-1])
+
+    def test_an_unchanged_baseline_record_is_covered_and_a_changed_one_is_not(self):
+        signoff_report(self.root, "baseline")
+        self.assertTrue(self.state()["baseline"])
+        self.edit("#### 5.2.3 Satisfied by Patterns\n\n", "#### 5.2.3 Satisfied by Patterns\n\n- PAT-999 — Imaginary\n")
+        self.assertTrue(self.state()["baseline"])                 # derived edits do not count
+        self.edit("validated before it is used", "checked before it is used")
+        self.assertFalse(self.state().get("baseline", False))
+
+    def test_a_minor_signoff_cannot_amend_baseline_text(self):
+        signoff_report(self.root, "baseline")
+        old = prepare(self.root, TODAY).digests["AI-07"]
+        self.edit("owner: InfoSec", "owner: Security Architecture")
+        report = signoff_report(self.root, "record", "AI-07", kind="minor", amends=old, **self.ARGS)
+        self.assertIn("no approval of the text", report["report"][-1])
+
+    def test_adopt_needs_the_submissions_approved_text_under_mapped_rules(self):
+        self.use_mapped_rules()
+        self.record(kind="editorial", reference="SUB-12")
+        self.record(kind="adoption_review", reference="SUB-12")
+        refused = signoff_report(self.root, "record", "AI-07", adopt=True, **dict(self.ARGS, reference="SUB-99"))
+        self.assertEqual(refused["exit_code"], 1)
+        self.assertIn("not the text its submission SUB-99", refused["report"][-1])
+        self.record(adopt=True, reference="SUB-12")
+        self.assertIn("status: Adopted", self.doc.read_text(encoding="utf-8"))
+
+    def test_adopt_accepts_a_baseline_record(self):
+        self.use_mapped_rules()
+        signoff_report(self.root, "baseline")
+        self.record(adopt=True, reference="ARB-2026-12 item 4")
+
+    def test_adopt_under_the_list_form_is_unchanged(self):
+        self.record(adopt=True)   # the copy's governance.yaml keeps require: [Adopted, Deprecated]
+
+    def test_a_malformed_baseline_is_reported_and_exempts_nothing(self):
+        path = self.root / "register/baseline.v1.json"
+        for bad in ("{not json", json.dumps({"format": "other"}),
+                    json.dumps({"format": "governance-baseline/1", "records": {"AI-07": "xyz"}})):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(bad, encoding="utf-8")
+            listing = signoff_report(self.root, "list", "AI-07")
+            self.assertEqual(listing["exit_code"], 1)
+            self.assertFalse(self.state().get("baseline", False))
+        path.write_text(json.dumps({"format": "governance-baseline/1", "records": {"NOPE-01": "0" * 64}}), encoding="utf-8")
+        self.assertTrue(any("NOPE-01" in line for line in signoff_report(self.root, "list")["report"]))
 
 
 if __name__ == "__main__":

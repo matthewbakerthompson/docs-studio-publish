@@ -68,16 +68,24 @@ def signoffs_by_record(manifest: GovernanceManifest, *, today: Optional[dt.date]
     conditions are met. A record edited after its approval is `stale`.
     """
     folder = manifest.path("signoffs")
-    if folder is None or not folder.is_dir() or not any(folder.glob("*.json")):
+    from .governance.config import load_config
+
+    baseline = load_config(manifest.root).path("baseline")
+    if (folder is None or not folder.is_dir() or not any(folder.glob("*.json"))) and not (
+            baseline is not None and baseline.is_file()):
         return {}
     from .governance.board import prepare
 
     board = prepare(manifest.root, (today or dt.date.today()).isoformat())
     words = {"approved": "approved", "incomplete": "incomplete", "stale": "stale", "decided": "declined",
-             "revoked": "revoked"}
+             "revoked": "revoked", "baseline": "baseline"}
     out: Dict[str, Dict[str, Any]] = {}
     for rid, st in board.standings.items():
-        if st.state == "none" or st.signoff is None:
+        if st.state == "none":
+            continue
+        if st.signoff is None:    # approved before this register: there is no sign-off to name
+            out[rid] = {"id": "", "decision": "", "decided": "", "board": "", "state": words.get(st.state, st.state),
+                        "issues": [], "kinds": [], "baseline": st.baseline, "values": {}}
             continue
         s = st.signoff
         out[rid] = {"id": s.id, "decision": s.decision, "decided": s.decided, "board": s.board,
