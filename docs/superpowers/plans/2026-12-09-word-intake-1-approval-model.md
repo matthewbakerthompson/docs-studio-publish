@@ -86,9 +86,15 @@ is today), unittest-style tests run with pytest.
 - The file is `register/baseline.v1.json`, format `governance-baseline/1`
   (paths key `baseline`). It is written once by `signoff baseline`, and
   refused if it already exists.
-- A record whose present full-text fingerprint equals its baseline entry is
-  covered for every kind. This holds even if sign-offs exist on that same
-  text, so ARB can adopt a baseline record.
+- Each entry records the record's full-text fingerprint and its governed
+  status when the baseline was written; a record that already had sign-offs
+  is left out. A record whose present full-text fingerprint equals its entry
+  is covered for the kinds the current rules require for the entry's status
+  (an in-force status the rules do not name taking Adopted's kinds); a Draft
+  entry covers nothing. This holds even if sign-offs exist on that same
+  text, so ARB can adopt a baseline record, except that a later rejection,
+  deferral or revoked approval of a kind on that text ends the cover for
+  that kind.
 - A minor sign-off can never amend baseline text. It amends only text that
   has a recorded `governance-signoff/2` approval.
 

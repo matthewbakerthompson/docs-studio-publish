@@ -5,8 +5,10 @@ change (requirements unchanged) from a full one.
 A record's full-text fingerprint (`signoffs.approval_digest`) moves with any
 edit. This one binds to the fields and the sections its kind requires
 (`approval.requirements`), and to nothing else: an owner, an example or an
-operational note can change without moving it. Sections are matched by
-heading name, not number, so renumbering a document does not move it either.
+operational note can change without moving it. Sections are found by heading
+name, not number, so a renumbered section is still found; but each section's
+heading line is part of what it binds to, so renumbering a required section
+does move it, and takes the full route.
 """
 
 from __future__ import annotations

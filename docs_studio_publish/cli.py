@@ -165,7 +165,10 @@ def _build_parser() -> argparse.ArgumentParser:
     signoff.add_argument("--board", default="", help="the board and its sitting: ARB-2026-03-15")
     signoff.add_argument("--by", default="", help="who decided, comma separated; for revoke and met, who says so")
     signoff.add_argument("--decided", default="", help="the date of the decision, YYYY-MM-DD")
-    signoff.add_argument("--reference", default="", help="the decision's reference in the board's minutes")
+    signoff.add_argument("--reference", default="",
+                         help="the decision's reference in the board's minutes; with --adopt, under rules that "
+                              "need adoption_review for Adopted, the reference of the submission's "
+                              "adoption_review sign-off, which the record's present text must carry")
     signoff.add_argument("--evidence", default="", help="a link to the minutes or the recording")
     signoff.add_argument("--kind", default="board", choices=KINDS,
                          help="what the decision is: editorial, adoption_review, board or minor")
@@ -174,7 +177,8 @@ def _build_parser() -> argparse.ArgumentParser:
     signoff.add_argument("--no-chair", action="store_true", help="the chair has not approved it yet")
     signoff.add_argument("--conditions", default="", help="the board's conditions, separated by semicolons")
     signoff.add_argument("--expires", default="", help="the date the approval lapses, YYYY-MM-DD")
-    signoff.add_argument("--adopt", action="store_true", help="set the record's status to Adopted with the approval")
+    signoff.add_argument("--adopt", action="store_true",
+                         help="set the record's status to Adopted with the approval; a board sign-off only")
     signoff.add_argument("--reason", default="", help="why it is revoked, or how the conditions were met")
     signoff.add_argument("--at", default=None, help="the instant it is recorded; now by default")
     signoff.add_argument("--json", action="store_true")

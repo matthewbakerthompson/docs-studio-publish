@@ -605,14 +605,22 @@ How the kinds work together:
 **Existing records keep the approvals they already have.** The current
 library was approved under the organization's existing process, and that is
 not reopened. When the organization switches these rules on, a one-time
-command (`signoff baseline`) writes `register/baseline.v1.json`: each
-existing record's id and its full-text fingerprint at that moment. It is
-committed through a reviewed pull request. It is generated in the
-organization's own copy of the repository, not in the public one.
+command (`signoff baseline`) writes `register/baseline.v1.json`: for each
+existing record that has no sign-offs, its id, its full-text fingerprint and
+its governed status at that moment. A record that already has sign-offs is
+left out; its approvals stand on their own. It is committed through a
+reviewed pull request. It is generated in the organization's own copy of the
+repository, not in the public one. Set `lifecycle: map:` before writing it,
+since it records each status as it reads then.
 
-- A record in the baseline that has no sign-offs satisfies
-  `approval.require` while its full-text fingerprint still matches the
-  baseline, whatever status it reads as.
+- A record in the baseline keeps the approvals it had at the status its
+  entry records. While its full-text fingerprint still matches the entry, it
+  is covered for the kinds the current `approval.require` names for that
+  status. An in-force status (Adopted, Deprecated) the rules do not name
+  takes the kinds Adopted needs, as everywhere else. A Draft entry covers
+  nothing, so a Draft raised to Adopted by hand still needs its sign-offs.
+- A later decision on that same text that turns a kind down ends the cover
+  for that kind: a rejection, a deferral, or an approval later revoked.
 - Its first change, from a writer or an EA dev, takes the full route. There
   is no approved text in the repository for a minor sign-off to amend.
   After that change lands, the record is under the normal rules and drops
@@ -622,6 +630,14 @@ organization's own copy of the repository, not in the public one.
   not count as a change.
 - The baseline is written once and never added to. A record created later
   is never exempt.
+
+Approvals already recorded as `governance-signoff/1` keep standing too. Such
+a file is matched against the digest it was taken on: today's
+`approval_digest`, with nothing masked as derived and the organization
+settings at their values. So it stands until the record's text changes, as
+it does today. It reads as a `board` sign-off and never anchors a minor
+sign-off. A `governance-signoff/2` file is matched only against the new
+full-text fingerprint, and a format 1 file only against the old digest.
 
 **Where approvals live: the Approvals list.** A second SharePoint list,
 `<Submission approvals>`, is append-only. It has one row per decision or

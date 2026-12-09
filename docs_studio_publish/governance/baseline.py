@@ -1,11 +1,15 @@
 """The baseline: the text and status each record had when approval kinds began.
 
 Records approved before the register took kinds keep the approvals they had
-at the status they held then. `signoff baseline` writes each record's
-full-text fingerprint and governed status once; a record whose present text
-still matches its entry is covered for the kinds the rules require for the
-entry's status, until its text changes. A Draft entry covers nothing. The file is hand-editable in a pull request, so it is read
-defensively: what does not read is a problem, and exempts nothing.
+at the status they held then. `signoff baseline` writes, once, the full-text
+fingerprint and governed status of each record that has no sign-off in the
+register; a record whose present text still matches its entry is covered for
+the kinds the rules require for the entry's status, until its text changes. A
+Draft entry covers nothing.
+
+The file is written once and never added to or edited. It is still a file in
+the repository that a pull request could change, so it is read defensively:
+what does not read is a problem, and exempts nothing.
 """
 
 from __future__ import annotations
