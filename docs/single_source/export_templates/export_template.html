@@ -112,5 +112,115 @@ $for(include-after)$
 $include-after$
 $endfor$
 
+<script>
+/* Pages on paper. Nothing here runs on screen: the first part only under print
+   media, the rest only when paged.js lays out the PDF.
+
+   paged.js 0.4.3 lays out each page's part of a table on its own, loses table
+   rows at page breaks, and fits each page to a layout a little shorter than the
+   one Chromium prints. Every part below is needed for every row and line to
+   print. */
+(function () {
+  if (!window.matchMedia || !window.matchMedia('print').matches) { return; }
+  function all(selector, root) {
+    return Array.prototype.slice.call((root || document).querySelectorAll(selector));
+  }
+  var body = document.querySelector('.export-container');
+  if (!body) { return; }
+
+  /* A table keeps, on every page it spans, the column widths it has as a whole:
+     measured once at the text width, then fixed. Columns sized by their content
+     (export.css, `table col`) would otherwise be sized again for each page's
+     part of the table, and a row that grows after its page is laid out falls
+     off that page. 160mm is the text width of the A4 page in export.css: 210mm
+     less two 2.5cm margins. */
+  var was = body.style.width;
+  body.style.width = '160mm';
+  var plans = all('table', body).map(function (table) {
+    var rows = all('tr', table).filter(function (row) {
+      return all('td, th', row).every(function (cell) { return cell.colSpan === 1; });
+    });
+    var widest = rows.sort(function (a, b) { return b.cells.length - a.cells.length; })[0];
+    var whole = table.getBoundingClientRect().width;
+    if (!widest || !whole) { return null; }
+    return {
+      table: table,
+      widths: all('td, th', widest).map(function (cell) {
+        return cell.getBoundingClientRect().width / whole * 100;
+      })
+    };
+  });
+  body.style.width = was;
+  plans.forEach(function (plan) {
+    if (!plan) { return; }
+    plan.table.style.tableLayout = 'fixed';
+    all('tr', plan.table).forEach(function (row) {
+      var cells = all('td, th', row);
+      if (cells.length !== plan.widths.length) { return; }
+      cells.forEach(function (cell, i) { cell.style.width = plan.widths[i].toFixed(2) + '%'; });
+    });
+  });
+})();
+
+/* Before paged.js lays out the PDF: a page break never falls inside a table row.
+   paged.js 0.4.3 loses table rows at a page break in two ways: it splits a row in
+   a cell's text and drops the line before the break, and it misses a row that
+   Chromium has already split across the page edge, which then prints nowhere.
+   This moves such a break to just before the row, or before the table when the
+   row is its first, unless nothing precedes it on the page. A row taller than a
+   page still splits. pagedjs-cli calls PagedConfig.before once paged.js is
+   loaded. */
+window.PagedConfig = window.PagedConfig || {};
+window.PagedConfig.before = function () {
+  if (!window.Paged || !window.Paged.Handler) { return; }
+  function startsPage(node, rendered) {
+    for (var n = node; n && n !== rendered; n = n.parentElement) {
+      if (n.previousElementSibling) { return false; }
+    }
+    return true;
+  }
+  function crossesEdge(row, bounds) {
+    return Array.prototype.some.call(row.getClientRects(), function (r) {
+      return r.left >= bounds.right - 1 || r.bottom > bounds.bottom + 1;
+    });
+  }
+  class KeepRowsWhole extends window.Paged.Handler {
+    onOverflow(overflow, rendered, bounds) {
+      if (!overflow) { return; }
+      var at = overflow.startContainer;
+      var next = at.nodeType === 1 ? at.childNodes[overflow.startOffset] : null;
+      var el = next && next.nodeType === 1 ? next : (at.nodeType === 1 ? at : at.parentElement);
+      var row = el && el.closest('tr');
+      if (!row || !rendered.contains(row)) { return; }
+      var first = row;
+      while (first.previousElementSibling && crossesEdge(first.previousElementSibling, bounds)) {
+        first = first.previousElementSibling;
+      }
+      if (next === row && first === row) { return; }
+      var target = first.previousElementSibling ? first : first.closest('table');
+      if (!target || startsPage(target, rendered)) { return; }
+      var range = document.createRange();
+      range.setStartBefore(target);
+      range.setEnd(overflow.endContainer, overflow.endOffset);
+      return range;
+    }
+  }
+  /* paged.js measures each page in the browser's screen layout, and Chromium then
+     prints a layout that is a few points taller: text is set with slightly
+     different font metrics, and the difference adds up down the page. A row or
+     line that paged.js fitted at the foot of a page then no longer fits when
+     printed, and Chromium moves it off the page, where it prints nowhere. So
+     paged.js lays out each page 12pt short of the text area, and the room is
+     given back before the PDF is printed. */
+  class LeaveRoomForPrint extends window.Paged.Handler {
+    beforePageLayout(page) { page.area.style.paddingBottom = '12pt'; }
+    afterRendered(pages) {
+      pages.forEach(function (page) { page.area.style.paddingBottom = ''; });
+    }
+  }
+  window.Paged.registerHandlers(KeepRowsWhole, LeaveRoomForPrint);
+};
+</script>
+
 </body>
 </html>

@@ -317,6 +317,33 @@ tbody td {
   vertical-align: top;
 }
 
+/* A column is never narrower than the longest string it cannot break, and
+   automatic table layout widens the table past `width: 100%` rather than
+   break one. Paths and keys in inline code, such as
+   `.architecture/pattern-application.yaml`, are strings of that kind: a few
+   in one table push it past the right margin of the PDF and off the page.
+   So code in a cell may wrap at any character. Ordinary words still wrap
+   only at spaces and hyphens. */
+th code, td code {
+  overflow-wrap: anywhere;
+}
+
+/* Pandoc gives each column of a wide pipe table a <col style="width: N%">,
+   in proportion to the dashes in its separator row. Governance documents
+   write their tables with equal `---` separators, so those widths are
+   equal shares nobody chose: a short "Checked by" column gets as much room as
+   the prose beside it. Size columns by their content instead. Remove this
+   rule if documents ever set their column widths on purpose. On paper the
+   template then fixes those widths, so they stay the same on every page a
+   table spans (export_template.html). */
+table col {
+  width: auto !important;
+}
+
+/* No break-inside on rows: under paged.js it makes Chromium push a row into
+   the next page's column, where paged.js can lose it. The template keeps each
+   row whole on its page instead (PagedConfig.before). */
+
 /* ── Code ────────────────────────────────────────────────────── */
 code {
   font-family: var(--font-mono);
@@ -337,7 +364,21 @@ pre {
   font-size: 9.5pt;
   line-height: 1.55;
   margin: 1.2em 0;
-  page-break-inside: avoid;
+}
+
+/* No break-inside on code blocks: a heading keeps with what follows it
+   (break-after: avoid above), and a heading with an unbreakable block a little
+   taller than the page left paged.js no way forward. It kept both on the page
+   and laid the block out again on the next one, printing it twice. */
+
+/* Inline code sets no line height of its own, so a line with code in it is as
+   tall as one without. Otherwise the code font's ascent and descent decide the
+   line's height, and they come out a little differently in the screen layout
+   paged.js measures and in the printed PDF: a table with code in many rows
+   prints several points taller than paged.js laid it out, and the last line on
+   a page can fall off it. The code box looks the same either way. */
+:not(pre) > code {
+  line-height: 1;
 }
 
 pre code {
@@ -346,6 +387,15 @@ pre code {
   padding: 0;
   color: inherit;
   font-size: inherit;
+}
+
+/* Code prints the characters it is made of. The monospace fonts above draw
+   `/*`, `::`, `://`, `--`, `!=` and `...` as ligatures, and Chromium's PDF
+   gives those glyphs no text: searching or copying `infra/*.tf` from the PDF
+   finds `infra` and two NUL characters, and `!=` can print as a not-equal
+   sign. */
+code, pre, kbd, samp {
+  font-variant-ligatures: none;
 }
 
 /* ── Diagrams ────────────────────────────────────────────────────
@@ -535,9 +585,24 @@ hr {
   a { color: var(--brand); text-decoration: none; }
   a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 8pt; color: var(--muted); }
 
+  /* On screen a code block scrolls sideways (overflow-x: auto above), and
+     Chromium will not split a box that scrolls across pages. paged.js then
+     left a blank page before any block taller than a page and put the whole
+     block on the next one, cut off at its bottom edge. On paper long lines
+     wrap instead, so the block has nothing to scroll and breaks like text. */
   pre {
+    overflow: visible;
     white-space: pre-wrap;
     word-wrap: break-word;
+  }
+
+  /* Each highlighted line is a box of its own. pandoc separates the lines with
+     newline text between their spans, and paged.js drops text that is only
+     whitespace when it carries a block onto the next page: without this the
+     rest of the block runs together as one paragraph. */
+  pre > code.sourceCode > span {
+    display: inline-block;
+    width: 100%;
   }
 
   .card-grid {

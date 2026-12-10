@@ -12,7 +12,9 @@ these hold on a machine with neither node nor pandoc installed.
 """
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -44,6 +46,27 @@ def load(module_name: str, relative_path: str):
 RENDER = load("_render_mermaid_under_test", "scripts/tools/render_mermaid.py")
 VERIFY = load("_verify_under_test", "scripts/verify.py")
 PDFCHECK = load("_check_pdf_quality_under_test", "scripts/tools/check_pdf_quality.py")
+
+# The real question to the browser, kept for the tests that ask it.
+REAL_ASK_BROWSER = PDFCHECK._ask_browser
+_NO_BROWSER: list = []
+
+
+def setUpModule():
+    # No test here opens a browser unless it says so. Without one the PDF check
+    # looks for every table cell, which is what the tests written before it
+    # expect; verify.py imports the check under its own name, so patch both.
+    import check_pdf_quality
+
+    for module in (PDFCHECK, check_pdf_quality):
+        patcher = mock.patch.object(module, "_ask_browser", return_value=None)
+        patcher.start()
+        _NO_BROWSER.append(patcher)
+
+
+def tearDownModule():
+    while _NO_BROWSER:
+        _NO_BROWSER.pop().stop()
 
 ARCHITECTURE_SAMPLE = """# Title
 
@@ -536,6 +559,722 @@ class PdfMarkerTests(unittest.TestCase):
         self.assertIn("CONFIDENTIAL", PDFCHECK.DEFAULT_MARKERS)
         self.assertIn(PDFCHECK.DEFAULT_BRAND_MARKER, PDFCHECK.DEFAULT_MARKERS)
         self.assertIn("Table of Contents", PDFCHECK.DEFAULT_MARKERS)
+
+
+EVIDENCE_TABLE = """<html><body>
+<p>Prose before the table names Claim too.</p>
+<table>
+<colgroup><col style="width: 50%" /><col style="width: 50%" /></colgroup>
+<thead><tr><th>Artifact</th><th>What it must show</th></tr></thead>
+<tbody>
+<tr><td>Claim</td><td>Section 8 completed: tier and owners,
+health endpoints, SLOs and the error budget policy.</td></tr>
+<tr><td>Grant</td><td>Signed grant bound to the claim&rsquo;s hash</td></tr>
+<tr><td>Runbook</td><td>Rollback; dependencies, rate limits, known sharp edges and the first
+15 minutes</td></tr>
+</tbody>
+</table>
+<script>var notACell = "<td>script</td>";</script>
+</body></html>"""
+
+# What pypdf extracts from a healthy render of EVIDENCE_TABLE: the header row in
+# capitals (export.css sets `text-transform: uppercase` on it), each cell's text
+# wrapped onto lines of its own, and the running header and footer around it.
+EVIDENCE_PAGE = (
+    "<YOUR_ORG> | Enterprise Architecture\n"
+    "Prose before the table names Claim too.\n"
+    "ARTIFACT WHAT IT MUST SHOW\n"
+    "Claim Section 8 completed: tier and\nowners, health endpoints, SLOs and\n"
+    "the error budget policy.\n"
+    "Grant Signed grant bound to the\nclaim’s hash\n"
+    "Runbook Rollback; dependencies, rate\nlimits, known sharp edges and the\n"
+    "first 15 minutes\n"
+    "2 of 3 CO N F I D E N T I A L"
+)
+
+
+class TableCellExtractionTests(unittest.TestCase):
+    """The cells are read from the HTML export, the PDF's own source text."""
+
+    def test_every_header_and_body_cell_is_read_in_document_order(self):
+        self.assertEqual(
+            PDFCHECK.table_cells(EVIDENCE_TABLE),
+            [
+                "Artifact",
+                "What it must show",
+                "Claim",
+                "Section 8 completed: tier and owners, health endpoints, SLOs and the error budget policy.",
+                "Grant",
+                "Signed grant bound to the claim’s hash",
+                "Runbook",
+                "Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes",
+            ],
+        )
+
+    def test_markup_inside_a_cell_is_part_of_its_text(self):
+        html = "<table><tr><td><code>.architecture/grants/&lt;grant-id&gt;.yaml</code> (<em>signed</em>)</td></tr></table>"
+        self.assertEqual(PDFCHECK.table_cells(html), [".architecture/grants/<grant-id>.yaml (signed)"])
+
+    def test_an_empty_cell_is_not_a_cell_to_look_for(self):
+        self.assertEqual(PDFCHECK.table_cells("<table><tr><td> </td><td>x</td></tr></table>"), ["x"])
+
+    def test_a_nested_table_cell_is_read_on_its_own(self):
+        html = "<table><tr><td>outer <table><tr><td>inner</td></tr></table> tail</td></tr></table>"
+        self.assertEqual(PDFCHECK.table_cells(html), ["outer tail", "inner"])
+
+    def test_the_html_export_beside_a_pdf_is_the_one_the_build_writes(self):
+        self.assertEqual(
+            PDFCHECK.html_export_for(Path("docs/PAT-008_operational_resilience.v1.pdf")),
+            Path("docs/PAT-008_operational_resilience.v1.export.html"),
+        )
+
+
+class TableCellPresenceTests(unittest.TestCase):
+    """paged.js 0.4.3 drops table rows and lines at page breaks, silently.
+
+    Every other check passes on such a PDF: the brand, the contents, the footer
+    and the page count are all there. Only comparing the cells of the HTML the
+    PDF was printed from with the PDF's text shows that a row is gone.
+    """
+
+    def check(self, pages, html=EVIDENCE_TABLE):
+        return PDFCHECK.check_table_cells(PDFCHECK.table_cells(html), pages)
+
+    def test_a_healthy_render_has_every_cell(self):
+        result = self.check(["cover", EVIDENCE_PAGE])
+        self.assertEqual(result["cells"], 8)
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["split"], [])
+
+    def test_a_dropped_row_is_named(self):
+        page = EVIDENCE_PAGE.replace("Grant Signed grant bound to the\nclaim’s hash\n", "")
+        result = self.check([page])
+        self.assertEqual(result["missing"], ["Grant", "Signed grant bound to the claim’s hash"])
+
+    def test_a_dropped_row_is_found_even_when_its_first_cell_appears_elsewhere(self):
+        # "Claim" is also in the prose, so the row's name alone proves nothing;
+        # the description cell is what goes missing with it.
+        page = EVIDENCE_PAGE.replace(
+            "Claim Section 8 completed: tier and\nowners, health endpoints, SLOs and\n"
+            "the error budget policy.\n",
+            "",
+        )
+        result = self.check([page])
+        self.assertEqual(
+            result["missing"],
+            ["Section 8 completed: tier and owners, health endpoints, SLOs and the error budget policy."],
+        )
+
+    def test_a_cell_that_lost_one_line_is_named(self):
+        page = EVIDENCE_PAGE.replace("first 15 minutes\n", "")
+        result = self.check([page])
+        self.assertEqual(
+            result["missing"],
+            ["Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes"],
+        )
+
+    def test_a_row_split_over_a_page_break_is_present_and_reported_as_split(self):
+        first, second = EVIDENCE_PAGE.split("known sharp edges and the\n")
+        result = self.check([first + "known sharp edges and the\n3 of 4 CONFIDENTIAL", "<YOUR_ORG>\n" + second])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(
+            result["split"],
+            ["Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes"],
+        )
+
+    def test_a_split_row_that_lost_the_line_at_the_break_is_missing(self):
+        first, second = EVIDENCE_PAGE.split("limits, known sharp edges and the\n")
+        result = self.check([first, second])
+        self.assertEqual(
+            result["missing"],
+            ["Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes"],
+        )
+
+    def test_the_halves_of_a_split_cell_must_be_on_consecutive_pages(self):
+        first, second = EVIDENCE_PAGE.split("known sharp edges and the\n")
+        result = self.check([first, "a page between", second])
+        self.assertIn(
+            "Rollback; dependencies, rate limits, known sharp edges and the first 15 minutes",
+            result["missing"],
+        )
+
+    def test_a_link_target_printed_after_the_link_does_not_hide_the_cell(self):
+        # export.css prints `a[href^="http"]::after { content: " (" attr(href) ")" }`.
+        html = '<table><tr><td>See <a href="https://example.com/guide">the guide</a> for the steps</td></tr></table>'
+        page = "See the guide (https://example.com/\nguide) for the steps"
+        self.assertEqual(self.check([page], html=html)["missing"], [])
+
+    def test_a_ligature_in_the_pdf_matches_its_letters_in_the_html(self):
+        html = "<table><tr><td>Office workflow</td></tr></table>"
+        self.assertEqual(self.check(["Oﬃce workflow"], html=html)["missing"], [])
+
+
+def write_pdf(path: Path, pages: list) -> None:
+    """A real PDF with one string per page, as pypdf will read it back."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    pdf = canvas.Canvas(str(path), pagesize=A4)
+    for text in pages:
+        y = 800
+        for line in text.splitlines():
+            pdf.drawString(50, y, line)
+            y -= 14
+        pdf.showPage()
+    pdf.save()
+
+
+class TableCellPhaseTests(unittest.TestCase):
+    """verify.py's PDF phase fails on a lost cell and says which one."""
+
+    def run_phase(self, page_text: str, with_html: bool = True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-008_operational_resilience.v1.pdf"
+        write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", page_text])
+        if with_html:
+            PDFCHECK.html_export_for(pdf).write_text(EVIDENCE_TABLE, encoding="utf-8")
+        with mock.patch.object(VERIFY, "GOVERNANCE_ROOT", documents), \
+             mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=PDFCHECK.DEFAULT_MARKERS):
+            return VERIFY.phase_pdf(namespace())
+
+    def test_a_pdf_with_every_cell_passes_and_says_the_cells_were_checked(self):
+        result = self.run_phase(EVIDENCE_PAGE)
+        self.assertEqual(result.status, VERIFY.STATUS_OK, result.details)
+        self.assertIn("8 table cell(s)", result.summary)
+
+    def test_a_pdf_that_lost_a_row_fails_and_names_the_document_and_the_cell(self):
+        result = self.run_phase(
+            EVIDENCE_PAGE.replace("Grant Signed grant bound to the\nclaim’s hash\n", "")
+        )
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "table cell missing" in d]
+        self.assertEqual(len(problems), 2, problems)
+        for problem in problems:
+            self.assertIn("PAT-008_operational_resilience.v1.pdf", problem)
+        self.assertIn("'Grant'", problems[0])
+        self.assertIn("Signed grant bound to the claim", problems[1])
+
+    def test_a_pdf_without_its_html_export_fails_because_its_cells_cannot_be_checked(self):
+        result = self.run_phase(EVIDENCE_PAGE, with_html=False)
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        self.assertTrue(
+            any("PAT-008_operational_resilience.v1.export.html" in d for d in result.details),
+            result.details,
+        )
+
+    def test_the_standalone_check_fails_on_a_lost_cell_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            documents = Path(tmp)
+            pdf = documents / "PAT-008_operational_resilience.v1.pdf"
+            page = EVIDENCE_PAGE.replace("Grant Signed grant bound to the\nclaim’s hash\n", "")
+            write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", page])
+            PDFCHECK.html_export_for(pdf).write_text(EVIDENCE_TABLE, encoding="utf-8")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = PDFCHECK.main([str(documents)])
+        self.assertEqual(code, 1)
+        self.assertIn("Signed grant bound to the claim", printed.getvalue())
+
+
+# A highlighted YAML block and a plain one, as pandoc writes them into the HTML
+# export.
+CODE_EXPORT = """<html><body>
+<p>Machine-readable checks</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">checks</span><span class="kw">:</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> </span><span class="fu">id</span><span class="kw">:</span><span class="at"> PAT-006.C03</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">title</span><span class="kw">:</span><span class="at"> Regulated data has a DPA and data return and deletion terms</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> </span><span class="fu">id</span><span class="kw">:</span><span class="at"> PAT-006.C04</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">title</span><span class="kw">:</span><span class="at"> Security terms are attested as executed</span></span></code></pre></div>
+<pre><code>VENDOR RISK ASSESSMENT CHECKLIST
+
+Vendor Name:       ____________________</code></pre>
+</body></html>"""
+
+# What pypdf extracts from a page holding CODE_EXPORT: the running header and
+# footer first, indentation gone, a long line wrapped.
+CODE_PAGE = (
+    "<YOUR_ORG> | Enterprise Architecture\n"
+    "9 of 16 CONFIDENTIAL\n"
+    "Machine-readable checks\n"
+    "checks:\n"
+    "-id: PAT-006.C03\n"
+    "title: Regulated data has a DPA and data return\n"
+    "and deletion terms\n"
+    "-id: PAT-006.C04\n"
+    "title: Security terms are attested as executed\n"
+    "VENDOR RISK ASSESSMENT CHECKLIST\n"
+    "Vendor Name:       ____________________\n"
+)
+
+
+class CodeLineExtractionTests(unittest.TestCase):
+    """The code lines are read from the HTML export, like the table cells."""
+
+    def test_every_non_blank_line_of_every_code_block_is_read_in_order(self):
+        self.assertEqual(
+            PDFCHECK.code_lines(CODE_EXPORT),
+            [
+                "checks:",
+                "- id: PAT-006.C03",
+                "title: Regulated data has a DPA and data return and deletion terms",
+                "- id: PAT-006.C04",
+                "title: Security terms are attested as executed",
+                "VENDOR RISK ASSESSMENT CHECKLIST",
+                "Vendor Name: ____________________",
+            ],
+        )
+
+    def test_a_code_line_is_read_as_the_characters_it_prints(self):
+        html = "<pre><code>path: .architecture/grants/&lt;grant-id&gt;.yaml</code></pre>"
+        self.assertEqual(PDFCHECK.code_lines(html), ["path: .architecture/grants/<grant-id>.yaml"])
+
+    def test_text_outside_code_blocks_is_not_a_code_line(self):
+        self.assertEqual(PDFCHECK.code_lines("<p>prose</p><code>inline</code>"), [])
+
+
+class CodeLinePresenceTests(unittest.TestCase):
+    """A code block taller than a page lost its lower part from the PDF.
+
+    Chromium does not split a box that scrolls (`overflow-x: auto` on `pre`)
+    across pages, so paged.js left a blank page and then put the whole block on
+    the next one, cut off at its bottom edge.
+    """
+
+    def check(self, pages):
+        return PDFCHECK.check_code_lines(PDFCHECK.code_lines(CODE_EXPORT), pages)
+
+    def test_a_healthy_render_has_every_line(self):
+        result = self.check(["cover", CODE_PAGE])
+        self.assertEqual(result["lines"], 7)
+        self.assertEqual(result["missing"], [])
+
+    def test_the_lines_cut_off_at_the_bottom_of_the_page_are_named(self):
+        page = CODE_PAGE.split("-id: PAT-006.C04\n")[0]
+        result = self.check([page])
+        self.assertEqual(
+            result["missing"],
+            [
+                "- id: PAT-006.C04",
+                "title: Security terms are attested as executed",
+                "VENDOR RISK ASSESSMENT CHECKLIST",
+                "Vendor Name: ____________________",
+            ],
+        )
+
+    def test_a_block_that_runs_over_a_page_break_is_all_there(self):
+        first, second = CODE_PAGE.split("-id: PAT-006.C04\n")
+        pages = [first, "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n-id: PAT-006.C04\n" + second]
+        result = self.check(pages)
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["joined"], [])
+
+    def test_a_wrapped_line_split_over_a_page_break_is_there(self):
+        first, second = CODE_PAGE.split("and deletion terms\n")
+        pages = [first, "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\nand deletion terms\n" + second]
+        result = self.check(pages)
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["joined"], [])
+
+    def test_a_healthy_render_runs_no_lines_together(self):
+        self.assertEqual(self.check(["cover", CODE_PAGE])["joined"], [])
+
+    def test_lines_that_lost_their_line_breaks_on_the_next_page_are_named(self):
+        # paged.js carried a highlighted block onto the next page without the
+        # newlines between its lines, which then ran on as one paragraph.
+        first = CODE_PAGE.split("title: Regulated")[0]
+        second = (
+            "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n"
+            "title: Regulated data has a DPA and data return and deletion terms -id:\n"
+            "PAT-006.C04 title: Security terms are attested as executed\n"
+            "VENDOR RISK ASSESSMENT CHECKLIST\n"
+            "Vendor Name:       ____________________\n"
+        )
+        result = self.check([first, second])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["joined"], ["- id: PAT-006.C04", "title: Security terms are attested as executed"])
+
+
+class RepeatedTextTests(unittest.TestCase):
+    """paged.js printed a code block twice when it could not place it.
+
+    A heading that keeps with what follows it (`break-after: avoid`) and a code
+    block that must not break, together a little taller than the page: paged.js
+    found no way to make progress, kept both on the page and then laid the block
+    out again on the next one.
+    """
+
+    def test_a_code_block_printed_twice_is_named(self):
+        pages = [CODE_PAGE, CODE_PAGE.replace("9 of 16", "10 of 16")]
+        self.assertEqual(
+            PDFCHECK.repeated_texts(PDFCHECK.code_lines(CODE_EXPORT), pages, CODE_EXPORT),
+            [
+                "title: Regulated data has a DPA and data return and deletion terms",
+                "title: Security terms are attested as executed",
+                "VENDOR RISK ASSESSMENT CHECKLIST",
+                "Vendor Name: ____________________",
+            ],
+        )
+
+    def test_a_render_that_prints_everything_once_repeats_nothing(self):
+        self.assertEqual(
+            PDFCHECK.repeated_texts(PDFCHECK.code_lines(CODE_EXPORT), [CODE_PAGE], CODE_EXPORT), []
+        )
+
+    def test_text_the_html_export_also_has_twice_is_not_repeated(self):
+        html = (
+            "<p>Signed grant bound to the claim’s hash is required.</p>"
+            "<table><tr><td>Signed grant bound to the claim’s hash</td></tr></table>"
+        )
+        page = "Signed grant bound to the claim’s hash is required.\nSigned grant bound to the claim’s hash"
+        self.assertEqual(PDFCHECK.repeated_texts(PDFCHECK.table_cells(html), [page], html), [])
+
+    def test_text_in_the_head_or_a_script_does_not_count_as_printed_once(self):
+        html = (
+            "<html><head><title>Signed grant bound to the claim’s hash</title></head><body>"
+            "<script>var s = 'Signed grant bound to the claim’s hash';</script>"
+            "<table><tr><td>Signed grant bound to the claim’s hash</td></tr></table></body></html>"
+        )
+        page = "Signed grant bound to the claim’s hash\nSigned grant bound to the claim’s hash"
+        self.assertEqual(
+            PDFCHECK.repeated_texts(PDFCHECK.table_cells(html), [page], html),
+            ["Signed grant bound to the claim’s hash"],
+        )
+
+    def test_text_the_pages_own_script_shows_twice_is_not_repeated(self):
+        # The governance design copies a document's owner group onto its cover
+        # when the page opens: the printed page holds it twice, the file once.
+        html = "<table><tr><td>EA / InfoSec / Procurement</td></tr></table>"
+        page = "Owner group EA / InfoSec / Procurement\nEA / InfoSec / Procurement"
+        printed = "Owner group EA / InfoSec / Procurement EA / InfoSec / Procurement"
+        cells = PDFCHECK.table_cells(html)
+        self.assertEqual(PDFCHECK.repeated_texts(cells, [page], html, printed), [])
+        self.assertEqual(PDFCHECK.repeated_texts(cells, [page], html), ["EA / InfoSec / Procurement"])
+
+    def test_a_block_paged_js_prints_twice_is_repeated_against_the_printed_page_too(self):
+        pages = [CODE_PAGE, CODE_PAGE.replace("9 of 16", "10 of 16")]
+        printed = PDFCHECK.visible_text(CODE_EXPORT)
+        self.assertEqual(
+            len(PDFCHECK.repeated_texts(PDFCHECK.code_lines(CODE_EXPORT), pages, CODE_EXPORT, printed)), 4
+        )
+
+
+def furnished(number: int, body: str = "") -> str:
+    """A page as pypdf extracts it: running header and footer, then the body."""
+    return f"<YOUR_ORG> | Enterprise Architecture\n{number} of 5 CONFIDENTIAL\n{body}"
+
+
+class BlankPageTests(unittest.TestCase):
+    """paged.js left a page with only its running header and footer on it."""
+
+    def test_a_page_with_only_the_running_header_and_footer_is_blank(self):
+        pages = [
+            "Table of Contents\nPAT-006 Vendor Onboarding",
+            furnished(2, "1) Problem / context"),
+            furnished(3, "Machine-readable checks"),
+            furnished(4),
+            furnished(5, "verification:\nchecks:"),
+        ]
+        self.assertEqual(PDFCHECK.blank_pages(pages), [4])
+
+    def test_a_document_with_text_on_every_page_has_no_blank_page(self):
+        pages = ["Table of Contents"] + [
+            furnished(n, body) for n, body in zip(range(2, 6), ("Problem", "Context", "Decision", "Checks"))
+        ]
+        self.assertEqual(PDFCHECK.blank_pages(pages), [])
+
+    def test_the_extractor_spacing_out_the_footer_does_not_make_it_text(self):
+        pages = [
+            "Table of Contents",
+            furnished(2, "Problem"),
+            furnished(3, "Context"),
+            "<YOUR_ORG> | Enterprise Architecture\n4 of 5 CO N F I D E N T I A L\n",
+            furnished(5, "Checks"),
+        ]
+        self.assertEqual(PDFCHECK.blank_pages(pages), [4])
+
+    def test_a_page_holding_a_picture_is_not_blank(self):
+        pages = ["Table of Contents", furnished(2, "a"), furnished(3, "b"), furnished(4), furnished(5, "c")]
+        pictures = [False, False, False, True, False]
+        self.assertEqual(PDFCHECK.blank_pages(pages, pictures), [])
+
+
+class CodeAndBlankPagePhaseTests(unittest.TestCase):
+    """verify.py's PDF phase fails on a lost code line and on a blank page."""
+
+    def run_phase(self, pages: list):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+        write_pdf(pdf, pages)
+        PDFCHECK.html_export_for(pdf).write_text(CODE_EXPORT, encoding="utf-8")
+        with mock.patch.object(VERIFY, "GOVERNANCE_ROOT", documents), \
+             mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=PDFCHECK.DEFAULT_MARKERS):
+            return VERIFY.phase_pdf(namespace())
+
+    COVER = "cover\nTable of Contents\nAPP-01"
+
+    def test_a_pdf_with_every_code_line_and_no_blank_page_passes(self):
+        result = self.run_phase([self.COVER, CODE_PAGE])
+        self.assertEqual(result.status, VERIFY.STATUS_OK, result.details)
+        self.assertIn("7 code line(s)", result.summary)
+        self.assertIn("no blank page", result.summary)
+
+    def test_a_pdf_that_lost_the_bottom_of_a_code_block_fails_and_names_the_lines(self):
+        result = self.run_phase([self.COVER, CODE_PAGE.split("-id: PAT-006.C04\n")[0]])
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "code line missing" in d]
+        self.assertEqual(len(problems), 4, problems)
+        self.assertIn("PAT-006_vendor_onboarding_risk_assessment.v1.pdf", problems[0])
+        self.assertIn("PAT-006.C04", problems[0])
+
+    def test_a_pdf_with_a_blank_page_fails_and_names_the_page(self):
+        header = "<YOUR_ORG> | Enterprise Architecture\n"
+        result = self.run_phase(
+            [self.COVER, header + "2 of 4 CONFIDENTIAL\nMachine-readable checks", header + "3 of 4 CONFIDENTIAL",
+             CODE_PAGE.replace("9 of 16", "4 of 4")]
+        )
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "is blank" in d]
+        self.assertEqual(len(problems), 1, result.details)
+        self.assertIn("PAT-006_vendor_onboarding_risk_assessment.v1.pdf", problems[0])
+        self.assertIn("page 3", problems[0])
+
+    def test_a_pdf_whose_code_lines_ran_together_fails_and_names_them(self):
+        first = CODE_PAGE.split("-id: PAT-006.C04\n")[0]
+        result = self.run_phase([self.COVER, first.replace("and deletion terms\n", "and deletion terms -id: PAT-006.C04\n")
+                                 + "title: Security terms are attested as executed\n"
+                                 + "VENDOR RISK ASSESSMENT CHECKLIST\nVendor Name: ____________________\n"])
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "run together" in d]
+        self.assertEqual(len(problems), 1, result.details)
+        self.assertIn("PAT-006.C04", problems[0])
+
+    def test_a_pdf_that_printed_a_code_block_twice_fails_and_names_its_lines(self):
+        between = "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n8) Operational considerations"
+        result = self.run_phase([self.COVER, CODE_PAGE, between, CODE_PAGE.replace("9 of 16", "11 of 16")])
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "more often" in d]
+        self.assertEqual(len(problems), 4, result.details)
+        self.assertIn("VENDOR RISK ASSESSMENT CHECKLIST", problems[2])
+
+    def test_the_standalone_check_fails_on_a_lost_code_line_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            documents = Path(tmp)
+            pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+            write_pdf(pdf, [self.COVER, CODE_PAGE.split("-id: PAT-006.C04\n")[0]])
+            PDFCHECK.html_export_for(pdf).write_text(CODE_EXPORT, encoding="utf-8")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = PDFCHECK.main([str(documents)])
+        self.assertEqual(code, 1)
+        self.assertIn("PAT-006.C04", printed.getvalue())
+
+
+class ReportEncodingTests(unittest.TestCase):
+    """A lost line quoted in the report must not crash the report.
+
+    On Windows, output redirected to a file or a pipe is encoded as cp1252, which
+    has no arrow; quoting a lost code line with an arrow in it raised
+    UnicodeEncodeError halfway through the report.
+    """
+
+    ARROW_EXPORT = "<pre><code>reconcile: inventory → register\nowner: platform team</code></pre>"
+    ARROW_PAGES = ["cover\nTable of Contents\nAPP-01", "<YOUR_ORG>\n2 of 2 CONFIDENTIAL\nowner: platform team"]
+
+    def documents(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+        write_pdf(pdf, self.ARROW_PAGES)
+        PDFCHECK.html_export_for(pdf).write_text(self.ARROW_EXPORT, encoding="utf-8")
+        return documents
+
+    @staticmethod
+    def cp1252_stdout() -> io.TextIOWrapper:
+        return io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+
+    def test_the_standalone_check_reports_a_line_its_console_cannot_encode(self):
+        out = self.cp1252_stdout()
+        with contextlib.redirect_stdout(out):
+            code = PDFCHECK.main([str(self.documents())])
+        out.flush()
+        self.assertEqual(code, 1)
+        self.assertIn(b"reconcile: inventory", out.buffer.getvalue())
+
+    def test_verify_reports_a_line_its_console_cannot_encode(self):
+        documents = self.documents()
+        out = self.cp1252_stdout()
+        with mock.patch.object(VERIFY, "locate", return_value=documents), \
+             mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=("<YOUR_ORG>",)), \
+             contextlib.redirect_stdout(out):
+            code = VERIFY.main(["--only", "pdf"])
+        out.flush()
+        self.assertNotEqual(code, VERIFY.EXIT_OK)
+        self.assertIn(b"reconcile: inventory", out.buffer.getvalue())
+
+
+# A record table whose template hides its "Field | Value" header row on paper, as
+# the governance repository's design does: a class added when the page opens,
+# and a print rule that hides the header of a table with that class.
+RECORD_EXPORT = """<html><head><style>
+@media print { table.record thead { display: none; } }
+</style></head><body>
+<table><thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Vendor name</td><td>Acme Payments Ltd</td></tr>
+<tr><td>Risk tier</td><td>Critical</td></tr>
+</tbody></table>
+<script>
+document.querySelectorAll('table').forEach(function (t) {
+  var heads = Array.prototype.map.call(t.querySelectorAll('thead th'), function (th) { return th.textContent; });
+  if (heads.join('|') === 'Field|Value') { t.classList.add('record'); }
+});
+</script>
+</body></html>"""
+
+# What the browser reports for RECORD_EXPORT on paper: the header row hidden.
+RECORD_PRINTED = [
+    {"shown": False, "text": "Field"},
+    {"shown": False, "text": "Value"},
+    {"shown": True, "text": "Vendor name"},
+    {"shown": True, "text": "Acme Payments Ltd"},
+    {"shown": True, "text": "Risk tier"},
+    {"shown": True, "text": "Critical"},
+]
+
+# The page pypdf extracts from it: no header row.
+RECORD_PAGE = (
+    "<YOUR_ORG> | Enterprise Architecture\n"
+    "Vendor name Acme Payments Ltd\n"
+    "Risk tier Critical\n"
+    "2 of 2 CONFIDENTIAL"
+)
+
+
+class HiddenTableCellTests(unittest.TestCase):
+    """A template may hide table cells on paper on purpose; those are not lost.
+
+    The check asks the page, opened as the PDF engine opens it, which cells it
+    shows, so the template decides: the default templates hide none, and every
+    cell is looked for.
+    """
+
+    def check(self, printed, page=RECORD_PAGE):
+        return PDFCHECK.check_table_cells(PDFCHECK.table_cells(RECORD_EXPORT, printed), [page])
+
+    def test_cells_the_printed_page_hides_are_not_looked_for(self):
+        printed = PDFCHECK.align_printed(RECORD_EXPORT, RECORD_PRINTED)
+        self.assertEqual(printed, [False, False, True, True, True, True])
+        self.assertEqual(self.check(printed)["missing"], [])
+        self.assertEqual(PDFCHECK.hidden_cells(RECORD_EXPORT, printed), ["Field", "Value"])
+
+    def test_a_header_the_page_prints_is_still_looked_for(self):
+        result = self.check([True] * 6)
+        self.assertEqual(result["missing"], ["Field", "Value"])
+
+    def test_without_an_answer_from_the_browser_every_cell_is_looked_for(self):
+        self.assertEqual(self.check(None)["missing"], ["Field", "Value"])
+        self.assertIsNone(PDFCHECK.hidden_cells(RECORD_EXPORT, None))
+
+    def test_every_body_cell_of_a_record_table_is_still_looked_for(self):
+        page = RECORD_PAGE.replace("Risk tier Critical\n", "")
+        result = self.check([False, False, True, True, True, True], page)
+        self.assertEqual(result["missing"], ["Risk tier", "Critical"])
+
+    def test_an_answer_that_does_not_line_up_with_the_html_is_not_trusted(self):
+        self.assertIsNone(PDFCHECK.align_printed(RECORD_EXPORT, RECORD_PRINTED[:-1]))
+        moved = [dict(cell) for cell in RECORD_PRINTED]
+        moved[0], moved[2] = moved[2], moved[0]
+        self.assertIsNone(PDFCHECK.align_printed(RECORD_EXPORT, moved))
+
+
+@unittest.skipUnless(PDFCHECK.find_browser(), "needs node and the repository's puppeteer (npm ci)")
+class PrintedCellsBrowserTests(unittest.TestCase):
+    """The browser is asked about the page as it prints: print media, scripts run."""
+
+    def printed(self, html: str):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "record.export.html"
+        path.write_text(html, encoding="utf-8")
+        with mock.patch.object(PDFCHECK, "_ask_browser", REAL_ASK_BROWSER):
+            return PDFCHECK.read_printed([path])[path]
+
+    def test_a_header_row_hidden_on_paper_is_reported_hidden(self):
+        self.assertEqual(self.printed(RECORD_EXPORT).cells, [False, False, True, True, True, True])
+
+    def test_a_header_row_hidden_only_on_screen_is_printed(self):
+        html = RECORD_EXPORT.replace("@media print", "@media screen")
+        self.assertEqual(self.printed(html).cells, [True] * 6)
+
+    def test_the_standalone_check_asks_the_browser_too(self):
+        # Run as a script, from elsewhere, the way a person runs it.
+        import subprocess
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+        write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", RECORD_PAGE])
+        PDFCHECK.html_export_for(pdf).write_text(RECORD_EXPORT, encoding="utf-8")
+        completed = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts/tools/check_pdf_quality.py"), str(documents),
+             "--markers", "<YOUR_ORG>", "--corpus-markers"],
+            capture_output=True, text=True, cwd=tmp.name, timeout=300,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("2 table cell(s) hidden on paper", completed.stdout)
+
+    def test_the_page_text_is_what_the_printed_page_shows_after_its_scripts(self):
+        html = RECORD_EXPORT.replace(
+            "</script>",
+            "document.body.insertAdjacentHTML('afterbegin', '<p>Vendor: Acme Payments Ltd</p>');</script>",
+        )
+        text = self.printed(html).text
+        self.assertEqual(text.count("Acme Payments Ltd"), 2)
+        self.assertNotIn("Field", text)
+        self.assertNotIn("insertAdjacentHTML", text)
+
+
+class HiddenTableCellPhaseTests(unittest.TestCase):
+    """verify.py's PDF phase skips a hidden header, and still fails on a lost one."""
+
+    def run_phase(self, browser_cells):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+        write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", RECORD_PAGE])
+        PDFCHECK.html_export_for(pdf).write_text(RECORD_EXPORT, encoding="utf-8")
+        with mock.patch.object(VERIFY, "GOVERNANCE_ROOT", documents), \
+             mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=PDFCHECK.DEFAULT_MARKERS), \
+             mock.patch(
+                 "check_pdf_quality._ask_browser",
+                 return_value=[{"cells": browser_cells, "text": PDFCHECK.visible_text(RECORD_EXPORT)}],
+             ):
+            return VERIFY.phase_pdf(namespace())
+
+    def test_a_record_table_whose_template_hides_its_header_passes(self):
+        result = self.run_phase(RECORD_PRINTED)
+        self.assertEqual(result.status, VERIFY.STATUS_OK, result.details)
+        self.assertIn("4 table cell(s)", result.summary)
+        self.assertIn("2 hidden on paper", result.summary)
+
+    def test_a_record_table_whose_printed_header_went_missing_fails(self):
+        result = self.run_phase([dict(cell, shown=True) for cell in RECORD_PRINTED])
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "table cell missing" in d]
+        self.assertEqual(len(problems), 2, result.details)
+        self.assertIn("'Field'", problems[0])
+        self.assertIn("'Value'", problems[1])
 
 
 if __name__ == "__main__":
