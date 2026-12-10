@@ -43,6 +43,23 @@ def _deep_get_raw(data: Dict[str, Any], dotted_key: str, default: Any = None) ->
     return current
 
 
+# An HTML tag as markdown sees one: `<YOUR_ORG>`, `</b>`, `<br/>`. Not an
+# autolink (`<https://...>`, `<a@b.c>`), which is markdown, so it is left alone.
+_TAG_LIKE = re.compile(r"<(/?[A-Za-z][\w.-]*(?:\s[^<>:@]*)?/?)>")
+
+
+def escape_markup(value: str) -> str:
+    """A substituted value as literal text in markdown, not as a raw HTML tag.
+
+    `<YOUR_ORG>` is the placeholder an organization's name starts as, and to
+    pandoc it is an unknown HTML tag: the markdown reader keeps it as raw HTML, so
+    the DOCX drops it and the HTML hides it as an element. Writing the angle
+    brackets as entities makes them characters in every format, and leaves the
+    value readable in the published markdown.
+    """
+    return _TAG_LIKE.sub(lambda m: f"&lt;{m.group(1)}&gt;", value)
+
+
 def _deep_get(data: Dict[str, Any], dotted_key: str, default: str = "") -> str:
     """Resolve a dotted key like 'org.name' from a nested dict."""
     raw = _deep_get_raw(data, dotted_key)
@@ -69,8 +86,13 @@ class TemplateEngine:
         chunks_root: Path | None = None,
         chunk_registry_path: Path | None = None,
         max_include_depth: int = 10,
+        escape_values: bool = False,
     ):
         self.global_config = global_config or {}
+        # On for the build, whose output pandoc reads as markdown; off for the
+        # authoring preview, whose renderer already shows every character as
+        # written and would print the entities.
+        self.escape_values = escape_values
         self.fragments_root = fragments_root
         self.chunks_root = chunks_root
         self.chunk_registry_path = chunk_registry_path
@@ -227,7 +249,7 @@ class TemplateEngine:
                 return "_None_"
             lines: List[str] = []
             for item in value:
-                rendered = body_template.replace("{{_item}}", str(item))
+                rendered = body_template.replace("{{_item}}", self._as_text(str(item)))
                 lines.append(rendered)
             return "".join(lines)
 
@@ -249,14 +271,17 @@ class TemplateEngine:
 
             raw = _deep_get_raw(merged, key)
             if isinstance(raw, list):
-                return ", ".join(str(x) for x in raw) if raw else "_None_"
+                return self._as_text(", ".join(str(x) for x in raw)) if raw else "_None_"
             value = _deep_get(merged, key)
             if value:
-                return value
+                return self._as_text(value)
 
             return m.group(0)
 
         return self.VAR_RE.sub(_replacer, text)
+
+    def _as_text(self, value: str) -> str:
+        return escape_markup(value) if self.escape_values else value
 
     def extract_metadata(self, path: Path) -> Dict[str, Any]:
         """Extract only the frontmatter metadata without processing the body."""

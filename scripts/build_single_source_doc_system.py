@@ -86,6 +86,7 @@ from docs_studio_publish.diagrams import (  # noqa: E402
     rewrite_markdown,
 )
 from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
+from docs_studio_publish import landscape  # noqa: E402
 from docs_studio_publish.record_governance import REGISTER_PROBLEMS, RecordGovernance
 from docs_studio_publish.governance_repo import (  # noqa: E402
     GovernanceRepoError,
@@ -818,15 +819,63 @@ def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[s
 
 
 def pdf_engine_command(
-    engine_argv: Sequence[str], source_html: Path, out_pdf: Path
+    engine_argv: Sequence[str],
+    source_html: Path,
+    out_pdf: Path,
+    options: Sequence[str] = (),
 ) -> List[str]:
     """The argv for a CSS paged-media engine turning one HTML file into one PDF.
 
     This is pandoc's own call, observed rather than guessed: pandoc invokes an
     HTML PDF engine as `engine <input.html> -o <output.pdf>` and passes nothing
     else, which is why taking the invocation over does not change the output.
+    `options` go before the input, and are what this build adds to that call:
+    see `pdf_engine_options`.
     """
-    return [*engine_argv, str(source_html), "-o", str(out_pdf)]
+    return [*engine_argv, *options, str(source_html), "-o", str(out_pdf)]
+
+
+def pdf_engine_options(engine_name: str) -> List[str]:
+    """What this build adds to the engine's call, beyond what pandoc passed.
+
+    One script, for pagedjs-cli only: it marks the pages paged.js laid out on
+    the named page `wide`, so `landscape.rotate_wide_pages` can set /Rotate on
+    them afterwards. It adds nothing to a page and is inert in a document with no
+    wide page. Other engines print mixed sheet sizes themselves, or take no such
+    script.
+    """
+    if engine_name == "pagedjs-cli" and landscape.WIDE_PAGE_SCRIPT.is_file():
+        return ["--additional-script", str(landscape.WIDE_PAGE_SCRIPT)]
+    return []
+
+
+def turn_wide_pages_upright(out_pdf: Path) -> None:
+    """Set /Rotate on the PDF's landscape pages, saying what it did or why not.
+
+    Never fails the export: a page left turned on its sheet reads sideways, which
+    is the template's own fallback, and the PDF is otherwise complete.
+    """
+    if not out_pdf.is_file():
+        return
+    try:
+        turned = landscape.rotate_wide_pages(out_pdf)
+    except landscape.LandscapeUnavailable as exc:
+        print(
+            f"[build] PDF: {out_pdf.name}: landscape pages left turned on the portrait sheet "
+            f"(pypdf is not installed: {exc})",
+            file=sys.stderr,
+        )
+        return
+    except Exception as exc:  # noqa: BLE001 - a PDF pypdf cannot read is reported, not fatal
+        print(
+            f"[build] PDF: {out_pdf.name}: landscape pages not turned upright: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return
+    if turned:
+        pages = ", ".join(str(index + 1) for index in turned)
+        print(f"[build] PDF: {out_pdf.name}: landscape page(s) {pages} set upright (/Rotate 90)")
 
 
 def render_pdf_via_engine(
@@ -869,12 +918,18 @@ def render_pdf_via_engine(
 
             stage = "engine"
             run_hidden(
-                pdf_engine_command(resolve_launch_argv(engine_path), source_html, out_pdf),
+                pdf_engine_command(
+                    resolve_launch_argv(engine_path),
+                    source_html,
+                    out_pdf,
+                    pdf_engine_options(engine_name),
+                ),
                 check=True,
                 capture_output=True,
                 text=True,
                 timeout=PDF_ENGINE_TIMEOUT_SECONDS,
             )
+            turn_wide_pages_upright(out_pdf)
     except FileNotFoundError:
         if stage == "html":
             return "skip:pdf:pandoc-not-found"
@@ -934,7 +989,6 @@ def branded_pandoc_export(
 
     try:
         run_hidden(cmd, check=True, capture_output=True, text=True, timeout=PANDOC_TIMEOUT_SECONDS)
-        return f"ok:{fmt}:pandoc"
     except FileNotFoundError:
         return f"skip:{fmt}:pandoc-not-found"
     except subprocess.TimeoutExpired:
@@ -942,6 +996,36 @@ def branded_pandoc_export(
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "").strip()[:300]
         return f"error:{fmt}:pandoc:{detail}"
+    if fmt == "docx":
+        problem = finish_landscape_sections(out_file)
+        if problem:
+            return f"error:docx:landscape:{problem}"
+    return f"ok:{fmt}:pandoc"
+
+
+def finish_landscape_sections(out_docx: Path) -> str:
+    """Complete the landscape sections a wide diagram asked for; "" when all is well.
+
+    Pandoc writes the section breaks the diagram route put in the markdown, but
+    caps the drawing at the portrait column and leaves the running header and
+    footer on the last section only. `landscape.fit_landscape_sections` fixes
+    both. A DOCX without a section break is not opened for writing.
+
+    A failure is an export error rather than a warning: the document would print
+    its first pages without their header and the drawing at portrait size.
+    """
+    if not out_docx.is_file():
+        return ""
+    try:
+        fit = landscape.fit_landscape_sections(out_docx)
+    except Exception as exc:  # noqa: BLE001 - reported as the export's result
+        return f"{type(exc).__name__}: {exc}"[:300]
+    if fit.landscape_sections:
+        print(
+            f"[build] DOCX: {out_docx.name}: {fit.landscape_sections} landscape section(s), "
+            f"{fit.drawings_fitted} drawing(s) fitted to the landscape page"
+        )
+    return ""
 
 
 def _markdown_to_plain_lines(md_text: str) -> List[str]:
@@ -1181,7 +1265,13 @@ def prepare_diagrams(
     stage.documents_with_diagrams = len(blocks_by_document)
     stage.diagram_count = sum(len(blocks) for blocks in blocks_by_document.values())
     every_block = [block for blocks in blocks_by_document.values() for block in blocks]
-    asset_formats = sorted({ROUTE_FORMATS[fmt] for fmt in wanted})
+    asset_formats = {ROUTE_FORMATS[fmt] for fmt in wanted}
+    # The DOCX embeds the PNG, but whether a diagram gets a landscape section is
+    # decided on the SVG's size, as the governance template decides it for the
+    # PDF. A build that exports the PDF or HTML renders it anyway.
+    if "docx" in wanted:
+        asset_formats.add("svg")
+    asset_formats = sorted(asset_formats)
 
     print(
         f"[build] Rendering {stage.diagram_count} diagram(s) from "
@@ -1632,6 +1722,9 @@ def build_context(cfg: Dict[str, Any]) -> BuildContext:
         fragments_root=fragments_root,
         chunks_root=chunks_root if chunks_root.exists() else None,
         chunk_registry_path=chunk_registry_path if chunk_registry_path.exists() else None,
+        # Everything this engine writes is read by pandoc as markdown, where a
+        # value such as `<YOUR_ORG>` would be taken for an HTML tag and dropped.
+        escape_values=True,
     )
 
     return BuildContext(

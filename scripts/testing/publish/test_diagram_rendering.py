@@ -14,6 +14,8 @@ log says `docx=pandoc` is the failure this whole route exists to remove.
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -152,6 +154,71 @@ class FindDiagramsTest(unittest.TestCase):
         self.assertNotEqual(blocks[0].config, self.blocks[0].config)
 
 
+TITLED = """\
+## 4) Architecture
+
+**Mermaid (Software supply chain — approved sources)**
+
+```mermaid
+flowchart LR
+  A --> B
+```
+
+Some prose that ends in bold.
+**Not a title**
+
+```mermaid
+sequenceDiagram
+  A->>B: request
+```
+
+**Request flow**
+```mermaid
+flowchart TB
+  C --> D
+```
+
+## 5) Next
+
+```mermaid
+flowchart LR
+  E --> F
+```
+"""
+
+
+class DiagramTitleTest(unittest.TestCase):
+    """The bold line above a fence is the diagram's title, as the template reads it."""
+
+    def setUp(self):
+        self.blocks = find_diagrams(TITLED, document="PAT-023.md")
+
+    def test_the_word_mermaid_and_its_brackets_are_dropped(self):
+        self.assertEqual(self.blocks[0].title, "Software supply chain — approved sources")
+        self.assertEqual(self.blocks[0].caption, self.blocks[0].title)
+
+    def test_the_title_line_is_recorded(self):
+        lines = TITLED.splitlines()
+        self.assertTrue(lines[self.blocks[0].title_line].startswith("**Mermaid ("))
+
+    def test_a_bold_line_ending_a_paragraph_is_not_a_title(self):
+        self.assertEqual(self.blocks[1].title, "")
+        self.assertEqual(self.blocks[1].title_line, -1)
+
+    def test_a_bold_paragraph_without_mermaid_is_taken_whole(self):
+        self.assertEqual(self.blocks[2].title, "Request flow")
+
+    def test_nothing_above_the_heading_is_read(self):
+        self.assertEqual(self.blocks[3].title, "")
+
+    def test_an_untitled_diagram_is_captioned_with_its_alt_text(self):
+        self.assertEqual(self.blocks[3].caption, self.blocks[3].alt_text)
+
+    def test_the_title_is_not_part_of_the_source_digest(self):
+        again = find_diagrams(TITLED.replace("approved sources)**", "other words)**"))
+        self.assertEqual(self.blocks[0].source_sha256, again[0].source_sha256)
+
+
 class AssetIdentityTest(unittest.TestCase):
     """A cached file must not be served when the thing that made it changed."""
 
@@ -231,10 +298,11 @@ class RewriteMarkdownTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def svg_asset(self, block) -> Path:
+    def svg_asset(self, block, *, size=(10, 10)) -> Path:
         path = self.root / f"{block.name}.svg"
         path.write_text(
-            f'<?xml version="1.0"?>\n<svg id="{block.svg_id}" width="10" height="10"/>',
+            f'<?xml version="1.0"?>\n<svg id="{block.svg_id}" width="{size[0]}"'
+            f' height="{size[1]}" viewBox="0 0 {size[0]} {size[1]}"/>',
             encoding="utf-8",
         )
         return path
@@ -261,15 +329,43 @@ class RewriteMarkdownTest(unittest.TestCase):
         )
         self.assertNotIn("<?xml", text)
 
-    def test_the_raw_html_block_is_surrounded_by_blank_lines(self):
-        """Pandoc only treats HTML as a raw block when it starts one."""
+    def test_the_svg_is_a_fenced_raw_html_block_surrounded_by_blank_lines(self):
+        """An HTML block would be read as markdown inside; a raw block is not read at all."""
         block = self.blocks[0]
         text, _ = rewrite_markdown(
             DOCUMENT, [block], report_with(block, "svg", self.svg_asset(block)), fmt="svg"
         )
         lines = text.splitlines()
         opening = next(i for i, line in enumerate(lines) if line.startswith("<!--diagram"))
-        self.assertEqual(lines[opening - 1], "")
+        self.assertEqual(lines[opening - 1], "```{=html}")
+        self.assertEqual(lines[opening - 2], "")
+        closing = next(i for i, line in enumerate(lines) if line == DIAGRAM_END)
+        self.assertEqual(lines[closing + 1], "```")
+        self.assertEqual(lines[closing + 2], "")
+
+    @unittest.skipUnless(shutil.which("pandoc"), "pandoc is not installed")
+    def test_a_sequence_diagrams_stylesheet_reaches_the_html_untouched(self):
+        """`@keyframes` was read as a citation and `[id$=...]` as TeX math, closing the SVG."""
+        block = self.blocks[1]
+        style = (
+            "<style>#x{font-size:16px;}@keyframes dash{to{stroke-dashoffset:0;}}"
+            '[id$="-arrowhead"] path{fill:#333;} $a$ [@cite]</style>'
+        )
+        path = self.root / "sequence.svg"
+        path.write_text(
+            f'<svg id="{block.svg_id}" viewBox="0 0 10 10">{style}'
+            '<line x1="0" y1="0" x2="10" y2="10"/><text>request</text></svg>',
+            encoding="utf-8",
+        )
+        text, _ = rewrite_markdown(DOCUMENT, [block], report_with(block, "svg", path), fmt="svg")
+        source = self.root / "doc.md"
+        source.write_text(text, encoding="utf-8")
+        result = subprocess.run(
+            ["pandoc", str(source), "-t", "html"], check=True, capture_output=True, text=True
+        )
+        self.assertIn(style, result.stdout)
+        self.assertIn("<text>request</text></svg>\n</figure>", result.stdout)
+        self.assertNotIn("Could not convert TeX math", result.stderr)
 
     def test_the_png_route_writes_a_sized_pandoc_image(self):
         block = self.blocks[0]
@@ -279,6 +375,177 @@ class RewriteMarkdownTest(unittest.TestCase):
         self.assertIn(f"{{ width={DOCX_IMAGE_WIDTH_IN}in }}", text)
         self.assertIn("![Diagram:", text)
         self.assertNotIn("A[Client] --> B[Gateway]", text)
+
+    def png_and_svg_report(self, block, size):
+        report = report_with(block, "png", self.png_asset(block))
+        report.assets[(block.document, block.number, "svg")] = RenderedAsset(
+            block=block,
+            fmt="svg",
+            path=self.svg_asset(block, size=size),
+            source_sha256=block.source_sha256,
+            bytes_sha256="0" * 64,
+        )
+        return report
+
+    def test_the_docx_caption_is_the_diagrams_title_and_the_title_line_goes(self):
+        block = find_diagrams(TITLED, document="PAT-023.md")[0]
+        report = report_with(block, "png", self.png_asset(block))
+        text, _ = rewrite_markdown(TITLED, [block], report, fmt="png")
+        self.assertIn("![Software supply chain — approved sources](", text)
+        self.assertNotIn("**Mermaid (", text)
+        self.assertNotIn("Diagram:", text)
+        # The heading the diagram sits under stays where it was.
+        self.assertTrue(text.startswith("## 4) Architecture\n"))
+
+    def test_titled_wide_diagrams_back_to_back_share_one_landscape_section(self):
+        """The title lines become captions, so nothing is left between the two drawings."""
+        text, _ = self.wide_pair("**Mermaid (One)**\n\n", "**Mermaid (Two)**\n\n")
+        self.assertEqual(text.count('w:orient="landscape"'), 1)
+        self.assertLess(text.index("![One]("), text.index("![Two]("))
+        self.assertNotIn("**Mermaid", text)
+
+    def test_brackets_in_a_title_cannot_end_the_caption(self):
+        document = "**Mermaid (Tiers [A] and [B])**\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"
+        block = find_diagrams(document)[0]
+        text, _ = rewrite_markdown(
+            document, [block], report_with(block, "png", self.png_asset(block)), fmt="png"
+        )
+        self.assertIn("![Tiers \\[A\\] and \\[B\\]](", text)
+
+    def test_a_very_wide_diagram_gets_a_landscape_section_in_the_docx(self):
+        block = self.blocks[0]
+        report = self.png_and_svg_report(block, (3061, 494))
+        text, missing = rewrite_markdown(DOCUMENT, [block], report, fmt="png")
+        self.assertEqual(missing, [])
+        lines = text.splitlines()
+        image = next(i for i, line in enumerate(lines) if line.startswith("!["))
+        before = "\n".join(lines[:image])
+        after = "\n".join(lines[image:])
+        self.assertIn("```{=openxml}", before)
+        self.assertIn('<w:pgSz w:w="11906" w:h="16838"/>', before)
+        self.assertIn("```{=openxml}", after)
+        self.assertIn('w:orient="landscape"', after)
+        self.assertIn("{ width=10.12in }", lines[image])
+
+    def rewrite_docx(self, document: str, sizes=None):
+        """Rewrite a document for the DOCX, each diagram drawn at the size given (wide by default)."""
+        blocks = find_diagrams(document, document="PAT-003.md")
+        sizes = sizes or [(1700, 500)] * len(blocks)
+        report = DiagramRenderReport(renderer_version="11.16.0")
+        for block, size in zip(blocks, sizes):
+            for fmt, path in (
+                ("png", self.png_asset(block)),
+                ("svg", self.svg_asset(block, size=size)),
+            ):
+                report.assets[(block.document, block.number, fmt)] = RenderedAsset(
+                    block=block,
+                    fmt=fmt,
+                    path=path,
+                    source_sha256=block.source_sha256,
+                    bytes_sha256="0" * 64,
+                )
+        text, missing = rewrite_markdown(document, blocks, report, fmt="png")
+        self.assertEqual(missing, [])
+        return text, blocks
+
+    def wide_pair(self, first: str, second: str, between: str = "\n"):
+        """Two wide diagrams under one heading, rewritten for the DOCX."""
+        return self.rewrite_docx(
+            f"## 4) Architecture\n\n{first}```mermaid\nflowchart LR\n  A --> B\n```\n"
+            f"{between}{second}```mermaid\nflowchart LR\n  C --> D\n```\n\nAfter.\n"
+        )
+
+    @staticmethod
+    def order(text: str, *markers: str):
+        return [text.index(marker) for marker in markers]
+
+    def test_wide_diagrams_back_to_back_share_one_landscape_section(self):
+        """Two sections would leave an empty portrait page between the two drawings."""
+        text, blocks = self.wide_pair("", "")
+        self.assertEqual(text.count("```{=openxml}"), 2)
+        self.assertEqual(text.count('w:orient="landscape"'), 1)
+        first, second = (text.index(f"{block.name}.png") for block in blocks)
+        self.assertLess(first, second)
+        self.assertLess(second, text.index('w:orient="landscape"'))
+
+    def test_a_wide_diagram_moves_to_the_end_of_its_section(self):
+        """As the template does on paper: the heading keeps its text on the portrait page."""
+        text, blocks = self.rewrite_docx(
+            "## 4) Architecture\n\nBefore.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
+            "The components.\n\n#### 4.1 Detail\n\nMore detail.\n\n## 5) Next\n\nText.\n"
+        )
+        positions = self.order(
+            text,
+            "## 4) Architecture",
+            "Before.",
+            "The components.",
+            "#### 4.1 Detail",
+            "More detail.",
+            "<w:sectPr>",
+            f"{blocks[0].name}.png",
+            'w:orient="landscape"',
+            "## 5) Next",
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_wide_diagrams_in_one_section_move_together_into_one_landscape_section(self):
+        text, blocks = self.wide_pair("", "", between="\nThe second view shows the delivery.\n\n")
+        self.assertEqual(text.count('w:orient="landscape"'), 1)
+        self.assertEqual(text.count("```{=openxml}"), 2)
+        positions = self.order(
+            text, "The second view", "After.", f"{blocks[0].name}.png", f"{blocks[1].name}.png"
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_wide_diagrams_in_different_sections_get_a_section_each(self):
+        text, blocks = self.rewrite_docx(
+            "## 4) One\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nText one.\n\n"
+            "## 5) Two\n\n```mermaid\nflowchart LR\n  C --> D\n```\n\nText two.\n"
+        )
+        self.assertEqual(text.count('w:orient="landscape"'), 2)
+        positions = self.order(
+            text, "Text one.", f"{blocks[0].name}.png", "## 5) Two", "Text two.", f"{blocks[1].name}.png"
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_a_narrow_diagram_beside_a_wide_one_stays_where_it_was(self):
+        text, blocks = self.rewrite_docx(
+            "## 4) Architecture\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nMiddle.\n\n"
+            "```mermaid\nflowchart TB\n  C --> D\n```\n\nEnd.\n\n## 5) Next\n",
+            sizes=[(1700, 500), (600, 300)],
+        )
+        positions = self.order(
+            text, "Middle.", f"{blocks[1].name}.png", "End.", f"{blocks[0].name}.png", "## 5) Next"
+        )
+        self.assertEqual(positions, sorted(positions))
+
+    def test_a_heading_inside_a_fence_does_not_end_the_section(self):
+        text, blocks = self.rewrite_docx(
+            "## 4) Architecture\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
+            "```text\n## not a heading\n```\n\n## 5) Next\n"
+        )
+        positions = self.order(text, "## not a heading", f"{blocks[0].name}.png", "## 5) Next")
+        self.assertEqual(positions, sorted(positions))
+
+    def test_a_wide_diagram_in_the_last_section_ends_the_document(self):
+        text, blocks = self.wide_pair("", "", between="\nProse.\n\n")
+        self.assertTrue(text.rstrip().endswith("```"))
+        self.assertLess(text.index("After."), text.index(f"{blocks[0].name}.png"))
+
+    def test_a_diagram_that_fits_the_column_stays_portrait(self):
+        block = self.blocks[0]
+        text, _ = rewrite_markdown(
+            DOCUMENT, [block], self.png_and_svg_report(block, (614, 86)), fmt="png"
+        )
+        self.assertNotIn("openxml", text)
+        self.assertIn(f"{{ width={DOCX_IMAGE_WIDTH_IN}in }}", text)
+
+    def test_without_an_svg_to_measure_a_diagram_stays_portrait(self):
+        block = self.blocks[0]
+        text, _ = rewrite_markdown(
+            DOCUMENT, [block], report_with(block, "png", self.png_asset(block)), fmt="png"
+        )
+        self.assertNotIn("openxml", text)
 
     def test_the_image_path_is_absolute_because_pandoc_resolves_from_its_cwd(self):
         block = self.blocks[0]
@@ -596,6 +863,23 @@ class PrepareDiagramsTest(unittest.TestCase):
             self.assertNotEqual(docx_source, pdf_source)
             # And the authored document is not one of them.
             self.assertIn("flowchart LR", document.read_text(encoding="utf-8"))
+
+    def test_a_docx_only_build_still_renders_the_svg_it_measures(self):
+        calls = []
+
+        def renderer(blocks, *, out_dir, formats, repo_root=None, timeout=900):
+            calls.append(sorted(formats))
+            return DiagramRenderReport(renderer_version="11.16.0")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            document = root / "PAT-001.md"
+            document.write_text(DOCUMENT, encoding="utf-8")
+            with mock.patch.object(BUILD, "render_diagrams", renderer):
+                BUILD.prepare_diagrams(
+                    [document], formats=("docx",), asset_dir=root / "a", work_dir=root / "w"
+                )
+        self.assertEqual(calls, [["png", "svg"]])
 
 
 if __name__ == "__main__":

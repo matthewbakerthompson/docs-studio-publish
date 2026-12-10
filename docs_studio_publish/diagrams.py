@@ -68,6 +68,7 @@ changes how approved content looks without changing a word, exactly as
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import os
@@ -80,6 +81,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
+from . import landscape
 from .errors import PublishError
 from .process import run_hidden
 
@@ -193,6 +195,11 @@ class DiagramBlock:
     # because the caller that wants to complain about it -- scripts/verify.py -- is
     # not the caller that wants to render whatever it can.
     closed: bool = True
+    # The diagram's own title: the bold line an author writes above the fence,
+    # "**Mermaid (Request sequence)**", without the word Mermaid. Empty when there
+    # is none. `title_line` is that line's index, or -1.
+    title: str = ""
+    title_line: int = -1
 
     @property
     def is_class_diagram(self) -> bool:
@@ -211,6 +218,11 @@ class DiagramBlock:
     @property
     def alt_text(self) -> str:
         return f"Diagram: {self.heading}" if self.heading != "diagram" else "Diagram"
+
+    @property
+    def caption(self) -> str:
+        """What a reader is told the figure shows: its title, else the alt text."""
+        return self.title or self.alt_text
 
     @property
     def svg_id(self) -> str:
@@ -274,11 +286,15 @@ def find_diagrams(text: str, *, document: str = "") -> List[DiagramBlock]:
     lines = text.splitlines()
     heading = "diagram"
     index = 0
+    # The first line a title may be read from: nothing inside an earlier fence,
+    # and nothing above the heading the diagram sits under.
+    prose_start = 0
     while index < len(lines):
         heading_match = _HEADING.match(lines[index])
         if heading_match:
             heading = slugify(heading_match.group("text"))
             index += 1
+            prose_start = index
             continue
         opening = _FENCE_OPEN.match(lines[index])
         if not opening:
@@ -299,6 +315,7 @@ def find_diagrams(text: str, *, document: str = "") -> List[DiagramBlock]:
             index += 1
         if info == "mermaid":
             source = "\n".join(body)
+            title, title_line = _title_above(lines, first_line, prose_start)
             blocks.append(
                 DiagramBlock(
                     document=document,
@@ -309,10 +326,41 @@ def find_diagrams(text: str, *, document: str = "") -> List[DiagramBlock]:
                     last_line=min(index, len(lines) - 1),
                     source_sha256=hashlib.sha256(source.encode("utf-8")).hexdigest(),
                     closed=closed,
+                    title=title,
+                    title_line=title_line,
                 )
             )
         index += 1
+        prose_start = index
     return blocks
+
+
+_TITLE_LINE = re.compile(r"^[ \t]*\*\*(?P<text>[^*\s](?:[^*]*[^*\s])?)\*\*[ \t]*$")
+_MERMAID_TITLE = re.compile(r"^mermaid\s*\((?P<inner>.*)\)\s*$", re.IGNORECASE | re.DOTALL)
+
+
+def _title_above(lines: Sequence[str], fence: int, prose_start: int) -> Tuple[str, int]:
+    """The bold paragraph just above a fence, as the diagram's title.
+
+    The governance template reads the same paragraph for the PDF's figure caption
+    -- a paragraph that is one bold run and nothing else, with "Mermaid (...)"
+    reduced to what is inside the brackets -- so the DOCX caption says what the
+    PDF's does. Only a one-line paragraph counts: a bold line that ends a longer
+    paragraph is prose, not a title.
+    """
+    at = fence - 1
+    while at >= prose_start and not lines[at].strip():
+        at -= 1
+    if at < prose_start:
+        return "", -1
+    match = _TITLE_LINE.match(lines[at])
+    if not match or (at > prose_start and lines[at - 1].strip()):
+        return "", -1
+    text = match.group("text").strip()
+    wrapped = _MERMAID_TITLE.match(text)
+    if wrapped:
+        text = wrapped.group("inner").strip()
+    return (text, at) if text else ("", -1)
 
 
 def normalize_svg(text: str) -> str:
@@ -692,21 +740,140 @@ def rewrite_markdown(
     block is the failure this module exists to remove, so the decision belongs to
     the caller and the information has to reach it.
 
-    Replacements run from the end of the document backwards, so an earlier one
-    cannot move the line numbers of a later one.
+    The document is rebuilt in one pass over its original lines, so no
+    replacement moves the line numbers of another.
+
+    The raster route also takes the diagram's title line: in a DOCX the title is
+    the figure's caption, under the picture, as the governance template makes it
+    in the PDF. It reads the SVG, where one was rendered, for the drawing's size,
+    which decides whether the figure gets a landscape section of its own. Such a
+    figure moves to the end of its section, before the next heading of level 1 to
+    3, as the governance template moves it on paper: the section's heading keeps
+    its text on the portrait page before the landscape one, instead of ending a
+    page by itself. Wide figures that end one section share one landscape
+    section, as they share a landscape page in the PDF.
     """
     lines = text.splitlines()
     unresolved: List[DiagramBlock] = []
-    for block in sorted(blocks, key=lambda item: item.first_line, reverse=True):
+    placed: List[_Placement] = []
+    section_ends = _section_ends(lines)
+    for block in sorted(blocks, key=lambda item: item.first_line):
         asset = report.asset(block, fmt)
         if asset is None or not asset.path.is_file():
             unresolved.append(block)
             continue
-        replacement = (
-            _svg_replacement(block, asset) if fmt == "svg" else _image_replacement(block, asset)
+        if fmt == "svg":
+            placed.append(_Placement(block, asset, block.first_line))
+            continue
+        size = drawn_size(report, block)
+        wide = size is not None and landscape.goes_landscape(*size)
+        after = bisect.bisect_right(section_ends, block.last_line)
+        placed.append(
+            _Placement(
+                block,
+                asset,
+                block.title_line if block.title_line >= 0 else block.first_line,
+                size=size,
+                wide=wide,
+                destination=section_ends[after] if after < len(section_ends) else len(lines),
+            )
         )
-        lines[block.first_line : block.last_line + 1] = replacement
-    return "\n".join(lines) + "\n", list(reversed(unresolved))
+
+    starting = {item.first: item for item in placed}
+    moved: Dict[int, List[_Placement]] = {}
+    for item in placed:
+        if item.wide:
+            moved.setdefault(item.destination, []).append(item)
+
+    out: List[str] = []
+
+    def place_moved(at: int) -> None:
+        group = moved.get(at, [])
+        for index, item in enumerate(group):
+            out.extend(
+                _image_replacement(
+                    item.block,
+                    item.asset,
+                    item.size,
+                    opens_section=index == 0,
+                    closes_section=index == len(group) - 1,
+                )
+            )
+
+    index = 0
+    while index < len(lines):
+        place_moved(index)
+        item = starting.get(index)
+        if item is None:
+            out.append(lines[index])
+            index += 1
+            continue
+        if fmt == "svg":
+            out.extend(_svg_replacement(item.block, item.asset))
+        elif not item.wide:
+            out.extend(_image_replacement(item.block, item.asset, item.size))
+        index = item.block.last_line + 1
+    place_moved(len(lines))
+    return "\n".join(out) + "\n", unresolved
+
+
+_TOP_HEADING = re.compile(r"^#{1,3}[ \t]+\S")
+
+
+def _section_ends(lines: Sequence[str]) -> List[int]:
+    """The lines a wide figure moves before: every heading of level 1 to 3.
+
+    The governance template ends a figure's section at the next H1 to H3 when it
+    moves the figure on paper. A heading inside a code fence is not one.
+    """
+    ends: List[int] = []
+    index = 0
+    while index < len(lines):
+        opening = _FENCE_OPEN.match(lines[index])
+        if opening:
+            ticks = opening.group("ticks")
+            index += 1
+            while index < len(lines):
+                closing = _FENCE_CLOSE.match(lines[index])
+                if closing and len(closing.group("ticks")) >= len(ticks):
+                    break
+                index += 1
+        elif _TOP_HEADING.match(lines[index]):
+            ends.append(index)
+        index += 1
+    return ends
+
+
+@dataclass
+class _Placement:
+    """One fence about to be replaced: from which line, and how."""
+
+    block: DiagramBlock
+    asset: RenderedAsset
+    first: int
+    size: Tuple[float, float] | None = None
+    wide: bool = False
+    # Where a wide figure goes: the line it is placed before.
+    destination: int = -1
+
+
+def drawn_size(report: DiagramRenderReport, block: DiagramBlock) -> Tuple[float, float] | None:
+    """The diagram's drawn size in px, from its SVG; None when there is no SVG to read."""
+    svg = report.asset(block, "svg")
+    if svg is None or not svg.path.is_file():
+        return None
+    return landscape.svg_size(svg.path.read_text(encoding="utf-8"))
+
+
+def _raw_block(fmt: str, body: str) -> List[str]:
+    """A pandoc raw block: passed to the writer for `fmt` untouched, dropped by the others.
+
+    The fence is longer than any run of backticks in the body, so nothing inside
+    can close it.
+    """
+    longest = max((len(run) for run in re.findall(r"`+", body)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return ["", f"{fence}{{={fmt}}}", body, fence, ""]
 
 
 def _svg_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
@@ -717,33 +884,72 @@ def _svg_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
     paginated from that HTML in a separate process where a relative path need not
     resolve. Inlining removes both problems and the fetch that goes with them.
 
-    The blank lines are required rather than cosmetic: pandoc only treats HTML as a
-    raw block when it starts one, and a `<figure>` opening mid-paragraph is escaped
-    into visible angle brackets.
+    A fenced raw block (`{=html}`), not an HTML block in the markdown. Pandoc reads
+    the text between the tags of an HTML block as markdown, and an SVG is not
+    markdown: a sequence diagram's own `<style>` has `@keyframes`, which pandoc
+    read as a citation, and `[id$=...]` selectors, which it read as TeX math.
+    The stray markup closed the SVG early, so every sequence diagram lost its
+    arrows and messages. Pandoc also re-indented the labels mermaid wraps, putting
+    line breaks inside them. A raw block reaches the HTML byte for byte, comments
+    included, so the fingerprint's markers still find it.
     """
-    return [
-        "",
-        DIAGRAM_BEGIN.format(digest=block.source_sha256),
-        f'<figure class="mermaid-diagram" role="img"'
-        f' aria-label="{_escape_attr(block.alt_text)}"'
-        f' data-diagram-sha256="{block.source_sha256}">',
-        _svg_body(asset.path.read_text(encoding="utf-8")),
-        "</figure>",
-        DIAGRAM_END,
-        "",
-    ]
+    body = "\n".join(
+        [
+            DIAGRAM_BEGIN.format(digest=block.source_sha256),
+            f'<figure class="mermaid-diagram" role="img"'
+            f' aria-label="{_escape_attr(block.alt_text)}"'
+            f' data-diagram-sha256="{block.source_sha256}">',
+            _svg_body(asset.path.read_text(encoding="utf-8")).rstrip("\n"),
+            "</figure>",
+            DIAGRAM_END,
+        ]
+    )
+    return _raw_block("html", body)
 
 
-def _image_replacement(block: DiagramBlock, asset: RenderedAsset) -> List[str]:
-    """A pandoc image reference, sized so it cannot overflow the DOCX text column.
+def _caption_markdown(text: str) -> str:
+    """A title as a pandoc image description: on one line, its brackets escaped.
+
+    The title is the author's markdown, so its own escapes and code spans stay
+    as written; an unescaped bracket would end the description early.
+    """
+    return re.sub(r"(?<!\\)([\[\]])", r"\\\1", " ".join(text.split()))
+
+
+def _image_replacement(
+    block: DiagramBlock,
+    asset: RenderedAsset,
+    size: Tuple[float, float] | None = None,
+    *,
+    opens_section: bool = True,
+    closes_section: bool = True,
+) -> List[str]:
+    """A pandoc image reference, captioned with the diagram's title.
+
+    Sized to the DOCX text column, so it cannot overflow it. A drawing the
+    template would give a landscape page (`landscape.goes_landscape`) gets a
+    landscape section of its own instead: a section break before the image, and
+    one after its caption that makes the section landscape. The image is sized to
+    the landscape text area, which pandoc caps at the portrait column;
+    `landscape.fit_landscape_sections` enlarges it in the written DOCX. A wide
+    figure that continues the landscape section of the one before it opens no
+    section, and one the next figure continues closes none.
 
     An absolute POSIX-style path, because pandoc resolves a relative image path
     against its working directory rather than against the input file, and the input
     here is a rewritten copy in a temporary directory.
     """
-    return [
-        "",
-        f"![{block.alt_text}]({asset.path.resolve().as_posix()})"
-        f"{{ width={DOCX_IMAGE_WIDTH_IN}in }}",
-        "",
-    ]
+    path = asset.path.resolve().as_posix()
+    caption = _caption_markdown(block.caption)
+    if size is None or not landscape.goes_landscape(*size):
+        return ["", f"![{caption}]({path}){{ width={DOCX_IMAGE_WIDTH_IN}in }}", ""]
+    width_in, _ = landscape.landscape_image_size_in(size)
+    replacement = ["", f"![{caption}]({path}){{ width={width_in:.2f}in }}", ""]
+    if opens_section:
+        portrait_break = landscape.section_break_openxml(landscape.PORTRAIT_PAGE)
+        replacement[:0] = _raw_block("openxml", portrait_break)
+    if closes_section:
+        replacement += _raw_block(
+            "openxml", landscape.section_break_openxml(landscape.LANDSCAPE_PAGE)
+        )
+    return replacement
