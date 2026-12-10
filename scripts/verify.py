@@ -599,30 +599,35 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
     lines: List[str] = []
     cells_checked = 0
     cells_split = 0
+    code_checked = 0
     for record in records:
         missing = [m for m in brand_markers if not record["markers"].get(m)]
         cells = record["table_cells"]
+        code = record["code_lines"]
         lines.append(
             f"{record['name']:44s} {record['kb']:>8.1f} KB {record['pages']:>3d} pages "
             f"furniture={'yes' if record['page_furniture'] else 'NO'}"
             + (
                 f" cells={cells['cells'] - len(cells['missing'])}/{cells['cells']}"
                 + (f" split={len(cells['split'])}" if cells["split"] else "")
-                if cells is not None
-                else " cells=unchecked"
+                + f" code={code['lines'] - len(code['missing'])}/{code['lines']}"
+                if cells is not None and code is not None
+                else " cells=unchecked code=unchecked"
             )
+            + (f" blank={','.join(map(str, record['blank_pages']))}" if record["blank_pages"] else "")
             + (f" diagram-source={','.join(record['diagram_source'])}" if record["diagram_source"] else "")
         )
-        if cells is None:
+        if cells is None or code is None:
             # The HTML export is the text the PDF engine was given; without it
-            # there is nothing to hold the PDF's tables against.
+            # there is nothing to hold the PDF's tables and code against.
             problems.append(
                 f"{record['name']}: no {check_pdf_quality.html_export_for(Path(record['name'])).name} "
-                "beside it, so its table cells cannot be checked against the PDF"
+                "beside it, so its table cells and code blocks cannot be checked against the PDF"
             )
         else:
             cells_checked += cells["cells"]
             cells_split += len(cells["split"])
+            code_checked += code["lines"]
             # paged.js drops table rows, and lines of rows, at page breaks. The
             # brand, the contents and the footer all survive that, so without
             # this a PDF missing part of a table passes every other check.
@@ -630,6 +635,27 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
                 problems.append(
                     f"{record['name']}: table cell missing from the PDF: {cell[:100]!r}"
                 )
+            # A code block taller than a page lost its lower part the same
+            # quiet way: cut off at the bottom of the page it was put on.
+            for line in code["missing"]:
+                problems.append(
+                    f"{record['name']}: code line missing from the PDF: {line[:100]!r}"
+                )
+            # paged.js carries a highlighted block onto the next page without
+            # the newlines between its lines, and prints twice a block it could
+            # not place. Every word is still there; only these see it.
+            for line in code["joined"]:
+                problems.append(
+                    f"{record['name']}: code line run together with the one before it: {line[:100]!r}"
+                )
+            for text in record["repeated"] or []:
+                problems.append(
+                    f"{record['name']}: printed more often than the HTML export has it: {text[:100]!r}"
+                )
+        for number in record["blank_pages"]:
+            problems.append(
+                f"{record['name']}: page {number} is blank: it prints only the running header and footer"
+            )
         if missing:
             problems.append(f"{record['name']}: missing {', '.join(missing)}")
         if not record["page_furniture"]:
@@ -663,8 +689,9 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
         status=STATUS_OK,
         summary=(
             f"{len(records)} PDF(s), {pages} pages, branding and page furniture present, "
-            f"all {cells_checked} table cell(s) of the HTML exports in the PDFs{split_note}, "
-            "no diagram source printed as text"
+            f"all {cells_checked} table cell(s){split_note} and {code_checked} code line(s) "
+            "of the HTML exports in the PDFs, each code line on its own, nothing printed twice, "
+            "no blank page, no diagram source printed as text"
         ),
         details=lines,
     )
@@ -765,6 +792,11 @@ def exit_code_for(results: Sequence[PhaseResult]) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Problems quote document text. Escape what the console cannot encode (a
+    # redirected Windows console is cp1252, which has no arrow) rather than
+    # lose the report, and the --json record after it, to UnicodeEncodeError.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(
         prog="python scripts/verify.py",
         description=__doc__,
