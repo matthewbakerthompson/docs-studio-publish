@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .approval_rules import ApprovalRules, ApprovalRulesError, parse_approval
 from .yamlish import YamlError, as_bool, loads
 
 CONFIG_NAME = "governance.yaml"
@@ -49,6 +50,8 @@ DEFAULT_PATHS: Dict[str, str] = {
     "register": "register",
     # A board's sign-offs, one file each, committed beside the register.
     "signoffs": "register/signoffs",
+    # Written once by `signoff baseline`: the text each record had when approval kinds began.
+    "baseline": "register/baseline.v1.json",
     "out": "artifacts/governance",
 }
 
@@ -95,6 +98,9 @@ class Config:
     #: The governed statuses a record holds only with a board sign-off on
     #: its present text (`approval: require: Adopted`); none by default.
     signoff_required: frozenset = frozenset()
+    #: The whole `approval:` block: the kinds of sign-off each status needs,
+    #: and what counts as a record's requirements.
+    approval: ApprovalRules = field(default_factory=ApprovalRules)
     #: Where the settings came from: the file, the older config, or defaults.
     source: str = "defaults"
 
@@ -144,25 +150,11 @@ def _merge(base: Dict[str, Any], extra: Any, where: str) -> Dict[str, Any]:
     return out
 
 
-def _required(approval: Any) -> frozenset:
-    from .lifecycle import VOCABULARY
-    if approval in (None, ""):
-        return frozenset()
-    if not isinstance(approval, dict) or set(approval) - {"require"}:
-        raise ConfigError("%s: approval takes require: a governed status, or a list of them" % CONFIG_NAME)
-    value = approval.get("require")
-    words = value if isinstance(value, list) else [value]
-    out = set()
-    for word in words:
-        text = str(word or "").strip()
-        if text.lower() in ("", "none", "false", "no"):
-            continue
-        match = [v for v in VOCABULARY if v.lower() == text.lower()]
-        if not match:
-            raise ConfigError("%s: approval requires %r, which is not a governed status (%s)" % (
-                CONFIG_NAME, text, ", ".join(VOCABULARY)))
-        out.add(match[0])
-    return frozenset(out)
+def _approval(value: Any) -> ApprovalRules:
+    try:
+        return parse_approval(value, CONFIG_NAME)
+    except ApprovalRulesError as exc:
+        raise ConfigError(str(exc)) from None
 
 
 def load_config(root: Path) -> Config:
@@ -189,6 +181,7 @@ def load_config(root: Path) -> Config:
         status_map = lifecycle.get("map") or {}
         if not isinstance(status_map, dict):
             raise ConfigError("%s: lifecycle.map is a mapping of authored status to governed status" % CONFIG_NAME)
+        approval = _approval(data.get("approval"))
         return Config(
             root=root,
             name=str(data.get("name") or "Architecture governance"),
@@ -201,7 +194,8 @@ def load_config(root: Path) -> Config:
             estate=str(data.get("estate") or ""),
             charts=_merge({}, data.get("charts"), "charts"),
             new=_merge({}, data.get("new"), "new"),
-            signoff_required=_required(data.get("approval")),
+            signoff_required=frozenset(approval.require),
+            approval=approval,
             source=CONFIG_NAME,
         )
     legacy = root / LEGACY_CONFIG
@@ -260,7 +254,11 @@ def config_text(name: str, organization: str) -> str:
         "",
         "# A board's decision is recorded with `terrane-governance signoff record` and",
         "# binds to the text it approved. Name the statuses a record holds only with",
-        "# one: `require: Adopted` holds every Adopted record to a sign-off.",
+        "# one: `require: Adopted` holds every Adopted record to a board sign-off.",
+        "# Or name the kinds each status needs (editorial, adoption_review, board):",
+        "#   require:",
+        "#     Proposed: [editorial, adoption_review]",
+        "#     Adopted: [editorial, adoption_review, board]",
         "approval:",
         "  require: none",
         "",

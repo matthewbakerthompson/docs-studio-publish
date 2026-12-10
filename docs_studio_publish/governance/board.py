@@ -15,12 +15,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
+from .baseline import Baseline, BaselineError, read_baseline, unsigned, write_baseline
 from .config import Config, load_config
 from .content import Corpus, read_corpus
 from .findings import Finding
+from .fingerprints import requirements_digest
 from .index import build_index, check_index, counts_line, write_index
 from .lifecycle import Status, resolve
-from .signoffs import Book, Standing, approval_digest, read_book, standing
+from .signoffs import Book, Standing, approval_digest, legacy_digest, on_text, read_book, standing
 from .singlesource import Resolver, relation_values
 
 
@@ -30,12 +32,19 @@ class Board:
     corpus: Corpus
     date: str
     digests: Dict[str, str]
+    #: Each record's fingerprint over only what it requires.
+    requirements: Dict[str, str]
     signoffs: Book
     standings: Dict[str, Standing]
     statuses: Dict[str, Status]
     commit: str = ""
+    #: What the baseline file says; empty where there is none or it did not read.
+    baseline: Baseline = field(default_factory=lambda: Baseline(None))
     #: The errors a record has, which a board does not sign off over.
     findings: List[Finding] = field(default_factory=list)
+    #: Each record with a `governance-signoff/1` file: its legacy digest, the
+    #: one those files bind to (`signoffs.legacy_digest`).
+    legacy: Dict[str, str] = field(default_factory=dict)
 
 
 def source_commit(root: Path) -> str:
@@ -52,14 +61,35 @@ def prepare(root: Path, date: Optional[str] = None, findings: Iterable[Finding] 
     date = date or dt.date.today().isoformat()
     on = dt.date.fromisoformat(date)
     corpus = read_corpus(config)
-    neutral = Resolver(config, date, relation_values(corpus), neutral=True)
-    digests = {r.id: approval_digest(r, neutral.resolve(r).text) for r in corpus.all()}
+    relations = relation_values(corpus)
+    neutral = Resolver(config, date, relations, neutral=True)
+    texts = {r.id: neutral.resolve(r).text for r in corpus.all()}
+    # `derive` writes a standard's framework references only from a catalog.
+    references = config.path("references")
+    catalog = references is not None and references.is_file()
+    digests = {r.id: approval_digest(r, texts[r.id], catalog) for r in corpus.all()}
+    requirements = {r.id: requirements_digest(r, texts[r.id], config.approval.parts_for(r.kind), catalog)
+                    for r in corpus.all()}
     book = read_book(config, digests)
+    baseline = read_baseline(config, digests)
+    # A format 1 file binds to the digest as it was taken before kinds; it is
+    # worked out only for the records that have one.
+    older = sorted({s.record for s in book.signoffs if not s.is_v2})
+    legacy: Dict[str, str] = {}
+    if older:
+        before = Resolver(config, date, relations, neutral=True, settings_as_names=False)
+        legacy = {rid: legacy_digest(corpus.get(rid), before.resolve(corpus.get(rid)).text) for rid in older}
+
+    def stand(rid, digest):
+        entry = baseline.records.get(rid)
+        return standing(book, rid, digest, on, entry.sha256 if entry else "",
+                        config.approval.needed_kinds(entry.status) if entry else (), legacy=legacy.get(rid, ""),
+                        requirements=requirements[rid], baseline_status=entry.status if entry else "")
     return Board(
-        config=config, corpus=corpus, date=date, digests=digests, signoffs=book,
-        standings={rid: standing(book, rid, digest, on) for rid, digest in digests.items()},
+        config=config, corpus=corpus, date=date, digests=digests, requirements=requirements, signoffs=book,
+        standings={rid: stand(rid, digest) for rid, digest in digests.items()},
         statuses={r.id: resolve(r.status, config.lifecycle) for r in corpus.all()},
-        commit=source_commit(Path(root)), findings=list(findings),
+        commit=source_commit(Path(root)), findings=list(findings), baseline=baseline, legacy=legacy,
     )
 
 
@@ -94,26 +124,53 @@ def record_errors(root: Path) -> List[Finding]:
     policy = GovernancePolicy.from_mapping(cfg.get("governance"))
     report = evaluate_model_quality(model, policy)
     return [Finding(f.code, "error", f.entity_id, f.message) for f in report.errors
-            if f.code != "adopted_signoff_missing"]
+            if f.code not in ("adopted_signoff_missing", "signoff_missing")]
 
 
-def _line(s, digest: str) -> str:
+def _check_adoption(state: Board, record_id: str, reference: str) -> None:
+    """Under rules that ask for an adoption review, ARB adopts the text its
+    submission's reviewer approved: a baseline text whose entry carries the
+    adoption review, or one a live adoption_review sign-off on this reference
+    covers."""
+    from .signoffs import SignoffError, _covering
+
+    if "adoption_review" not in state.config.approval.needed_kinds("Adopted"):
+        return
+    digest = state.digests.get(record_id)
+    if digest is None:
+        return
+    if "adoption_review" in state.standings[record_id].baseline_kinds:
+        return
+    on = dt.date.fromisoformat(state.date)
+    live = [s for s in state.signoffs.of(record_id)
+            if dt.date.fromisoformat(s.decided) <= on and not s.revoked]
+    reference = reference.strip()
+    if any(s.kind == "adoption_review" and str(s.data.get("reference") or "").strip() == reference
+           for s in _covering(live, digest, on, state.requirements[record_id],
+                              legacy=state.legacy.get(record_id, ""))):
+        return
+    raise SignoffError("%s's present text is not the text its submission %s was approved on; take the later "
+                       "submission to the board" % (record_id, reference))
+
+
+def _line(s, digest: str, legacy: str = "") -> str:
     from .signoffs import DECISION_WORDS
 
     if s.revoked:
         state = "revoked %s" % str(s.revoked.get("at") or "")[:10]
-    elif s.digest == digest:
+    elif on_text(s, digest, legacy):
         state = "this text"
     else:
         state = "an earlier text"
-    return "  %s  %-24s %s  %s, by %s  [%s]" % (s.id, DECISION_WORDS.get(s.decision, s.decision), s.decided,
-                                                 s.board, ", ".join(s.decided_by), state)
+    return "  %s  %-24s %-15s %s  %s, by %s  [%s]" % (s.id, DECISION_WORDS.get(s.decision, s.decision), s.kind,
+                                                      s.decided, s.board, ", ".join(s.decided_by), state)
 
 
 def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[str] = None, decision: str = "approved",
                    board: str = "", by: str = "", decided: str = "", reference: str = "", evidence: str = "",
                    no_chair: bool = False, conditions: str = "", expires: str = "", adopt: bool = False,
-                   reason: str = "", at: Optional[str] = None) -> Dict[str, object]:
+                   reason: str = "", at: Optional[str] = None, kind: str = "board",
+                   amends: str = "") -> Dict[str, object]:
     """Record, revoke or list a board's decisions, as terrane-governance's
     `signoff` command did, on this toolchain's checks."""
     from .content import read_corpus as reread
@@ -127,9 +184,15 @@ def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[
                 return {"ok": False, "exit_code": 2, "report": ["error: name the record the board decided on"]}
             if adopt and decision not in ("approved", "approved_with_conditions"):
                 return {"ok": False, "exit_code": 2, "report": ["error: --adopt goes with an approval, not with %s" % decision]}
+            if adopt and kind != "board":
+                return {"ok": False, "exit_code": 2, "report": [
+                    "error: --adopt goes with a board sign-off, not with %s: only the board adopts a record" % kind]}
             state = prepare(root, date, record_errors(root))
+            if adopt:
+                _check_adoption(state, target, reference)
             s = record_signoff(state, target, decision, board, by.split(","), decided, reference, evidence,
-                               chair_approved=not no_chair, conditions=conditions.split(";"), expires=expires, at=at)
+                               chair_approved=not no_chair, conditions=conditions.split(";"), expires=expires, at=at,
+                               kind=kind, amends=amends)
             lines += ["recorded %s: %s on %s's present text (%s)" % (s.id, s.decision, s.record, s.digest[:12]),
                       "  %s" % state.config.rel(s.path)]
             if adopt:
@@ -151,22 +214,42 @@ def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[
             return {"ok": True, "exit_code": 0, "report": [
                 "%s: %s" % (s.id, "revoked" if key == "revoked" else "its conditions are met"),
                 "%s: %s" % (s.record, describe(after.standings[s.record]))]}
+        if action == "baseline":
+            state = prepare(root, date)
+            path = write_baseline(state)
+            taken = len(unsigned(state))
+            left = len(state.digests) - taken
+            return {"ok": True, "exit_code": 0, "report": [
+                "wrote %s: %d records" % (state.config.rel(path), taken)
+                + ("; %d with sign-offs left out" % left if left else "")]}
         if action == "list":
             state = prepare(root, date)
             if target and state.corpus.get(target) is None:
                 return {"ok": False, "exit_code": 2, "report": ["error: no record %s" % target]}
-            quiet = 0
+            quiet = exempt = bare = 0
             for rid in ([target] if target else sorted(state.digests)):
                 st = state.standings[rid]
-                if st.state == "none" and not target:
-                    quiet += 1
+                if st.state in ("none", "baseline") and not target:
+                    if st.state == "none":
+                        quiet += 1
+                    elif st.baseline_kinds:
+                        exempt += 1
+                    else:
+                        bare += 1
                     continue
                 lines.append("%s  %s  %s" % (rid, state.statuses[rid].governed, describe(st)))
-                lines += [_line(s, state.digests[rid]) for s in state.signoffs.of(rid)]
+                lines += [_line(s, state.digests[rid], state.legacy.get(rid, "")) for s in state.signoffs.of(rid)]
             if quiet:
                 lines.append("%d other record%s with no sign-off" % (quiet, "" if quiet == 1 else "s"))
+            if exempt:
+                lines.append("%d other record%s approved before this register, covered by the baseline until "
+                             "the text changes" % (exempt, "" if exempt == 1 else "s"))
+            if bare:
+                lines.append("%d other record%s in the baseline covering no sign-off (baselined at a status that "
+                             "needed none)" % (bare, "" if bare == 1 else "s"))
             problems = ["error: %s" % message for _, message in state.signoffs.problems]
+            problems += ["error: %s" % message for message in state.baseline.problems]
             return {"ok": not problems, "exit_code": 1 if problems else 0, "report": lines + problems}
-    except SignoffError as exc:
+    except (SignoffError, BaselineError) as exc:
         return {"ok": False, "exit_code": 1, "report": lines + ["error: %s" % exc]}
     return {"ok": False, "exit_code": 2, "report": ["error: no action %r" % action]}

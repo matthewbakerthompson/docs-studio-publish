@@ -179,8 +179,26 @@ def evaluate_model_quality(
     _check_policy_anchors(model, report)
     _check_status_declarations(model, report, active_policy)
     _check_adopted_content(model, report, active_policy)
+    _check_status_signoffs(model, report, active_policy)
+    _check_signoff_register(model, report)
     report.adoption = adoption_summary(model, active_policy)
     return report
+
+
+def _check_signoff_register(model: Dict[str, Any], report: QualityReport) -> None:
+    """A sign-off file or a baseline that does not read is an error: it
+    approves nothing and exempts nothing, and a register nobody can read is
+    not evidence of anything (`record_governance.REGISTER_PROBLEMS`)."""
+    for message in model.get("signoff_register_problems") or []:
+        report.findings.append(
+            QualityFinding(
+                SEVERITY_ERROR,
+                "signoff_register_invalid",
+                "signoffs",
+                "signoffs",
+                f"The sign-off register does not read: {message}. It approves and exempts nothing until it is fixed.",
+            )
+        )
 
 
 def _check_identity(model: Dict[str, Any], report: QualityReport) -> None:
@@ -426,6 +444,32 @@ def _check_status_declarations(
             )
 
 
+def _missing_kinds(signoff: Mapping[str, Any], needed: Sequence[str]) -> List[str]:
+    """The kinds of sign-off a record still lacks on its present text."""
+    if "kinds" in signoff:
+        covered = {str(k) for k in signoff.get("kinds") or []}
+    else:
+        covered = {"board"} if signoff.get("state") == "approved" else set()
+    return [k for k in needed if k not in covered]
+
+
+def _signoff_gap(signoff: Mapping[str, Any], needed: Sequence[str], missing: Sequence[str]) -> str:
+    """Which of the needed kinds the present text has and which it lacks, and
+    what the latest sign-off says where that explains the gap. A sign-off
+    names its kind: the latest decision may be an editor's, not the board's."""
+    covered = [k for k in needed if k not in missing]
+    sid, kind = signoff.get("id"), signoff.get("kind") or "board"
+    why = {
+        "incomplete": f"the latest sign-off on this text ({sid}, {kind}) is not in force: "
+        + "; ".join(signoff.get("issues") or []),
+        "declined": f"the latest decision on this text ({sid}, {kind}) was {signoff.get('decision')}",
+        "stale": f"what was approved ({sid}) is an earlier text; record sign-offs on this text, or put it back",
+        "revoked": f"the approval of this text ({sid}) was revoked",
+    }.get(str(signoff.get("state") or ""), "")
+    return (f"covered: {', '.join(covered) or 'none'}; missing: {', '.join(missing)}"
+            + (f". {why[0].upper()}{why[1:]}" if why else "") + ".")
+
+
 def _adoption_defects(
     entity: Mapping[str, Any], collection: str, policy: GovernancePolicy
 ) -> List[Tuple[str, str]]:
@@ -503,22 +547,21 @@ def _adoption_defects(
             )
         )
 
-    if policy.requires_signoff(policy.adopted_status):
+    status = resolve_entity_status(entity, policy).status
+    # An in-force record answers for its own status (held to the adopted
+    # status's kinds where the rules do not name it); any other, for the bar
+    # it would meet to be Adopted.
+    in_force = status in (policy.adopted_status, STATUS_DEPRECATED)
+    needed = policy.needed_kinds(status if in_force else policy.adopted_status)
+    if needed:
         signoff = entity.get("signoff") if isinstance(entity.get("signoff"), Mapping) else {}
-        if signoff.get("state") != "approved":
-            why = {
-                "incomplete": f"the board's approval ({signoff.get('id')}) is not in force: "
-                + "; ".join(signoff.get("issues") or []),
-                "declined": f"the board's last decision ({signoff.get('id')}) was {signoff.get('decision')}",
-                "stale": f"the board approved an earlier text ({signoff.get('id')}); record a sign-off on this "
-                "text, or put it back",
-                "revoked": f"the board's approval ({signoff.get('id')}) was revoked",
-            }.get(str(signoff.get("state") or ""), "no board sign-off is on file")
+        missing = _missing_kinds(signoff, needed)
+        if missing:
             defects.append(
                 (
                     "adopted_signoff_missing",
-                    f"{entity_id} needs a board sign-off to be in force "
-                    f"(governance.yaml approval.require), and {why}.",
+                    f"{entity_id} needs {', '.join(needed)} sign-off(s) on its present text to be in force "
+                    f"(governance.yaml approval.require); {_signoff_gap(signoff, needed, missing)}",
                 )
             )
 
@@ -632,6 +675,37 @@ def _check_adopted_content(
             for code, message in _adoption_defects(entity, collection, policy):
                 report.findings.append(
                     QualityFinding(SEVERITY_ERROR, code, collection, entity_id, message)
+                )
+
+
+def _check_status_signoffs(
+    model: Dict[str, Any], report: QualityReport, policy: GovernancePolicy
+) -> None:
+    """A status other than the in-force ones can need sign-offs too (the
+    mapping form of `approval.require`): its records show them on their
+    present text."""
+    for collection in ENTITY_COLLECTIONS:
+        for entity in model.get(collection, []):
+            if not isinstance(entity, dict):
+                continue
+            status = resolve_entity_status(entity, policy).status
+            if status in (policy.adopted_status, STATUS_DEPRECATED):
+                continue  # held to the adoption bar above
+            needed = policy.needed_kinds(status)
+            signoff = entity.get("signoff") if isinstance(entity.get("signoff"), Mapping) else {}
+            missing = _missing_kinds(signoff, needed) if needed else []
+            if missing:
+                entity_id = _text(entity, "id") or "<no id>"
+                report.findings.append(
+                    QualityFinding(
+                        SEVERITY_ERROR,
+                        "signoff_missing",
+                        collection,
+                        entity_id,
+                        f"{entity_id} is {status}, and {status} records need {', '.join(needed)} "
+                        "sign-off(s) on their present text (governance.yaml approval.require); "
+                        + _signoff_gap(signoff, needed, missing),
+                    )
                 )
 
 
