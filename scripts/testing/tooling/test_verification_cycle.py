@@ -581,7 +581,7 @@ health endpoints, SLOs and the error budget policy.</td></tr>
 # capitals (export.css sets `text-transform: uppercase` on it), each cell's text
 # wrapped onto lines of its own, and the running header and footer around it.
 EVIDENCE_PAGE = (
-    "ArchPort | Enterprise Architecture\n"
+    "<YOUR_ORG> | Enterprise Architecture\n"
     "Prose before the table names Claim too.\n"
     "ARTIFACT WHAT IT MUST SHOW\n"
     "Claim Section 8 completed: tier and\nowners, health endpoints, SLOs and\n"
@@ -675,7 +675,7 @@ class TableCellPresenceTests(unittest.TestCase):
 
     def test_a_row_split_over_a_page_break_is_present_and_reported_as_split(self):
         first, second = EVIDENCE_PAGE.split("known sharp edges and the\n")
-        result = self.check([first + "known sharp edges and the\n3 of 4 CONFIDENTIAL", "ArchPort\n" + second])
+        result = self.check([first + "known sharp edges and the\n3 of 4 CONFIDENTIAL", "<YOUR_ORG>\n" + second])
         self.assertEqual(result["missing"], [])
         self.assertEqual(
             result["split"],
@@ -796,7 +796,7 @@ Vendor Name:       ____________________</code></pre>
 # What pypdf extracts from a page holding CODE_EXPORT: the running header and
 # footer first, indentation gone, a long line wrapped.
 CODE_PAGE = (
-    "ArchPort | Enterprise Architecture\n"
+    "<YOUR_ORG> | Enterprise Architecture\n"
     "9 of 16 CONFIDENTIAL\n"
     "Machine-readable checks\n"
     "checks:\n"
@@ -866,14 +866,14 @@ class CodeLinePresenceTests(unittest.TestCase):
 
     def test_a_block_that_runs_over_a_page_break_is_all_there(self):
         first, second = CODE_PAGE.split("-id: PAT-006.C04\n")
-        pages = [first, "ArchPort | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n-id: PAT-006.C04\n" + second]
+        pages = [first, "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n-id: PAT-006.C04\n" + second]
         result = self.check(pages)
         self.assertEqual(result["missing"], [])
         self.assertEqual(result["joined"], [])
 
     def test_a_wrapped_line_split_over_a_page_break_is_there(self):
         first, second = CODE_PAGE.split("and deletion terms\n")
-        pages = [first, "ArchPort | Enterprise Architecture\n10 of 16 CONFIDENTIAL\nand deletion terms\n" + second]
+        pages = [first, "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\nand deletion terms\n" + second]
         result = self.check(pages)
         self.assertEqual(result["missing"], [])
         self.assertEqual(result["joined"], [])
@@ -886,7 +886,7 @@ class CodeLinePresenceTests(unittest.TestCase):
         # newlines between its lines, which then ran on as one paragraph.
         first = CODE_PAGE.split("title: Regulated")[0]
         second = (
-            "ArchPort | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n"
+            "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n"
             "title: Regulated data has a DPA and data return and deletion terms -id:\n"
             "PAT-006.C04 title: Security terms are attested as executed\n"
             "VENDOR RISK ASSESSMENT CHECKLIST\n"
@@ -963,7 +963,7 @@ class RepeatedTextTests(unittest.TestCase):
 
 def furnished(number: int, body: str = "") -> str:
     """A page as pypdf extracts it: running header and footer, then the body."""
-    return f"ArchPort | Enterprise Architecture\n{number} of 5 CONFIDENTIAL\n{body}"
+    return f"<YOUR_ORG> | Enterprise Architecture\n{number} of 5 CONFIDENTIAL\n{body}"
 
 
 class BlankPageTests(unittest.TestCase):
@@ -990,7 +990,7 @@ class BlankPageTests(unittest.TestCase):
             "Table of Contents",
             furnished(2, "Problem"),
             furnished(3, "Context"),
-            "ArchPort | Enterprise Architecture\n4 of 5 CO N F I D E N T I A L\n",
+            "<YOUR_ORG> | Enterprise Architecture\n4 of 5 CO N F I D E N T I A L\n",
             furnished(5, "Checks"),
         ]
         self.assertEqual(PDFCHECK.blank_pages(pages), [4])
@@ -1033,7 +1033,7 @@ class CodeAndBlankPagePhaseTests(unittest.TestCase):
         self.assertIn("PAT-006.C04", problems[0])
 
     def test_a_pdf_with_a_blank_page_fails_and_names_the_page(self):
-        header = "ArchPort | Enterprise Architecture\n"
+        header = "<YOUR_ORG> | Enterprise Architecture\n"
         result = self.run_phase(
             [self.COVER, header + "2 of 4 CONFIDENTIAL\nMachine-readable checks", header + "3 of 4 CONFIDENTIAL",
              CODE_PAGE.replace("9 of 16", "4 of 4")]
@@ -1055,7 +1055,7 @@ class CodeAndBlankPagePhaseTests(unittest.TestCase):
         self.assertIn("PAT-006.C04", problems[0])
 
     def test_a_pdf_that_printed_a_code_block_twice_fails_and_names_its_lines(self):
-        between = "ArchPort | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n8) Operational considerations"
+        between = "<YOUR_ORG> | Enterprise Architecture\n10 of 16 CONFIDENTIAL\n8) Operational considerations"
         result = self.run_phase([self.COVER, CODE_PAGE, between, CODE_PAGE.replace("9 of 16", "11 of 16")])
         self.assertEqual(result.status, VERIFY.STATUS_FAILED)
         problems = [d for d in result.details if "more often" in d]
@@ -1084,7 +1084,7 @@ class ReportEncodingTests(unittest.TestCase):
     """
 
     ARROW_EXPORT = "<pre><code>reconcile: inventory → register\nowner: platform team</code></pre>"
-    ARROW_PAGES = ["cover\nTable of Contents\nAPP-01", "ArchPort\n2 of 2 CONFIDENTIAL\nowner: platform team"]
+    ARROW_PAGES = ["cover\nTable of Contents\nAPP-01", "<YOUR_ORG>\n2 of 2 CONFIDENTIAL\nowner: platform team"]
 
     def documents(self) -> Path:
         tmp = tempfile.TemporaryDirectory()
@@ -1112,7 +1112,7 @@ class ReportEncodingTests(unittest.TestCase):
         out = self.cp1252_stdout()
         with mock.patch.object(VERIFY, "locate", return_value=documents), \
              mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
-             mock.patch.object(VERIFY, "brand_markers_for", return_value=("ArchPort",)), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=("<YOUR_ORG>",)), \
              contextlib.redirect_stdout(out):
             code = VERIFY.main(["--only", "pdf"])
         out.flush()
@@ -1151,7 +1151,7 @@ RECORD_PRINTED = [
 
 # The page pypdf extracts from it: no header row.
 RECORD_PAGE = (
-    "ArchPort | Enterprise Architecture\n"
+    "<YOUR_ORG> | Enterprise Architecture\n"
     "Vendor name Acme Payments Ltd\n"
     "Risk tier Critical\n"
     "2 of 2 CONFIDENTIAL"
@@ -1226,7 +1226,7 @@ class PrintedCellsBrowserTests(unittest.TestCase):
         PDFCHECK.html_export_for(pdf).write_text(RECORD_EXPORT, encoding="utf-8")
         completed = subprocess.run(
             [sys.executable, str(REPO_ROOT / "scripts/tools/check_pdf_quality.py"), str(documents),
-             "--markers", "ArchPort", "--corpus-markers"],
+             "--markers", "<YOUR_ORG>", "--corpus-markers"],
             capture_output=True, text=True, cwd=tmp.name, timeout=300,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
