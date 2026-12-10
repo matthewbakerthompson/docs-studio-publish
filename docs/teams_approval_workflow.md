@@ -12,6 +12,14 @@ changes: how a change is detected, who approves it, how the approval is bound to
 the content it was granted for, and how the publishing build on `main` spends
 that approval instead of asking for another one.
 
+> **Planned.** The Word intake design (on the `feature/word-intake` branch)
+> moves the approval of record text to SharePoint and Teams. This gate would
+> then pass without a person when verified sign-offs cover every record a
+> change touches, and ask the approver group only for changes outside record
+> text: branding, templates, pipelines, settings. Nothing in this runbook
+> changes until that is built. The planned path is drawn in
+> [`diagrams/system/`](diagrams/system/README.md).
+
 ## What changed, and why
 
 The approval decision used to be a Microsoft Teams approval run by a Power

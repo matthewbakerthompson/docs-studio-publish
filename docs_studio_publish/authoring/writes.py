@@ -1,9 +1,9 @@
 """The write path, and the three verdicts that make it safe to have one.
 
-ArchPort's `POST /api/docs/file` was twenty lines: an extension allowlist, a path
-check, and `write_text`. Its governance guard lived in the browser, so a direct
-POST went round it. This module is the replacement, and the reason phase 2 is the
-phase that justifies the project.
+A write route that is an extension allowlist, a path check and `write_text`,
+with its governance guard in the browser, lets a direct POST go round the
+guard. This module is the alternative, and the reason phase 2 is the phase
+that justifies the project.
 
 The design question a write path in a governance repository has to answer is
 that a draft which is not yet valid must stay saveable -- or authoring is
@@ -82,8 +82,7 @@ from . import frontmatter
 from .roots import relative_to_repo, resolve_write_path
 
 # The largest file this surface will write. Generous against the corpus -- the
-# longest standard is a few tens of kilobytes -- and finite, which ArchPort's
-# handler was not.
+# longest standard is a few tens of kilobytes -- and finite.
 MAX_FILE_BYTES = 512 * 1024
 
 VERDICT_SAVED = "saved"

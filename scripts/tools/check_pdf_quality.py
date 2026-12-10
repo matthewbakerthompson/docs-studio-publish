@@ -57,8 +57,11 @@ if str(TOOLCHAIN_ROOT) not in sys.path:
 
 # Chosen so a missing stylesheet, a missing table of contents and a missing
 # running footer each fail a distinct check rather than all showing up as
-# "smaller file". Every document must carry all three.
-DEFAULT_MARKERS = ("ArchPort", "Table of Contents", "CONFIDENTIAL")
+# "smaller file". Every document must carry all three. The brand is the
+# placeholder the default templates print on the cover and in the footer; a
+# governance repository that brands its exports names its organization instead.
+DEFAULT_BRAND_MARKER = "<YOUR_ORG>"
+DEFAULT_MARKERS = (DEFAULT_BRAND_MARKER, "Table of Contents", "CONFIDENTIAL")
 
 # Content that proves the catalog body survived. Required of the set rather than
 # of each document, because a template does not contain a principle id and

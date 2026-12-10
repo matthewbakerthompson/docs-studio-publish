@@ -570,7 +570,8 @@ def brand_markers_for(governance_root: Path | None) -> Tuple[str, ...]:
     manifest = load_manifest(governance_root)
     if not manifest.rel("export_templates") or not manifest.organization:
         return markers
-    return tuple(manifest.organization if m == "ArchPort" else m for m in markers)
+    brand = check_pdf_quality.DEFAULT_BRAND_MARKER
+    return tuple(manifest.organization if m == brand else m for m in markers)
 
 
 def phase_pdf(args: argparse.Namespace) -> PhaseResult:

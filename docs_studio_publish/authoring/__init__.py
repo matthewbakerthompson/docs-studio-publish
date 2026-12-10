@@ -1,6 +1,6 @@
 """The local authoring surface: browse the corpus, and fix what blocks adoption.
 
-`docs/plans/docs_studio_editor_extraction.md` phases 1 and 2. Phase 1 showed the
+Built in two phases. Phase 1 showed the
 corpus, one document's text and the adoption position of every entity in one
 place -- the one thing `docs-studio-publish quality --adoption-report` cannot do,
 because a terminal cannot show a standard and its blockers side by side while
@@ -10,12 +10,12 @@ leaving the tool.
 **The primary editing surface is a form over the model's fields, not a pane of
 prose.** In this repository the frontmatter *is* the model:
 `parsing.parse_standard_file` reads thirteen fields out of it and only
-`statement` and `statement_items` out of the body. ArchPort's 2,269-line editor
-could not change a single frontmatter key, which is why it was not ported, and
-building a prose editor here would reintroduce exactly that limitation.
+`statement` and `statement_items` out of the body. A prose editor cannot change
+a single frontmatter key, so it would edit everything except what the build
+reads.
 
-Four properties are the whole design, and each is a decision the plan argued for
-rather than a convenience:
+Four properties are the whole design, and each is a decision rather than a
+convenience:
 
 * **One way to write, and it writes warnings but never errors.** `POST
   /api/file` is the only write route and `writes.save_document` is the only

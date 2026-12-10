@@ -39,7 +39,7 @@ REPO_ROOT = corpus_root() or missing_root()
 def setUpModule():
     require_corpus()
 
-# Keys the plan's section 2.2 dropped or deferred. Named here so that adding one
+# Keys left out of the browsable roots, or deferred. Named here so that adding one
 # back is a decision someone takes against a failing test rather than a line in
 # a mapping nobody re-reads.
 NOT_BROWSABLE = (
@@ -80,7 +80,7 @@ class RootsTest(unittest.TestCase):
                 self.assertNotIn(key, keys)
 
     def test_presentation_paths_are_unreachable(self):
-        """The plan's section 8 care point, as a test rather than a consequence.
+        """The presentation files stay out of reach, as a test rather than a consequence.
 
         Every file in `DEFAULT_PRESENTATION_PATHS` decides the appearance of
         every published document. None is under a browsable root, so containment
@@ -266,7 +266,7 @@ class ProjectionTest(unittest.TestCase):
                 self.assertGreater(counted, 0)
 
     def test_both_the_governed_and_the_declared_status_are_carried(self):
-        """The translation the plan calls invisible today, made visible here."""
+        """The status translation, invisible elsewhere, made visible here."""
         translated = [
             entry
             for entry in self.projection.entries

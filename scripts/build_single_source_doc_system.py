@@ -86,7 +86,7 @@ from docs_studio_publish.diagrams import (  # noqa: E402
     rewrite_markdown,
 )
 from docs_studio_publish.errors import ExportToolchainError  # noqa: E402
-from docs_studio_publish.record_governance import RecordGovernance
+from docs_studio_publish.record_governance import REGISTER_PROBLEMS, RecordGovernance
 from docs_studio_publish.governance_repo import (  # noqa: E402
     GovernanceRepoError,
     apply_manifest,
@@ -334,10 +334,11 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
         pat["derived_principles"] = [principle_by_id[pid] for pid in pat["derived_principle_ids"] if pid in principle_by_id]
 
     # Each record's board sign-off and the governance blocks it leaves out,
-    # which the quality gate holds an in-force record to (record_governance).
+    # which the quality gate holds an in-force record to (record_governance),
+    # and what in the sign-off register does not read, which fails the gate.
+    governed: Dict[str, Any] = {"principles": principles, "standards": standards, "patterns": patterns}
     if MANIFEST is not None:
-        RecordGovernance(MANIFEST).attach_all(
-            {"principles": principles, "standards": standards, "patterns": patterns})
+        RecordGovernance(MANIFEST).attach_all(governed)
 
     references = _manifest_rows("references")
     policy_register = _manifest_rows("policy_register")
@@ -349,6 +350,8 @@ def build_model(cfg: Dict[str, Any]) -> Dict[str, Any]:
         registers["policy_register"] = policy_register
     if control_register:
         registers["control_register"] = control_register
+    if governed.get(REGISTER_PROBLEMS):
+        registers[REGISTER_PROBLEMS] = governed[REGISTER_PROBLEMS]
 
     return {
         **registers,
@@ -748,6 +751,49 @@ def resolve_pdf_engine(preferred: str | None = None) -> tuple[str | None, str | 
 PANDOC_TIMEOUT_SECONDS = 300
 PDF_ENGINE_TIMEOUT_SECONDS = 300
 
+# The markdown dialect source documents are read in: pandoc's own, plus one
+# extension. The corpus writes a list directly under a bold label --
+# `**Use this pattern when**` and a `- ` item on the very next line -- and
+# pandoc's default reader requires a blank line before a list, so it read the
+# label and every item as one paragraph and each export showed them run
+# together. `lists_without_preceding_blankline` reads them the way the author,
+# the authoring preview and CommonMark renderers such as GitHub's do.
+#
+# Named rather than left to pandoc's guess from the `.md` suffix, so the dialect
+# is part of the argv this repository controls. Its cost is the other reading
+# of the same rule: a wrapped paragraph line that happens to start with `- ` or
+# `1. ` now starts a list. When the extension was added, every markdown file in
+# the governance corpus was read both ways, and the only paragraphs that changed
+# were a lead-in followed by the list its author wrote. An author who means a
+# literal leading hyphen escapes it as `\-`.
+PANDOC_MARKDOWN_READER = "markdown+lists_without_preceding_blankline"
+
+# Drops a hard line break (two trailing spaces) left at the very end of a
+# paragraph or list item, which Word draws as an empty line; a break between two
+# lines of one paragraph is kept. The corpus has hundreds of these on list items,
+# and the reader above turned more lines into list items. Part of the toolchain,
+# not of the export templates a governance repository can replace, because it
+# corrects how markdown is read rather than how a document is branded.
+TRAILING_BREAK_FILTER = TOOL_ROOT / "scripts" / "pandoc_filters" / "drop_trailing_line_breaks.lua"
+
+
+def pandoc_source_command(pandoc: str, source_md: Path, out_file: Path) -> List[str]:
+    """The argv every pandoc export of source markdown starts from.
+
+    One definition for the DOCX, the HTML and the PDF, so a reader flag or filter
+    cannot reach one export and miss another. Input and output stay at argv[1]
+    and argv[3], where the export tests read them.
+    """
+    return [
+        pandoc,
+        str(source_md),
+        "-o",
+        str(out_file),
+        "--standalone",
+        f"--from={PANDOC_MARKDOWN_READER}",
+        f"--lua-filter={TRAILING_BREAK_FILTER}",
+    ]
+
 
 def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[str]:
     """The pandoc argv that renders the branded HTML.
@@ -761,7 +807,7 @@ def branded_html_command(pandoc: str, source_md: Path, out_html: Path) -> List[s
     the HTML in a separate process where a linked stylesheet path need not
     resolve.
     """
-    cmd = [pandoc, str(source_md), "-o", str(out_html), "--standalone"]
+    cmd = pandoc_source_command(pandoc, source_md, out_html)
     if EXPORT_HTML_TEMPLATE.exists():
         cmd += [f"--template={EXPORT_HTML_TEMPLATE}"]
     if EXPORT_CSS.exists():
@@ -877,7 +923,7 @@ def branded_pandoc_export(
     if fmt == "html":
         cmd = branded_html_command(pandoc, source_md, out_file)
     else:
-        cmd = [pandoc, str(source_md), "-o", str(out_file), "--standalone"]
+        cmd = pandoc_source_command(pandoc, source_md, out_file)
         if fmt == "docx" and REFERENCE_DOCX.exists():
             cmd += [f"--reference-doc={REFERENCE_DOCX}"]
             cmd += ["--toc", "--toc-depth=3"]
@@ -1443,7 +1489,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>ArchPort Documentation Package</title>
+<title>Documentation Package</title>
 <style>
   /* Self-contained: no webfont, no script, no external reference. */
   :root {{ --brand:#1e3a8a; --text:#0b1220; --muted:#5a677a; --border:#dde3ec; --bg:#f6f7f9; --panel:#fff; }}
@@ -1468,7 +1514,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
 </head>
 <body>
 <div class="banner">
-  <h1>ArchPort Documentation Package</h1>
+  <h1>Documentation Package</h1>
   <p>Enterprise Architecture Single Source Documentation System</p>
 </div>
 <div class="container">
@@ -1482,7 +1528,7 @@ def _build_readme_html(model: Dict[str, Any], package_files: List[Dict[str, str]
     <thead><tr><th>File</th><th>Type</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
-  <p class="footer">Generated {model.get("generated_at","")} by <strong>ArchPort Docs Studio</strong></p>
+  <p class="footer">Generated {model.get("generated_at","")} by <strong>docs-studio-publish</strong></p>
 </div>
 </body>
 </html>"""

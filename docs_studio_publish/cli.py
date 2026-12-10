@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
 from .governance_repo import TOOLCHAIN_ROOT, find_governance_root
+from .governance.approval_rules import KINDS
 from .builder import build_publish_package
 from .config import PublishConfig, load_publish_config, load_target_config, read_config_file
 from .credentials import (
@@ -153,8 +154,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "signoff",
         help="Record, revoke or list a board's decisions on records, each bound to the record's present text.",
     )
-    signoff.add_argument("action", choices=("record", "revoke", "met", "list"),
-                         help="record a decision; revoke one; say its conditions are met; list them")
+    signoff.add_argument("action", choices=("record", "revoke", "met", "list", "baseline"),
+                         help="record a decision; revoke one; say its conditions are met; list them; "
+                              "baseline: write, once, the text every record has now")
     signoff.add_argument("target", nargs="?", default="", help="the record (record, list) or the sign-off (revoke, met)")
     signoff.add_argument("--governance-root", type=Path, default=None)
     signoff.add_argument("--date", default=None, help="the date to read standings on, YYYY-MM-DD; today by default")
@@ -163,12 +165,20 @@ def _build_parser() -> argparse.ArgumentParser:
     signoff.add_argument("--board", default="", help="the board and its sitting: ARB-2026-03-15")
     signoff.add_argument("--by", default="", help="who decided, comma separated; for revoke and met, who says so")
     signoff.add_argument("--decided", default="", help="the date of the decision, YYYY-MM-DD")
-    signoff.add_argument("--reference", default="", help="the decision's reference in the board's minutes")
+    signoff.add_argument("--reference", default="",
+                         help="the decision's reference in the board's minutes; with --adopt, under rules that "
+                              "need adoption_review for Adopted, the reference of the submission's "
+                              "adoption_review sign-off, which the record's present text must carry")
     signoff.add_argument("--evidence", default="", help="a link to the minutes or the recording")
+    signoff.add_argument("--kind", default="board", choices=KINDS,
+                         help="what the decision is: editorial, adoption_review, board or minor")
+    signoff.add_argument("--amends", default="",
+                         help="for a minor sign-off, the approval_sha256 of the approved text it amends")
     signoff.add_argument("--no-chair", action="store_true", help="the chair has not approved it yet")
     signoff.add_argument("--conditions", default="", help="the board's conditions, separated by semicolons")
     signoff.add_argument("--expires", default="", help="the date the approval lapses, YYYY-MM-DD")
-    signoff.add_argument("--adopt", action="store_true", help="set the record's status to Adopted with the approval")
+    signoff.add_argument("--adopt", action="store_true",
+                         help="set the record's status to Adopted with the approval; a board sign-off only")
     signoff.add_argument("--reason", default="", help="why it is revoked, or how the conditions were met")
     signoff.add_argument("--at", default=None, help="the instant it is recorded; now by default")
     signoff.add_argument("--json", action="store_true")
@@ -223,9 +233,9 @@ def _add_author_parser(subparsers: Any) -> None:
     """Register `author`, the local authoring surface.
 
     A subcommand rather than a script so that `_build_parser` stays the one place
-    this tool's verbs are declared. **There is no `--host`.** ArchPort had one,
-    and one flag was all it took for an unauthenticated, write-capable file API
-    to be reachable from a network. The bind address is `127.0.0.1`, written once
+    this tool's verbs are declared. **There is no `--host`.** One flag is all
+    it takes for an unauthenticated, write-capable file API to be reachable
+    from a network. The bind address is `127.0.0.1`, written once
     in `docs_studio_publish/authoring/server.py`, so moving it is a code change
     that gets reviewed rather than an argument someone passes.
 
@@ -748,6 +758,7 @@ def _handle_signoff(args: argparse.Namespace) -> Dict[str, Any]:
         root, args.action, args.target, date=args.date, decision=args.decision, board=args.board, by=args.by,
         decided=args.decided, reference=args.reference, evidence=args.evidence, no_chair=args.no_chair,
         conditions=args.conditions, expires=args.expires, adopt=args.adopt, reason=args.reason, at=args.at,
+        kind=args.kind, amends=args.amends,
     ), governance_root=str(root))
 
 

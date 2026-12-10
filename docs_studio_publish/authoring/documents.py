@@ -1,9 +1,9 @@
 """Reading one document for display, directives and all.
 
-The model does not carry document bodies and the plan's section 3 argued at
-length that it must not start: a `body` field would put the full prose of ~130
-documents inside `content_sha256`, so an editorial touch in a section no reader
-of the *requirement* can see would demand a governance approval. So the body is
+The model does not carry document bodies, and it must not start: a `body`
+field would put the full prose of ~130 documents inside `content_sha256`, so an
+editorial touch in a section no reader of the *requirement* can see would
+demand a governance approval. So the body is
 read from `source_path`, here, and the model stays the contract it is.
 
 Two things this module does that a naive read would not.
@@ -25,8 +25,8 @@ same condition as an error (`quality._check_unresolved_markers`), so a document
 carrying one would fail the next build. It is turned into a visible warning here,
 which is the earliest anyone currently finds out.
 
-Nothing in this module writes. `sha256` of the bytes read is reported because the
-plan's section 7.4 needs it for phase 2's optimistic-concurrency check, and
+Nothing in this module writes. `sha256` of the bytes read is reported because
+phase 2's optimistic-concurrency check needs it, and
 because a reader comparing two machines has nothing else to compare.
 """
 
@@ -327,7 +327,7 @@ def _mark_directives(text: str) -> str:
     Only whole-line directives are wrapped. `APP-01` line 20 is
     `# {{chunk:ea.title.standard.app-01.v1}}`, where inserting marker lines would
     leave `#` alone on its line and the document would render with no title --
-    the round trip the plan's open question 2 flagged as unestablished.
+    a round trip that has to be shown to work, not assumed.
     """
     marked: List[str] = []
     for line in text.replace("\r\n", "\n").split("\n"):

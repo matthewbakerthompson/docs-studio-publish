@@ -1,18 +1,14 @@
 /* Docs Studio authoring surface.
  *
- * Written fresh rather than lifted from ArchPort's 1,327-line `docs_studio.css`,
- * which was not self-contained: it depended on `ui/styles.css` for `.btn`, the
- * portal header and every one of its CSS variables. The layout ideas survive --
- * a roots rail, a grouped list with counts and chips, a document stage -- and
- * the stylesheet does not.
+ * Self-contained: no shared stylesheet, no portal header, no variables defined
+ * elsewhere. The layout is a roots rail, a grouped list with counts and chips,
+ * and a document stage.
  *
  * Colour is Restrained, one saturated accent, on purpose. Severity and status
  * are the only things on screen allowed to shout, because they are the only
- * things a reader is deciding about. ArchPort assigned severity and status
- * classes in JavaScript and then rendered every one of them in `--panel2` and
- * `--muted` grey (`docs_studio.css:187-214`), so the chips it built were
- * uniform. Here the tone is real, and it is derived from the lifecycle
- * vocabulary the server sends rather than from status strings written here.
+ * things a reader is deciding about. The tone of each chip is real, and it is
+ * derived from the lifecycle vocabulary the server sends rather than from
+ * status strings written here.
  *
  * The navy is this repository's own `branding.primary_color` from
  * `doc_system_config.v1.json`, the colour the published documents already

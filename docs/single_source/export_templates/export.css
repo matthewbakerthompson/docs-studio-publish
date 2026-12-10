@@ -1,7 +1,7 @@
 /*
-  ArchPort Export Stylesheet
+  Export Stylesheet
   Drives both standalone HTML exports and CSS-driven PDF generation.
-  Navy brand palette matching the ArchPort design system.
+  Navy brand palette.
 */
 
 /* ── Fonts ───────────────────────────────────────────────────── */
@@ -32,7 +32,7 @@
   margin: 2.5cm 2.5cm 3cm 2.5cm;
 
   @top-right {
-    content: "ArchPort | Enterprise Architecture";
+    content: "<YOUR_ORG> | Enterprise Architecture";
     font-family: var(--font-body);
     font-size: 8pt;
     color: var(--muted);

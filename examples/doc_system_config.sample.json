@@ -66,7 +66,7 @@
       "navigation_api": "nodes",
       "set_home_page": true,
       "withheld_statuses": ["Deferred", "Retired"],
-      "user_agent": "NONISV|Example Corp|ArchPortDocsStudio/1.0",
+      "user_agent": "NONISV|Example Corp|DocsStudioPublish/1.0",
       "max_retries": 3,
       "retry_delay_seconds": 2
     },
