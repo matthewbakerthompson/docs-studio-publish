@@ -310,12 +310,27 @@ class MovedCodeParityTest(unittest.TestCase):
         ours = dsp_index.render_index(dsp_index.build_index(dsp_content.read_corpus(dsp_config.load_config(ROOT)))[0])
         self.assertEqual(ours, theirs)
 
-    def test_every_approval_digest_is_identical(self):
+    def test_every_legacy_approval_digest_is_identical(self):
+        """terrane-governance wrote `governance-signoff/1` files, and those
+        stand on the legacy digest (`signoffs.legacy_digest`), so that is the
+        digest that must still agree with it exactly. The current fingerprint
+        masks derived text and leaves organization settings as names, so it
+        differs from terrane-governance's by design."""
+        import datetime as dt
+
         from terrane_governance.build import run
 
-        from docs_studio_publish.governance.board import prepare
+        from docs_studio_publish.governance.config import load_config
+        from docs_studio_publish.governance.content import read_corpus
+        from docs_studio_publish.governance.signoffs import legacy_digest
+        from docs_studio_publish.governance.singlesource import Resolver, relation_values
 
-        self.assertEqual(prepare(ROOT).digests, run(ROOT).digests)
+        config = load_config(ROOT)
+        corpus = read_corpus(config)
+        before = Resolver(config, dt.date.today().isoformat(), relation_values(corpus),
+                          neutral=True, settings_as_names=False)
+        ours = {r.id: legacy_digest(r, before.resolve(r).text) for r in corpus.all()}
+        self.assertEqual(ours, run(ROOT).digests)
 
 
 if __name__ == "__main__":
