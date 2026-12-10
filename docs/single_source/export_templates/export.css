@@ -364,8 +364,12 @@ pre {
   font-size: 9.5pt;
   line-height: 1.55;
   margin: 1.2em 0;
-  page-break-inside: avoid;
 }
+
+/* No break-inside on code blocks: a heading keeps with what follows it
+   (break-after: avoid above), and a heading with an unbreakable block a little
+   taller than the page left paged.js no way forward. It kept both on the page
+   and laid the block out again on the next one, printing it twice. */
 
 /* Inline code sets no line height of its own, so a line with code in it is as
    tall as one without. Otherwise the code font's ascent and descent decide the
@@ -581,9 +585,24 @@ hr {
   a { color: var(--brand); text-decoration: none; }
   a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 8pt; color: var(--muted); }
 
+  /* On screen a code block scrolls sideways (overflow-x: auto above), and
+     Chromium will not split a box that scrolls across pages. paged.js then
+     left a blank page before any block taller than a page and put the whole
+     block on the next one, cut off at its bottom edge. On paper long lines
+     wrap instead, so the block has nothing to scroll and breaks like text. */
   pre {
+    overflow: visible;
     white-space: pre-wrap;
     word-wrap: break-word;
+  }
+
+  /* Each highlighted line is a box of its own. pandoc separates the lines with
+     newline text between their spans, and paged.js drops text that is only
+     whitespace when it carries a block onto the next page: without this the
+     rest of the block runs together as one paragraph. */
+  pre > code.sourceCode > span {
+    display: inline-block;
+    width: 100%;
   }
 
   .card-grid {
