@@ -28,13 +28,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from .approval_rules import KINDS
 from .content import ID_PATTERN, Corpus, Record, snake
 from .findings import Finding
 from .fingerprint import canonical, sha256
 from .lifecycle import ADOPTED, Status
 from .register import RegisterError, _no_duplicates, utc_now
 
-FORMAT = "governance-signoff/1"
+FORMAT = "governance-signoff/2"
+FORMAT_V1 = "governance-signoff/1"
 DECISIONS = ("approved", "approved_with_conditions", "rejected", "deferred")
 APPROVING = ("approved", "approved_with_conditions")
 DECISION_WORDS = {"approved": "Approved", "approved_with_conditions": "Approved with conditions",
@@ -47,9 +49,11 @@ LIFECYCLE = frozenset({
     "approval_board", "approval_conditions", "effective_date", "next_review_date", "last_reviewed",
     "last_review_date"})
 #: What a sign-off's file holds; `conditions`, `expires`, `commit`, `title`
-#: and the two added blocks are optional.
+#: and the two added blocks are optional. Format 2 adds `kind` and
+#: `requirements_sha256`, and `amends` exactly when the kind is `minor`.
 REQUIRED = ("format", "id", "record", "version", "approval_sha256", "decision", "board", "decided_by",
             "chair_approved", "decided", "reference", "evidence", "recorded_at")
+REQUIRED_V2 = ("kind", "requirements_sha256")
 ID_RE = re.compile(r"^%s-\d{4}-\d{2}-\d{2}-[0-9a-f]{6}$" % ID_PATTERN)
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -81,12 +85,32 @@ def _plain(value):
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
 
 
-def approval_digest(record: Record, neutral_text: str) -> str:
+def approval_digest(record: Record, neutral_text: str, catalog: bool = False) -> str:
     """What a sign-off binds to. `neutral_text` is the record resolved with
     its decision's variables and the date left as names (`Resolver(...,
-    neutral=True)`)."""
+    neutral=True)`). `catalog` says whether the repository keeps a reference
+    catalog, from which `derive` writes a standard's framework references."""
+    from ..derive import mask_derived
+    fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
+    text = approval_text(mask_derived(record.kind, neutral_text.replace("\r\n", "\n"), catalog=catalog,
+                                      meta=record.meta))
+    return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": text}))
+
+
+def legacy_digest(record: Record, neutral_text: str) -> str:
+    """What a `governance-signoff/1` file binds to: the digest as it was
+    taken before sign-off kinds, with nothing masked as derived and the
+    organization's settings at their values (`Resolver(..., neutral=True,
+    settings_as_names=False)`). An approval in that format stands on it
+    until the text changes, as it always did."""
     fields = {k: v for k, v in record.meta.items() if k not in LIFECYCLE}
     return sha256(canonical({"id": record.id, "fields": _plain(fields), "text": approval_text(neutral_text)}))
+
+
+def on_text(s: "Signoff", digest: str, legacy: str = "") -> bool:
+    """Whether a sign-off is on a text: a format 2 file by the text's
+    fingerprint, a format 1 file by its legacy digest, never the other way."""
+    return bool(s.digest) and s.digest == (digest if s.is_v2 else legacy)
 
 
 # ---------------------------------------------------------------- the records
@@ -107,6 +131,22 @@ class Signoff:
     @property
     def digest(self) -> str:
         return str(self.data.get("approval_sha256") or "")
+
+    @property
+    def is_v2(self) -> bool:
+        return self.data.get("format") == FORMAT
+
+    @property
+    def kind(self) -> str:
+        return str(self.data.get("kind") or "board") if self.is_v2 else "board"
+
+    @property
+    def requirements_digest(self) -> str:
+        return str(self.data.get("requirements_sha256") or "") if self.is_v2 else ""
+
+    @property
+    def amends(self) -> str:
+        return str(self.data.get("amends") or "") if self.is_v2 else ""
 
     @property
     def decision(self) -> str:
@@ -169,8 +209,24 @@ def _problems(data: dict, path: Path, known: Set[str]) -> List[str]:
     if not isinstance(data, dict):
         return ["it is not a JSON object"]
     out = ["it has no %s" % key for key in REQUIRED if key not in data]
-    if data.get("format", FORMAT) != FORMAT:
+    fmt = data.get("format", FORMAT)
+    if fmt not in (FORMAT, FORMAT_V1):
         out.append("its format is %r, not %s" % (data.get("format"), FORMAT))
+    if fmt == FORMAT_V1:
+        out += ["a %s file has no %s" % (FORMAT_V1, key) for key in REQUIRED_V2 + ("amends",) if key in data]
+    if fmt == FORMAT:
+        out += ["it has no %s" % key for key in REQUIRED_V2 if key not in data]
+        if "kind" in data and data.get("kind") not in KINDS:
+            out.append("its kind %r is not one of %s" % (data.get("kind"), ", ".join(KINDS)))
+        if "requirements_sha256" in data and not HASH_RE.match(str(data.get("requirements_sha256") or "")):
+            out.append("its requirements_sha256 is not a SHA-256")
+        if data.get("kind") == "minor" and "amends" not in data:
+            out.append("it has no amends")
+        if "amends" in data:
+            if data.get("kind") != "minor":
+                out.append("only a minor sign-off amends a text")
+            elif not HASH_RE.match(str(data.get("amends") or "")):
+                out.append("its amends is not a SHA-256")
     sid = str(data.get("id") or "")
     if sid and sid != path.stem:
         out.append("it says its id is %s, and its file is %s" % (sid, path.name))
@@ -262,45 +318,125 @@ class Standing:
     #: approved: a sign-off approves this text. incomplete: one would, but
     #: for its chair, expiry or conditions. decided: the board's last word on
     #: this text was rejected or deferred. stale: an approval of an earlier
-    #: text. revoked: the approval of this text was withdrawn. none.
+    #: text. revoked: the approval of this text was withdrawn.
+    #: baseline: approved before this register, and unchanged since. none.
     state: str
     signoff: Optional[Signoff] = None
     issues: List[str] = field(default_factory=list)
+    #: For each kind, the latest approving sign-off without issues that
+    #: covers the present text, directly or carried over a minor sign-off.
+    kinds: Dict[str, Signoff] = field(default_factory=dict)
+    #: The present text is the baseline's.
+    baseline: bool = False
+    #: The kinds the baseline covers: those the rules require at the entry's
+    #: status, less any a later decision on this text turned down.
+    baseline_kinds: Tuple[str, ...] = ()
+    #: The governed status the baseline entry recorded, where there is one.
+    baseline_status: str = ""
 
     @property
     def approved(self) -> bool:
         return self.state == "approved"
 
 
-def standing(book: Book, record_id: str, digest: str, on: dt.date) -> Standing:
+def _covering(live: List[Signoff], digest: str, on: dt.date, requirements: str = "", seen: frozenset = frozenset(),
+              blocked: frozenset = frozenset(), legacy: str = "") -> List[Signoff]:
+    """The approving sign-offs covering a text: those on it, and those on the
+    text a minor sign-off on it amends, when that text has a format 2
+    approval over the same requirements. `requirements` is the present
+    text's requirements fingerprint: every link of a chain must keep it, so
+    a minor carries only where its own and its anchor's equal it, and
+    nothing is carried without it. `seen` ends a cycle. `blocked` is the
+    kinds a newer text turned down (or has approved only incompletely),
+    which an older text's approval cannot bring back. `legacy` is the
+    present text's legacy digest, which a format 1 file is matched against;
+    an older text has none, so a format 1 file is never carried."""
+    # Per kind, the latest decision on the text decides: a later rejection or
+    # deferral of a kind takes that kind's approval away.
+    latest: Dict[str, Signoff] = {}
+    for s in sorted((s for s in live if on_text(s, digest, legacy)), key=Signoff.order):
+        latest[s.kind] = s
+    direct = [s for s in latest.values() if s.decision in APPROVING and not s.issues(on)]
+    out = [s for s in direct if s.kind not in blocked]
+    blocked = blocked | {k for k in latest if k not in {s.kind for s in direct}}
+    for m in out[:]:
+        if m.kind != "minor" or not m.amends or m.amends == digest or m.amends in seen:
+            continue
+        if not requirements or m.requirements_digest != requirements:
+            continue
+        anchored = any(on_text(s, m.amends) and s.decision in APPROVING and not s.issues(on)
+                       and s.requirements_digest == requirements for s in live)
+        if anchored:
+            out += _covering(live, m.amends, on, requirements, seen | {digest}, blocked)
+    return out
+
+
+def standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str = "",
+             baseline_kinds: Iterable[str] = (), legacy: str = "", requirements: str = "",
+             baseline_status: str = "") -> Standing:
     """Where a record stands with the board on a date: a sign-off decided
     after the date was not there yet, so a build of a past date reads the
-    approvals of that date."""
+    approvals of that date. `legacy` is the present text's legacy digest,
+    for the record's `governance-signoff/1` files; `requirements` its
+    requirements fingerprint, which a minor sign-off must keep to carry
+    anything over; `baseline_status` the status its baseline entry records."""
+    st = _standing(book, record_id, digest, on, baseline_digest, baseline_kinds, legacy, requirements)
+    if st.baseline:
+        st.baseline_status = baseline_status
+    return st
+
+
+def _standing(book: Book, record_id: str, digest: str, on: dt.date, baseline_digest: str,
+              baseline_kinds: Iterable[str], legacy: str, requirements: str) -> Standing:
     mine = [s for s in book.of(record_id) if dt.date.fromisoformat(s.decided) <= on]
     live = [s for s in mine if not s.revoked]
-    here = [s for s in live if s.digest == digest]
+    kinds: Dict[str, Signoff] = {}
+    for s in sorted(_covering(live, digest, on, requirements, legacy=legacy), key=Signoff.order):
+        kinds[s.kind] = s
+    baseline = bool(baseline_digest) and baseline_digest == digest
+    here = [s for s in live if on_text(s, digest, legacy)]
+    withdrawn = [s for s in mine if s.revoked and on_text(s, digest, legacy)]
+    # Per kind, the latest decision on this text decides what the baseline
+    # still covers: a rejection or a deferral turns the kind down, and so does
+    # an approval the board revoked. A revoked rejection is withdrawn, and
+    # decides nothing.
+    latest: Dict[str, Signoff] = {}
+    for s in mine:
+        if on_text(s, digest, legacy) and (not s.revoked or s.decision in APPROVING):
+            latest[s.kind] = s
+    covered = tuple(k for k in baseline_kinds if latest.get(k) is None
+                    or (latest[k].decision in APPROVING and not latest[k].revoked)) if baseline else ()
     if here:
         last = here[-1]
         if last.decision in APPROVING:
             issues = last.issues(on)
-            return Standing(record_id, "incomplete" if issues else "approved", last, issues)
-        return Standing(record_id, "decided", last)
+            return Standing(record_id, "incomplete" if issues else "approved", last, issues, kinds, baseline, covered)
+        return Standing(record_id, "decided", last, kinds=kinds, baseline=baseline, baseline_kinds=covered)
+    if baseline and (covered or not withdrawn):
+        return Standing(record_id, "baseline", baseline=True, baseline_kinds=covered)
+    if baseline:    # the baseline text's approval was withdrawn, and nothing else covers it
+        return Standing(record_id, "revoked", withdrawn[-1], baseline=True)
     older = [s for s in live if s.decision in APPROVING]
     if older:
         return Standing(record_id, "stale", older[-1])
-    withdrawn = [s for s in mine if s.revoked and s.digest == digest]
     if withdrawn:
-        return Standing(record_id, "revoked", withdrawn[-1])
+        return Standing(record_id, "revoked", withdrawn[-1], baseline=baseline, baseline_kinds=covered)
     return Standing(record_id, "none")
 
 
 def describe(st: Standing) -> str:
     """A record's standing in words, for `signoff list` and the site."""
     s = st.signoff
+    if st.state == "baseline":
+        label = "baselined as %s" % st.baseline_status if st.baseline_status else "baselined"
+        if not st.baseline_kinds:
+            return "%s; covers no sign-off" % label
+        return "%s: covers %s until its text changes" % (label, ", ".join(st.baseline_kinds))
     if s is None:
         return "no sign-off"
     said = "%s %s (%s)" % (DECISION_WORDS.get(s.decision, s.decision).lower(), s.decided, s.board)
-    return {"approved": "approved: %s" % said,
+    others = [k for k in st.kinds if k != "board"]
+    return {"approved": "approved: %s" % said + ("; kinds: %s" % ", ".join(sorted(st.kinds)) if others else ""),
             "incomplete": "approved, not yet in force: %s" % "; ".join(st.issues),
             "decided": "%s, on this text" % said,
             "stale": "changed since it was %s" % said,
@@ -356,13 +492,20 @@ def _write_new(path: Path, data: dict) -> None:
 
 def record_signoff(build, record_id: str, decision: str, board: str, decided_by: List[str], decided: str,
                    reference: str, evidence: str, chair_approved: bool = True, conditions: Iterable[str] = (),
-                   expires: str = "", at: Optional[str] = None) -> Signoff:
+                   expires: str = "", at: Optional[str] = None, kind: str = "board",
+                   amends: str = "") -> Signoff:
     """A decision on a record's present text, written as a new file."""
     record = build.corpus.get(record_id)
     if record is None:
         raise SignoffError("no record %s" % record_id)
     if decision not in DECISIONS:
         raise SignoffError("no decision %r; the decisions are %s" % (decision, ", ".join(DECISIONS)))
+    if kind not in KINDS:
+        raise SignoffError("no kind %r; the kinds are %s" % (kind, ", ".join(KINDS)))
+    if kind == "minor" and not amends:
+        raise SignoffError("a minor sign-off names the text it amends (--amends <approval_sha256>)")
+    if amends and kind != "minor":
+        raise SignoffError("only a minor sign-off amends a text")
     for key, value in (("decided", decided), ("expires", expires)):
         if value and not _is_date(value):
             raise SignoffError("%s %r is not a date (YYYY-MM-DD)" % (key, value))
@@ -380,16 +523,28 @@ def record_signoff(build, record_id: str, decision: str, board: str, decided_by:
     if folder is None:
         raise SignoffError("governance.yaml names no signoffs folder")
     digest = build.digests[record_id]
+    requirements = build.requirements[record_id]
+    if kind == "minor":
+        approved = [s for s in build.signoffs.of(record_id) if s.digest == amends and s.decision in APPROVING
+                    and not s.revoked and s.is_v2 and s.requirements_digest]
+        if not approved:
+            raise SignoffError("%s has no approval of the text %s to amend" % (record_id, amends[:12]))
+        if approved[-1].requirements_digest != requirements:
+            raise SignoffError("what %s requires has changed since the text it amends; this change takes the "
+                               "full route" % record_id)
     for s in build.signoffs.of(record_id):
-        if s.digest == digest and s.decision == decision and s.decided == decided and not s.revoked:
+        if (on_text(s, digest, build.legacy.get(record_id, "")) and s.decision == decision
+                and s.decided == decided and s.kind == kind and not s.revoked):
             raise SignoffError("this decision on this text is recorded already: %s" % s.id)
-    sid = "%s-%s-%s" % (record_id, decided, sha256(canonical([digest, decision, board, decided]))[:6])
+    sid = "%s-%s-%s" % (record_id, decided, sha256(canonical([digest, decision, board, decided, kind]))[:6])
     data = {"format": FORMAT, "id": sid, "record": record_id, "title": record.title, "version": record.version,
-            "approval_sha256": digest, "decision": decision, "board": board.strip(), "decided_by": decided_by,
+            "approval_sha256": digest, "requirements_sha256": requirements, "kind": kind, "decision": decision, "board": board.strip(), "decided_by": decided_by,
             "chair_approved": bool(chair_approved), "decided": decided,
             "conditions": [c.strip() for c in conditions if c.strip()], "expires": expires,
             "reference": reference.strip(), "evidence": evidence.strip(), "commit": build.commit,
             "recorded_at": at or utc_now()}
+    if kind == "minor":
+        data["amends"] = amends
     path = folder / (sid + ".json")
     try:
         _write_new(path, data)

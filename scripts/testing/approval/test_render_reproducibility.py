@@ -290,12 +290,11 @@ class ReadmeRemainsCoveredTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             built = self._built(Path(tmp))
             readme_path = built.package_dir / "README.html"
-            readme_path.write_text(
-                built.readme.replace(
-                    "ArchPort Documentation Package", "Contoso Documentation Package"
-                ),
-                encoding="utf-8",
+            edited = built.readme.replace(
+                "<h1>Documentation Package</h1>", "<h1>Contoso Documentation Package</h1>"
             )
+            self.assertNotEqual(built.readme, edited)
+            readme_path.write_text(edited, encoding="utf-8")
             self.assertNotEqual(built.render_sha256, built.refingerprint())
 
     def test_a_change_to_package_composition_requires_approval(self):

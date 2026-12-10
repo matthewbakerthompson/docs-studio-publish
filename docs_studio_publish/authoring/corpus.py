@@ -5,8 +5,7 @@ here, and every value in it is produced by a function the build or the quality
 gate already owns:
 
 * entities come from `model.v1.json` when a build has written one, and from
-  `docs_studio_publish.parsing` when it has not -- the same parse either way,
-  which is what phase 0 of the plan exists to guarantee;
+  `docs_studio_publish.parsing` when it has not -- the same parse either way;
 * `status` and `status_declared` come from `lifecycle.apply_status`, so an
   inherited `Active` reads as `Proposed (declared: Active)` here for exactly the
   reason it does in every publish target;
@@ -72,7 +71,7 @@ DEFAULT_CONFIG_PATH = "docs/single_source/doc_system_config.v1.json"
 SOURCE_MODEL = "model"
 SOURCE_PARSED = "sources"
 
-# Branches on which the plan's section 7.3 says this must not start. Governance
+# Branches on which this must not start. Governance
 # content reaches `main` through a pull request with a fingerprint-bound
 # approval, and a tool launched from a working tree is a step in front of that
 # flow rather than a way around it.

@@ -1,0 +1,37 @@
+{
+  "theme": "base",
+  "themeVariables": {
+    "fontFamily": "Segoe UI, Helvetica Neue, Arial, sans-serif",
+    "fontSize": "15px",
+    "actorBkg": "#c7d6ff",
+    "actorBorder": "#4338ca",
+    "actorTextColor": "#0f172a",
+    "actorLineColor": "#94a3b8",
+    "signalColor": "#4a5368",
+    "signalTextColor": "#10141f",
+    "labelBoxBkgColor": "#eef2f7",
+    "labelBoxBorderColor": "#7b8798",
+    "labelTextColor": "#10141f",
+    "loopTextColor": "#10141f",
+    "noteBkgColor": "#fef3c7",
+    "noteBorderColor": "#b45309",
+    "noteTextColor": "#1c1917",
+    "sequenceNumberColor": "#ffffff"
+  },
+  "sequence": {
+    "mirrorActors": true,
+    "width": 210,
+    "diagramMarginX": 40,
+    "diagramMarginY": 40,
+    "messageAlign": "center",
+    "actorMargin": 36,
+    "boxMargin": 14,
+    "noteMargin": 16,
+    "messageMargin": 34,
+    "useMaxWidth": false,
+    "actorFontWeight": 700,
+    "messageFontWeight": 600,
+    "noteFontWeight": 600
+  },
+  "themeCSS": ".messageText, .labelText, .loopText, .loopText > tspan, .noteText, .noteText > tspan { font-weight: 600 !important; font-style: normal !important; } g[data-type='actor'] line, g[data-type='actor'] circle { stroke: #b45309 !important; stroke-width: 2px !important; } g[data-type='actor'] circle { fill: #fde68a !important; } g[data-type='participant'] rect { fill: #c7d6ff !important; stroke: #4338ca !important; stroke-width: 1.6px !important; } g[data-type='database'] path, g[data-type='database'] rect, g[data-type='database'] ellipse { fill: #a7f3d0 !important; stroke: #047857 !important; } g[data-type='control'] circle, g[data-type='control'] path { fill: #fca5a5 !important; stroke: #b91c1c !important; } g[data-type='collections'] rect { fill: #c7d6ff !important; stroke: #4338ca !important; } .sequenceNumber { font-weight: 700 !important; } #arrowhead path, [id$='-arrowhead'] path { fill: #4a5368 !important; } [id$='-sequencenumber'] circle { fill: #0a6cff !important; stroke: #0a6cff !important; } g.actor-man.actor-bottom line, g.actor-man.actor-bottom circle { stroke: #b45309 !important; stroke-width: 2px !important; } g.actor-man.actor-bottom circle { fill: #fde68a !important; } g.actor-bottom:not(.actor-man) path, g.actor-bottom:not(.actor-man) ellipse { fill: #a7f3d0 !important; stroke: #047857 !important; }"
+}

@@ -118,8 +118,11 @@ class SignoffRegisterTest(unittest.TestCase):
         files = list((self.root / "register/signoffs").glob("*.json"))
         self.assertEqual(len(files), 1)
         data = json.loads(files[0].read_text(encoding="utf-8"))
-        self.assertEqual(data["format"], "governance-signoff/1")
-        self.assertEqual(data["approval_sha256"], prepare(self.root).digests[self.RECORD])
+        self.assertEqual(data["format"], "governance-signoff/2")
+        self.assertEqual(data["kind"], "board")
+        board = prepare(self.root)
+        self.assertEqual(data["approval_sha256"], board.digests[self.RECORD])
+        self.assertEqual(data["requirements_sha256"], board.requirements[self.RECORD])
 
 
 if __name__ == "__main__":

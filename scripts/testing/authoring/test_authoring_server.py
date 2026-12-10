@@ -428,7 +428,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertFalse(args.allow_branch)
 
     def test_there_is_no_host_flag(self):
-        """ArchPort's one flag was all it took to expose a write-capable API."""
+        """One flag is all it takes to expose a write-capable API."""
         with self.assertRaises(SystemExit):
             self.parser.parse_args(["author", "--host", "0.0.0.0"])
 

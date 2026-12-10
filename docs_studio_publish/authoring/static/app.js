@@ -4,15 +4,15 @@
  * which statuses exist, which fields a collection has, which tone each status
  * gets, what blocks an entity from being adopted, whether a save is refused,
  * saved or gated, and what a document's markdown renders to are all decided in
- * Python, where the tests are. That is deliberate -- the plan's risk table names
- * a large single-file front end as the top maintenance risk of porting
- * ArchPort's, and the mitigation is that the logic does not live here.
+ * Python, where the tests are. That is deliberate -- a large single-file front
+ * end is the top maintenance risk of a surface like this, and the mitigation
+ * is that the logic does not live here.
  *
  * The form is generated from the field table the server sends, so adding a
- * field is a line in `fields.py` and nothing here. ArchPort's client re-parsed
- * frontmatter with its own regex and disagreed with the build about what
- * `derived_principles: [BSA-04]` meant; there is no frontmatter parser in this
- * file at all.
+ * field is a line in `fields.py` and nothing here. A client that re-parses
+ * frontmatter with its own regex ends up disagreeing with the build about what
+ * `derived_principles: [BSA-04]` means, so there is no frontmatter parser in
+ * this file at all.
  *
  * Everything is built with createElement and textContent. The one place
  * innerHTML is used is the document body, which the server rendered from
@@ -76,7 +76,7 @@
   /* ── preferences ──────────────────────────────────────────────────── */
 
   // Filters, collapse state, selected root and the rendered/source choice
-  // persist, as they did in ArchPort. The search box deliberately does not: a
+  // persist. The search box deliberately does not: a
   // persisted query that hides 99 of 100 standards on next launch reads as a
   // broken corpus rather than as a filter someone left on.
   function loadPrefs() {
@@ -233,8 +233,8 @@
   }
 
   function hoverSummary(entry) {
-    // What an author here needs at a glance, which is not what ArchPort showed:
-    // the reasons this entity cannot be adopted yet.
+    // What an author here needs at a glance: the reasons this entity cannot
+    // be adopted yet.
     const lines = [entry.title || entry.name, entry.path];
     if (entry.status) {
       lines.push(
@@ -1521,9 +1521,8 @@
     const preferredRoot = rootByKey(preferred);
     if (preferredRoot && path.startsWith(`${preferredRoot.path}/`)) return preferredRoot.key;
     // Declaration order puts the collection roots before their domain filters,
-    // so the first match is the widest root that holds the file. ArchPort needed
-    // a ranking heuristic here because it had legacy copies of the same
-    // standard; the model's source_path makes this a lookup.
+    // so the first match is the widest root that holds the file. The model's
+    // source_path makes this a lookup rather than a ranking heuristic.
     const found = (model.roots || []).find((root) => path.startsWith(`${root.path}/`));
     return found ? found.key : state.root;
   }

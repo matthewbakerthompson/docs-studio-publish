@@ -424,7 +424,7 @@ content here would leave a record that cannot say what was withheld.
 
 It is read-only, so no governance decision is made here. Adoption is decided
 where the content can be changed, which is the authoring surface — see
-[`inherited_system_comparison.md`](inherited_system_comparison.md).
+section 4.2a of [`operations_guide.md`](operations_guide.md).
 
 ### backstage
 

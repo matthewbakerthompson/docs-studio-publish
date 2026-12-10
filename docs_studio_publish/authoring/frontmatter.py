@@ -23,8 +23,8 @@ consequences worth stating, because each is a property a test asserts:
 * **An unchanged value is not rewritten at all.** Before replacing a span the
   current value is parsed and compared with the requested one; equal means the
   span is left alone. Writing every field of every file back with its current
-  value is therefore byte-identical output, which is the round-trip test the
-  plan's section 5.1 asks for.
+  value is therefore byte-identical output, which is what the round-trip test
+  checks.
 * **Quoting style is inherited, not decided.** A value that was double-quoted
   stays double-quoted; one that was bare stays bare unless the new value needs
   quoting to survive YAML. The module never adds quotes for tidiness.

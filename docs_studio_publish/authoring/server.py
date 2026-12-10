@@ -9,11 +9,11 @@ refuses every other method. Every byte this package writes goes through
 place; nothing else in the package can write a file, and a test asserts that by
 reading the sources.
 
-Four protections, each from the plan's section 7.2, and each testable:
+Four protections, each testable:
 
 * **Loopback only, and no flag to change it.** The bind address is
-  `127.0.0.1`, written once, with no `--host` option. ArchPort had one, which is
-  all it took for an unauthenticated write-capable file API to be reachable from
+  `127.0.0.1`, written once, with no `--host` option. One flag is all it
+  takes for an unauthenticated write-capable file API to be reachable from
   a network. Someone who needs it elsewhere has to edit this line, which is the
   review step a flag removes.
 * **A per-run token.** Generated at startup, carried in the launch URL, required
@@ -76,8 +76,8 @@ TOKEN_PARAM = "t"
 TOKEN_PLACEHOLDER = "__DOCS_STUDIO_TOKEN__"
 
 # The largest request this surface will read off the socket. A save carries a
-# handful of frontmatter values, so this is generous; ArchPort's handler had no
-# limit at all, which is a local process a local page can exhaust.
+# handful of frontmatter values, so this is generous; a handler with no limit
+# is a local process a local page can exhaust.
 MAX_REQUEST_BYTES = 256 * 1024
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -475,8 +475,8 @@ def check_repository_root(repo_root: Path) -> None:
 
     Every path this surface resolves is repository-relative, so a run started
     somewhere else would answer questions about a tree that is not there.
-    ArchPort inferred its root from `__file__` and changed directory into it,
-    which is fine for a script and wrong for an installed console entry point.
+    Inferring the root from `__file__` and changing directory into it is fine
+    for a script and wrong for an installed console entry point.
     """
     missing = [marker for marker in REQUIRED_MARKERS if not (repo_root / marker).exists()]
     if missing:
@@ -538,8 +538,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     No `do_PUT`, `do_PATCH` or `do_DELETE`: an unimplemented method is refused
     by the base class before any code here runs, and `handle_request` refuses it
-    again if it ever arrives another way. ArchPort aliased PUT onto its write
-    handler; one write verb is easier to reason about than two.
+    again if it ever arrives another way. One write verb is easier to reason
+    about than two.
     """
 
     server_version = "DocsStudioAuthoring"

@@ -1,9 +1,8 @@
 """Reading authored sources into model entities: the one parse of the corpus.
 
 This is the only place that turns authored markdown into the dicts that
-`model.v1.json` carries. It exists because the audit
-(`docs/inherited_system_comparison.md` §5.2) traced nine stale copies of the
-catalog, at four different versions, to there being no contract: four separate
+`model.v1.json` carries. It exists because nine stale copies of the catalog, at
+four different versions, were traced to there being no contract: four separate
 parsers each read the corpus their own way and each produced its own shape.
 `model.v1.json` fixed the shape. This module fixes the reading, so that the
 build and anything else that ever needs to know what a file means -- an

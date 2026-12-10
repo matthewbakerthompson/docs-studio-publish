@@ -191,6 +191,9 @@ class GovernancePolicy:
     #: Statuses whose records need a board sign-off on file (governance.yaml
     #: `approval: require:`), the rule terrane-governance enforces too.
     signoff_required: Tuple[str, ...] = ()
+    #: The kinds of sign-off each status needs (the mapping form of
+    #: `approval: require:`); a status in `signoff_required` alone needs `board`.
+    signoff_kinds: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     #: The governance repository's `organization`; `<YOUR_ORG>` until named.
     organization: str = ""
 
@@ -204,7 +207,28 @@ class GovernancePolicy:
         return bool(re.fullmatch(r"<[^<>]+>", self.organization.strip()))
 
     def requires_signoff(self, status: str) -> bool:
-        return status.lower() in {s.lower() for s in self.signoff_required}
+        wanted = status.lower()
+        return wanted in {s.lower() for s in self.signoff_required} or wanted in {
+            s.lower() for s, kinds in self.signoff_kinds.items() if kinds}
+
+    def required_kinds(self, status: str) -> Tuple[str, ...]:
+        """The kinds of sign-off a status needs: the mapped kinds, else
+        `board` where the list form names it, else none."""
+        wanted = status.lower()
+        for name, kinds in self.signoff_kinds.items():
+            if name.lower() == wanted and kinds:
+                return tuple(kinds)
+        return ("board",) if self.requires_signoff(status) else ()
+
+    def needed_kinds(self, status: str) -> Tuple[str, ...]:
+        """The kinds a record at `status` needs to hold it, with an in-force
+        status the rules do not name held to the adopted status's kinds: the
+        one definition in `governance.approval_rules.needed_kinds`, which the
+        baseline and `--adopt` use too."""
+        from .governance.approval_rules import needed_kinds
+
+        named = set(self.statuses) | set(self.signoff_required) | set(self.signoff_kinds) | {status}
+        return needed_kinds({s: self.required_kinds(s) for s in named}, status, self.adopted_status)
 
     def __post_init__(self) -> None:
         by_lower = {status.lower(): status for status in self.statuses}
@@ -335,6 +359,7 @@ class GovernancePolicy:
             signoff_required=tuple(
                 by_lower.get(s.lower(), s) for s in _string_tuple(section.get("signoff_required"))
             ),
+            signoff_kinds=_kinds_by_status(section.get("signoff_kinds"), by_lower),
             organization=str(section.get("organization") or "").strip(),
         )
 
@@ -348,8 +373,16 @@ class GovernancePolicy:
             "placeholder_pattern_count": len(self._compiled),
             "placeholders_block_adoption": self.placeholders_block_adoption,
             "signoff_required": list(self.signoff_required),
+            "signoff_kinds": {status: list(kinds) for status, kinds in self.signoff_kinds.items()},
             "organization_unnamed": self.organization_unnamed,
         }
+
+
+def _kinds_by_status(value: Any, by_lower: Mapping[str, str]) -> Dict[str, Tuple[str, ...]]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {by_lower.get(str(status).strip().lower(), str(status).strip()): _string_tuple(kinds)
+            for status, kinds in value.items() if str(status).strip()}
 
 
 def _safe_pattern(raw: str) -> bool:

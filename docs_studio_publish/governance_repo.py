@@ -29,6 +29,8 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 
 import yaml
 
+from .governance.approval_rules import ApprovalRulesError, parse_approval
+
 #: This toolchain's own checkout, which holds the build script, the pinned
 #: export toolchain and the diagram renderer.
 TOOLCHAIN_ROOT = Path(__file__).resolve().parent.parent
@@ -83,6 +85,9 @@ class GovernanceManifest:
     lifecycle_map: Dict[str, str] = field(default_factory=dict)
     #: Statuses whose records need a board sign-off (`approval: require:`).
     signoff_required: Tuple[str, ...] = ()
+    #: The kinds of sign-off each of those statuses needs; `("board",)` for
+    #: the list form.
+    signoff_kinds: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
 
     def rel(self, key: str) -> Optional[str]:
         """A manifest path as written, relative to the root, or None when unset."""
@@ -162,12 +167,10 @@ def load_manifest(root: os.PathLike | str) -> GovernanceManifest:
     status_map = lifecycle.get("map") if isinstance(lifecycle, dict) else None
     if status_map is not None and not isinstance(status_map, dict):
         raise GovernanceRepoError(f"{path}: lifecycle.map must be a mapping")
-    approval = data.get("approval") or {}
-    require = approval.get("require") if isinstance(approval, dict) else None
-    if isinstance(require, str):
-        require = [require]
-    if require is not None and not isinstance(require, list):
-        raise GovernanceRepoError(f"{path}: approval.require must be a status or a list of them")
+    try:
+        rules = parse_approval(data.get("approval"), str(path))
+    except ApprovalRulesError as exc:
+        raise GovernanceRepoError(str(exc)) from None
     if not isinstance(paths, dict) or not isinstance(variables, dict):
         raise GovernanceRepoError(f"{path}: paths and variables must be mappings")
     return GovernanceManifest(
@@ -177,7 +180,8 @@ def load_manifest(root: os.PathLike | str) -> GovernanceManifest:
         paths={str(k): ("" if v is None else str(v)) for k, v in paths.items()},
         variables=variables,
         lifecycle_map={str(k): str(v) for k, v in (status_map or {}).items()},
-        signoff_required=tuple(str(s).strip() for s in (require or []) if str(s).strip()),
+        signoff_required=tuple(rules.require),
+        signoff_kinds={status: tuple(kinds) for status, kinds in rules.require.items()},
     )
 
 
@@ -194,6 +198,7 @@ def apply_lifecycle(cfg: Mapping[str, Any], manifest: GovernanceManifest) -> Dic
     # What adoption needs is the repository's rule too: its board sign-off
     # requirement and whether it has named its organization.
     governance["signoff_required"] = list(manifest.signoff_required)
+    governance["signoff_kinds"] = {status: list(kinds) for status, kinds in manifest.signoff_kinds.items()}
     governance["organization"] = manifest.organization
     if manifest.lifecycle_map:
         lifecycle = governance.setdefault("lifecycle", {})
