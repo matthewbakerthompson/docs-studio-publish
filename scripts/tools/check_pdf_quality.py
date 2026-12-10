@@ -15,7 +15,11 @@ It also checks that every table cell and every code-block line of the HTML
 export the build writes beside each PDF (`<name>.export.html`, the same HTML the
 PDF engine prints) is in the PDF's text, each code line on a line of its own and
 nothing printed more often than the HTML has it, and that no page is blank.
-paged.js can drop a table row, or a line of one, at a page break; a code block
+Table cells the printed page hides on purpose are not looked for, and repeats are
+counted against the text the printed page shows: the page is opened in a browser
+as the PDF engine opens it, its scripts run, and it is asked
+(`printed_cells.mjs`). paged.js can drop a table row, or a line of one, at a page
+break; a code block
 taller than a page lost its lower part and left a blank page before it; a block
 carried onto the next page lost its line breaks; a block it could not place was
 printed twice. Nothing else here notices: the brand, the contents and the footer
@@ -34,12 +38,22 @@ import difflib
 import hashlib
 import json
 import re
+import subprocess
 import sys
+import tempfile
 import unicodedata
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Mapping, NamedTuple, Sequence
+
+TOOLCHAIN_ROOT = Path(__file__).resolve().parents[2]
+PRINTED_CELLS_SCRIPT = Path(__file__).resolve().with_name("printed_cells.mjs")
+
+# Run as a script, this file finds the toolchain package (node, the browser
+# install, run_hidden) only if the repository root is importable.
+if str(TOOLCHAIN_ROOT) not in sys.path:
+    sys.path.insert(0, str(TOOLCHAIN_ROOT))
 
 # Chosen so a missing stylesheet, a missing table of contents and a missing
 # running footer each fail a distinct check rather than all showing up as
@@ -150,13 +164,138 @@ class _CellCollector(HTMLParser):
             self.cells[self._open[-1]].append(data)
 
 
-def table_cells(html: str) -> List[str]:
-    """The text of every non-empty table cell in an HTML document."""
+def _all_cells(html: str) -> List[str]:
+    """The text of every table cell in an HTML document, empty ones too."""
     collector = _CellCollector()
     collector.feed(html)
     collector.close()
-    cells = (normalise("".join(pieces)) for pieces in collector.cells)
-    return [cell for cell in cells if cell]
+    return [normalise("".join(pieces)) for pieces in collector.cells]
+
+
+def table_cells(html: str, printed: Sequence[bool] | None = None) -> List[str]:
+    """The text of every non-empty table cell in an HTML document.
+
+    With `printed`, one flag per cell (`Printed.cells`), only the cells the
+    printed page shows; without it, all of them.
+    """
+    cells = _all_cells(html)
+    shown = printed if printed is not None else [True] * len(cells)
+    return [cell for cell, show in zip(cells, shown) if cell and show]
+
+
+def hidden_cells(html: str, printed: Sequence[bool] | None) -> List[str] | None:
+    """The non-empty table cells the printed page hides; None when that is unknown."""
+    if printed is None:
+        return None
+    return [cell for cell, show in zip(_all_cells(html), printed) if cell and not show]
+
+
+def align_printed(html: str, browser_cells: Sequence[Mapping[str, Any]] | None) -> List[bool] | None:
+    """One flag per table cell of the HTML: whether the printed page shows it.
+
+    The browser reports the cells of the page after its scripts ran. They are
+    trusted only if they are the HTML's own cells in the same order; a script
+    that added, removed or rewrote cells leaves nothing to line the answer up
+    with, and every cell is then looked for.
+    """
+    if browser_cells is None:
+        return None
+    cells = _all_cells(html)
+    if len(cells) != len(browser_cells):
+        return None
+    for cell, seen in zip(cells, browser_cells):
+        if text_key(cell) not in text_key(str(seen.get("text") or "")):
+            return None
+    return [bool(seen.get("shown", True)) for seen in browser_cells]
+
+
+def find_browser() -> tuple[str, Path] | None:
+    """node, and the installation whose puppeteer opens the pages, if both are here.
+
+    The installation is the one the diagram renderer uses (`npm ci` at the
+    repository root): package.json declares puppeteer there.
+    """
+    try:
+        from docs_studio_publish.diagrams import DiagramRenderUnavailable, find_install
+        from docs_studio_publish.toolchain import find_executable
+    except ImportError:
+        return None
+    node = find_executable("node")
+    try:
+        root = find_install(TOOLCHAIN_ROOT)
+    except DiagramRenderUnavailable:
+        return None
+    if not node or not (root / "node_modules/puppeteer/package.json").is_file():
+        return None
+    return node, root
+
+
+def _ask_browser(htmls: Sequence[Path], *, timeout: int = 600) -> List[Any] | None:
+    """What `printed_cells.mjs` reports for each file, or None without a browser.
+
+    One entry per file, `{"cells": [...], "text": "..."}`, either of which may be
+    None for a file the browser could not open.
+    """
+    found = find_browser()
+    if found is None:
+        return None
+    node, root = found
+    from docs_studio_publish.process import run_hidden
+
+    spec = {"installRoot": str(root), "files": [str(html) for html in htmls]}
+    with tempfile.TemporaryDirectory(prefix="docs-studio-printed-cells-") as tmp:
+        spec_path = Path(tmp) / "printed_cells.json"
+        spec_path.write_text(json.dumps(spec), encoding="utf-8")
+        try:
+            completed = run_hidden(
+                [node, str(PRINTED_CELLS_SCRIPT), str(spec_path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=timeout,
+                cwd=str(root),
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    try:
+        files = json.loads(completed.stdout or "")["files"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return None
+    if not isinstance(files, list) or len(files) != len(htmls):
+        return None
+    return [entry if isinstance(entry, dict) else {} for entry in files]
+
+
+class Printed(NamedTuple):
+    """An HTML export's page as printed: which table cells it shows, and its text.
+
+    Either is None when unknown, and the check then goes by the file instead:
+    every cell looked for, repeats counted against the file's text.
+    """
+
+    cells: List[bool] | None
+    text: str | None
+
+
+def read_printed(htmls: Sequence[Path]) -> Dict[Path, Printed | None]:
+    """Each HTML export's page as the PDF engine opens it: print media, scripts run.
+
+    A template may hide table cells on paper on purpose, or copy text when the
+    page opens, and only the page can say so. None for an export means there was
+    no browser to ask.
+    """
+    result: Dict[Path, Printed | None] = {html: None for html in htmls}
+    present = [html for html in htmls if html.is_file()]
+    answers = _ask_browser(present) if present else None
+    if answers is None:
+        return result
+    for html, answer in zip(present, answers):
+        text = answer.get("text")
+        result[html] = Printed(
+            cells=align_printed(html.read_text(encoding="utf-8"), answer.get("cells")),
+            text=text if isinstance(text, str) else None,
+        )
+    return result
 
 
 class _CodeCollector(HTMLParser):
@@ -347,10 +486,18 @@ def check_code_lines(lines: Sequence[str], pages: Sequence[str]) -> Dict[str, An
 _MIN_REPEAT_KEY = 20
 
 
-def repeated_texts(texts: Sequence[str], pages: Sequence[str], html: str) -> List[str]:
-    """The texts the PDF prints more often than the HTML export holds them."""
+def repeated_texts(
+    texts: Sequence[str], pages: Sequence[str], html: str, printed_text: str | None = None
+) -> List[str]:
+    """The texts the PDF prints more often than the page it was printed from holds them.
+
+    The page is `printed_text`, what the browser shows once the template's
+    scripts ran, when there is one; otherwise the HTML export's own text. A
+    script may copy text the file holds once, and then the page rightly shows it
+    twice; paged.js printing a block twice is not in the page at all.
+    """
     printed = text_key("\n".join(pages))
-    source = text_key(visible_text(html))
+    source = text_key(printed_text if printed_text is not None else visible_text(html))
     seen = set()
     repeated: List[str] = []
     for text in texts:
@@ -396,13 +543,16 @@ def has_pictures(page: Any) -> bool:
     return bool(xobjects is not None and xobjects.get_object())
 
 
-def inspect(path: Path, markers: tuple[str, ...]) -> Dict[str, Any]:
+def inspect(path: Path, markers: tuple[str, ...], printed: Printed | None = None) -> Dict[str, Any]:
+    """What one PDF contains; `printed` is its HTML export's page from `read_printed`."""
     from pypdf import PdfReader
 
     reader = PdfReader(str(path))
     pages = [page.extract_text() or "" for page in reader.pages]
     html = html_export_for(path)
     source = html.read_text(encoding="utf-8") if html.is_file() else None
+    shown = printed.cells if printed is not None else None
+    printed_text = printed.text if printed is not None else None
     text = normalise("\n".join(pages))
     # Extraction turns glyph positions back into characters, so where a line
     # broke can move a space without any word changing. The second digest
@@ -430,7 +580,11 @@ def inspect(path: Path, markers: tuple[str, ...]) -> Dict[str, Any]:
         # None when there is no HTML export to compare with, which is a failure
         # of its own: the PDF's tables and code blocks cannot be checked.
         "table_cells": (
-            dict(html=html.name, **check_table_cells(table_cells(source), pages))
+            dict(
+                html=html.name,
+                hidden=hidden_cells(source, shown),
+                **check_table_cells(table_cells(source, shown), pages),
+            )
             if source is not None
             else None
         ),
@@ -440,7 +594,7 @@ def inspect(path: Path, markers: tuple[str, ...]) -> Dict[str, Any]:
             else None
         ),
         "repeated": (
-            repeated_texts(table_cells(source) + code_lines(source), pages, source)
+            repeated_texts(table_cells(source) + code_lines(source), pages, source, printed_text)
             if source is not None
             else None
         ),
@@ -473,7 +627,8 @@ def main(argv: List[str] | None = None) -> int:
         return 1
 
     markers = tuple(args.markers) + tuple(args.corpus_markers)
-    records = [inspect(path, markers) for path in pdfs]
+    printed = read_printed([html_export_for(path) for path in pdfs])
+    records = [inspect(path, markers, printed[html_export_for(path)]) for path in pdfs]
     corpus_missing = [
         marker
         for marker in args.corpus_markers
@@ -512,6 +667,9 @@ def main(argv: List[str] | None = None) -> int:
                 print(f"    table cell missing from the PDF: {cell[:100]!r}")
             for cell in cells["split"]:
                 print(f"    table cell split over a page break: {cell[:100]!r}")
+            if cells["hidden"]:
+                shown = ", ".join(repr(cell[:40]) for cell in cells["hidden"][:6])
+                print(f"    {len(cells['hidden'])} table cell(s) hidden on paper, not looked for: {shown}")
             for line in code["missing"]:
                 print(f"    code line missing from the PDF: {line[:100]!r}")
             for line in code["joined"]:
@@ -537,6 +695,12 @@ def main(argv: List[str] | None = None) -> int:
     if corpus_missing:
         print(f"no document contains {', '.join(corpus_missing)}")
         exit_code = 1
+
+    if any(page is None for page in printed.values()):
+        print(
+            "no browser to open the pages with (node, and `npm ci` at the repository root): "
+            "every table cell was looked for, and repeats counted against the HTML files"
+        )
 
     if args.compare and args.compare.exists():
         previous = {r["name"]: r for r in json.loads(args.compare.read_text(encoding="utf-8"))}

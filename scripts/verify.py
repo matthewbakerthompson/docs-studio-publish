@@ -590,8 +590,17 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
     # not the toolchain's: its templates name its organization.
     brand_markers = brand_markers_for(GOVERNANCE_ROOT)
     markers = brand_markers + check_pdf_quality.DEFAULT_CORPUS_MARKERS
+    # A template may hide table cells on paper, or copy text, when the page
+    # opens; the page, opened as the PDF engine opens it, says so. Without a
+    # browser the check goes by the HTML export alone.
+    printed = check_pdf_quality.read_printed(
+        [check_pdf_quality.html_export_for(path) for path in pdfs]
+    )
     try:
-        records = [check_pdf_quality.inspect(path, markers) for path in pdfs]
+        records = [
+            check_pdf_quality.inspect(path, markers, printed[check_pdf_quality.html_export_for(path)])
+            for path in pdfs
+        ]
     except ImportError as exc:
         return PhaseResult(name="pdf", status=STATUS_UNAVAILABLE, summary=f"pypdf missing: {exc}")
 
@@ -599,6 +608,7 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
     lines: List[str] = []
     cells_checked = 0
     cells_split = 0
+    cells_hidden = 0
     code_checked = 0
     for record in records:
         missing = [m for m in brand_markers if not record["markers"].get(m)]
@@ -610,6 +620,11 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
             + (
                 f" cells={cells['cells'] - len(cells['missing'])}/{cells['cells']}"
                 + (f" split={len(cells['split'])}" if cells["split"] else "")
+                + (
+                    " hidden=unknown"
+                    if cells["hidden"] is None
+                    else f" hidden={len(cells['hidden'])}" if cells["hidden"] else ""
+                )
                 + f" code={code['lines'] - len(code['missing'])}/{code['lines']}"
                 if cells is not None and code is not None
                 else " cells=unchecked code=unchecked"
@@ -627,6 +642,7 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
         else:
             cells_checked += cells["cells"]
             cells_split += len(cells["split"])
+            cells_hidden += len(cells["hidden"] or [])
             code_checked += code["lines"]
             # paged.js drops table rows, and lines of rows, at page breaks. The
             # brand, the contents and the footer all survive that, so without
@@ -683,7 +699,7 @@ def phase_pdf(args: argparse.Namespace) -> PhaseResult:
         )
     split_note = (
         f" ({cells_split} split over a page break)" if cells_split else ""
-    )
+    ) + (f" ({cells_hidden} hidden on paper, not looked for)" if cells_hidden else "")
     return PhaseResult(
         name="pdf",
         status=STATUS_OK,

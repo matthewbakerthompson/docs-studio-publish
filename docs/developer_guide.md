@@ -133,8 +133,8 @@ python .\scripts\verify.py
 One process runs the mermaid parse check, the internal link check, the test
 suite, the diagram render, the `--with-pandoc` build, and PDF content
 extraction, then prints a single report naming every phase and what it skipped.
-The PDF phase also checks that every table cell and code-block line of each
-document's HTML export is in its PDF, once, with each code line on its own,
+The PDF phase also checks that every table cell the printed page shows and
+every code-block line of each document's HTML export is in its PDF, once, with each code line on its own,
 and that no page is blank: at page breaks paged.js has dropped table rows and
 cut off, run together and repeated code blocks.
 Exit codes: `0` verified, `1` a phase failed, `2` the content quality gate, `3`

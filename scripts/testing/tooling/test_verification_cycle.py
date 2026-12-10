@@ -47,6 +47,27 @@ RENDER = load("_render_mermaid_under_test", "scripts/tools/render_mermaid.py")
 VERIFY = load("_verify_under_test", "scripts/verify.py")
 PDFCHECK = load("_check_pdf_quality_under_test", "scripts/tools/check_pdf_quality.py")
 
+# The real question to the browser, kept for the tests that ask it.
+REAL_ASK_BROWSER = PDFCHECK._ask_browser
+_NO_BROWSER: list = []
+
+
+def setUpModule():
+    # No test here opens a browser unless it says so. Without one the PDF check
+    # looks for every table cell, which is what the tests written before it
+    # expect; verify.py imports the check under its own name, so patch both.
+    import check_pdf_quality
+
+    for module in (PDFCHECK, check_pdf_quality):
+        patcher = mock.patch.object(module, "_ask_browser", return_value=None)
+        patcher.start()
+        _NO_BROWSER.append(patcher)
+
+
+def tearDownModule():
+    while _NO_BROWSER:
+        _NO_BROWSER.pop().stop()
+
 ARCHITECTURE_SAMPLE = """# Title
 
 ## 2. System Context
@@ -922,6 +943,23 @@ class RepeatedTextTests(unittest.TestCase):
             ["Signed grant bound to the claim’s hash"],
         )
 
+    def test_text_the_pages_own_script_shows_twice_is_not_repeated(self):
+        # The governance design copies a document's owner group onto its cover
+        # when the page opens: the printed page holds it twice, the file once.
+        html = "<table><tr><td>EA / InfoSec / Procurement</td></tr></table>"
+        page = "Owner group EA / InfoSec / Procurement\nEA / InfoSec / Procurement"
+        printed = "Owner group EA / InfoSec / Procurement EA / InfoSec / Procurement"
+        cells = PDFCHECK.table_cells(html)
+        self.assertEqual(PDFCHECK.repeated_texts(cells, [page], html, printed), [])
+        self.assertEqual(PDFCHECK.repeated_texts(cells, [page], html), ["EA / InfoSec / Procurement"])
+
+    def test_a_block_paged_js_prints_twice_is_repeated_against_the_printed_page_too(self):
+        pages = [CODE_PAGE, CODE_PAGE.replace("9 of 16", "10 of 16")]
+        printed = PDFCHECK.visible_text(CODE_EXPORT)
+        self.assertEqual(
+            len(PDFCHECK.repeated_texts(PDFCHECK.code_lines(CODE_EXPORT), pages, CODE_EXPORT, printed)), 4
+        )
+
 
 def furnished(number: int, body: str = "") -> str:
     """A page as pypdf extracts it: running header and footer, then the body."""
@@ -1080,6 +1118,163 @@ class ReportEncodingTests(unittest.TestCase):
         out.flush()
         self.assertNotEqual(code, VERIFY.EXIT_OK)
         self.assertIn(b"reconcile: inventory", out.buffer.getvalue())
+
+
+# A record table whose template hides its "Field | Value" header row on paper, as
+# the governance repository's design does: a class added when the page opens,
+# and a print rule that hides the header of a table with that class.
+RECORD_EXPORT = """<html><head><style>
+@media print { table.record thead { display: none; } }
+</style></head><body>
+<table><thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Vendor name</td><td>Acme Payments Ltd</td></tr>
+<tr><td>Risk tier</td><td>Critical</td></tr>
+</tbody></table>
+<script>
+document.querySelectorAll('table').forEach(function (t) {
+  var heads = Array.prototype.map.call(t.querySelectorAll('thead th'), function (th) { return th.textContent; });
+  if (heads.join('|') === 'Field|Value') { t.classList.add('record'); }
+});
+</script>
+</body></html>"""
+
+# What the browser reports for RECORD_EXPORT on paper: the header row hidden.
+RECORD_PRINTED = [
+    {"shown": False, "text": "Field"},
+    {"shown": False, "text": "Value"},
+    {"shown": True, "text": "Vendor name"},
+    {"shown": True, "text": "Acme Payments Ltd"},
+    {"shown": True, "text": "Risk tier"},
+    {"shown": True, "text": "Critical"},
+]
+
+# The page pypdf extracts from it: no header row.
+RECORD_PAGE = (
+    "ArchPort | Enterprise Architecture\n"
+    "Vendor name Acme Payments Ltd\n"
+    "Risk tier Critical\n"
+    "2 of 2 CONFIDENTIAL"
+)
+
+
+class HiddenTableCellTests(unittest.TestCase):
+    """A template may hide table cells on paper on purpose; those are not lost.
+
+    The check asks the page, opened as the PDF engine opens it, which cells it
+    shows, so the template decides: the default templates hide none, and every
+    cell is looked for.
+    """
+
+    def check(self, printed, page=RECORD_PAGE):
+        return PDFCHECK.check_table_cells(PDFCHECK.table_cells(RECORD_EXPORT, printed), [page])
+
+    def test_cells_the_printed_page_hides_are_not_looked_for(self):
+        printed = PDFCHECK.align_printed(RECORD_EXPORT, RECORD_PRINTED)
+        self.assertEqual(printed, [False, False, True, True, True, True])
+        self.assertEqual(self.check(printed)["missing"], [])
+        self.assertEqual(PDFCHECK.hidden_cells(RECORD_EXPORT, printed), ["Field", "Value"])
+
+    def test_a_header_the_page_prints_is_still_looked_for(self):
+        result = self.check([True] * 6)
+        self.assertEqual(result["missing"], ["Field", "Value"])
+
+    def test_without_an_answer_from_the_browser_every_cell_is_looked_for(self):
+        self.assertEqual(self.check(None)["missing"], ["Field", "Value"])
+        self.assertIsNone(PDFCHECK.hidden_cells(RECORD_EXPORT, None))
+
+    def test_every_body_cell_of_a_record_table_is_still_looked_for(self):
+        page = RECORD_PAGE.replace("Risk tier Critical\n", "")
+        result = self.check([False, False, True, True, True, True], page)
+        self.assertEqual(result["missing"], ["Risk tier", "Critical"])
+
+    def test_an_answer_that_does_not_line_up_with_the_html_is_not_trusted(self):
+        self.assertIsNone(PDFCHECK.align_printed(RECORD_EXPORT, RECORD_PRINTED[:-1]))
+        moved = [dict(cell) for cell in RECORD_PRINTED]
+        moved[0], moved[2] = moved[2], moved[0]
+        self.assertIsNone(PDFCHECK.align_printed(RECORD_EXPORT, moved))
+
+
+@unittest.skipUnless(PDFCHECK.find_browser(), "needs node and the repository's puppeteer (npm ci)")
+class PrintedCellsBrowserTests(unittest.TestCase):
+    """The browser is asked about the page as it prints: print media, scripts run."""
+
+    def printed(self, html: str):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "record.export.html"
+        path.write_text(html, encoding="utf-8")
+        with mock.patch.object(PDFCHECK, "_ask_browser", REAL_ASK_BROWSER):
+            return PDFCHECK.read_printed([path])[path]
+
+    def test_a_header_row_hidden_on_paper_is_reported_hidden(self):
+        self.assertEqual(self.printed(RECORD_EXPORT).cells, [False, False, True, True, True, True])
+
+    def test_a_header_row_hidden_only_on_screen_is_printed(self):
+        html = RECORD_EXPORT.replace("@media print", "@media screen")
+        self.assertEqual(self.printed(html).cells, [True] * 6)
+
+    def test_the_standalone_check_asks_the_browser_too(self):
+        # Run as a script, from elsewhere, the way a person runs it.
+        import subprocess
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+        write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", RECORD_PAGE])
+        PDFCHECK.html_export_for(pdf).write_text(RECORD_EXPORT, encoding="utf-8")
+        completed = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts/tools/check_pdf_quality.py"), str(documents),
+             "--markers", "ArchPort", "--corpus-markers"],
+            capture_output=True, text=True, cwd=tmp.name, timeout=300,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("2 table cell(s) hidden on paper", completed.stdout)
+
+    def test_the_page_text_is_what_the_printed_page_shows_after_its_scripts(self):
+        html = RECORD_EXPORT.replace(
+            "</script>",
+            "document.body.insertAdjacentHTML('afterbegin', '<p>Vendor: Acme Payments Ltd</p>');</script>",
+        )
+        text = self.printed(html).text
+        self.assertEqual(text.count("Acme Payments Ltd"), 2)
+        self.assertNotIn("Field", text)
+        self.assertNotIn("insertAdjacentHTML", text)
+
+
+class HiddenTableCellPhaseTests(unittest.TestCase):
+    """verify.py's PDF phase skips a hidden header, and still fails on a lost one."""
+
+    def run_phase(self, browser_cells):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        documents = Path(tmp.name)
+        pdf = documents / "PAT-006_vendor_onboarding_risk_assessment.v1.pdf"
+        write_pdf(pdf, ["cover\nTable of Contents\nAPP-01", RECORD_PAGE])
+        PDFCHECK.html_export_for(pdf).write_text(RECORD_EXPORT, encoding="utf-8")
+        with mock.patch.object(VERIFY, "GOVERNANCE_ROOT", documents), \
+             mock.patch.object(VERIFY, "documents_dir", return_value=documents), \
+             mock.patch.object(VERIFY, "brand_markers_for", return_value=PDFCHECK.DEFAULT_MARKERS), \
+             mock.patch(
+                 "check_pdf_quality._ask_browser",
+                 return_value=[{"cells": browser_cells, "text": PDFCHECK.visible_text(RECORD_EXPORT)}],
+             ):
+            return VERIFY.phase_pdf(namespace())
+
+    def test_a_record_table_whose_template_hides_its_header_passes(self):
+        result = self.run_phase(RECORD_PRINTED)
+        self.assertEqual(result.status, VERIFY.STATUS_OK, result.details)
+        self.assertIn("4 table cell(s)", result.summary)
+        self.assertIn("2 hidden on paper", result.summary)
+
+    def test_a_record_table_whose_printed_header_went_missing_fails(self):
+        result = self.run_phase([dict(cell, shown=True) for cell in RECORD_PRINTED])
+        self.assertEqual(result.status, VERIFY.STATUS_FAILED)
+        problems = [d for d in result.details if "table cell missing" in d]
+        self.assertEqual(len(problems), 2, result.details)
+        self.assertIn("'Field'", problems[0])
+        self.assertIn("'Value'", problems[1])
 
 
 if __name__ == "__main__":
