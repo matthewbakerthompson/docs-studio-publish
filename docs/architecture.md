@@ -739,10 +739,9 @@ flowchart TD
     headBuild --> headFp["Fingerprint it"]
 
     headFp --> baseWt["git worktree of merge target"]
-    baseWt --> baseBuild["Build with the target
-    branch's own build code"]
-    baseBuild --> baseFp["Fingerprint with THIS
-    checkout's algorithm"]
+    baseWt --> baseBuild["Build it with the same
+    toolchain release"]
+    baseBuild --> baseFp["Fingerprint it"]
 
     baseBuild -->|"build fails"| noBase["Baseline unavailable"]
 
@@ -762,13 +761,13 @@ flowchart TD
     Azure DevOps Environment check"]
 ```
 
-Two rules make the comparison trustworthy.
+The same toolchain release builds and fingerprints both sides, so a difference is
+a difference in content. Two fingerprints are comparable only when one algorithm
+produced both. A change of release is itself a governed change, because the
+governance repository pins it in `pipelines/`.
 
-The baseline is **built** with the target branch's build code, so it reflects
-that branch's content and rendering. But it is **fingerprinted** with the current
-checkout's algorithm, because two fingerprints are comparable only when one
-algorithm produced both. Fingerprinting each side with its own code version would
-make any change to the fingerprint algorithm look like a content change.
+A build of `main` runs the same comparison with a different baseline, the commit
+that was last published, to decide whether it may publish without an approval.
 
 A missing baseline requires approval. Failing open would let the first build
 after any branch or pipeline change publish unreviewed.
@@ -783,7 +782,7 @@ The approval authority is an **Azure DevOps Environment check** on the
 `GovernanceApproval` stage. This is worth stating flatly, because an earlier
 design put the decision in a Power Automate flow and the Teams card is still
 there. The card **notifies**; it does not decide. Nothing a flow returns is
-trusted, the flow is optional, and if its URL is unset the build warns and
+trusted, the flow is optional, and if its URL is unset the build says so and
 carries on with approvers using the Azure DevOps notification instead.
 
 ```mermaid
@@ -817,8 +816,15 @@ sequenceDiagram
         end
     end
 
-    Dev->>Pub: Merge to main
-    Pub->>Pub: Resolve the PR behind this commit, recompute the fingerprint
+    Dev->>Val: Merge to main
+    Val->>Env: Which commit was last published?
+    Val->>Val: Compare with it: does this need an approval?
+    Val->>Pub: The answer
+    Pub->>Pub: Resolve the PR behind this commit
+    opt Approval needed
+        Pub->>Env: Which run of that PR was approved, and by whom?
+        Pub->>Pub: Take the evidence from that run, and compare
+    end
     Pub->>Pub: Publish, then write the publication register
 ```
 
@@ -827,10 +833,14 @@ comments; a new commit starts a new cycle. Approval is bound to commit SHA,
 bundle hash, and publication fingerprint, so it cannot carry over to content that
 changed after it was granted.
 
-The `Publish` stage does not trust the approval it is handed. It resolves the
-pull request that produced the commit, recomputes the fingerprint from what it is
-about to publish, and refuses when that does not match what was approved. A
-commit pushed straight to `main` has no approval to consume and the stage stops —
+The `Publish` stage does not trust the approval it is handed, because a pull
+request's run wrote that file and a pull request can change what its run does. Two
+answers come from Azure DevOps instead: which commit was last published, which
+decides whether an approval is needed at all, and which run was approved, by whom
+([decision 0009](decisions/0009-the-publishing-build-confirms-approvals-itself.md)).
+The stage then resolves the pull request that produced the commit, recomputes the
+fingerprint from what it is about to publish, and refuses when anything does not
+match. A commit pushed straight to `main` has no approval to consume and the stage stops —
 which is the control working, not a defect.
 
 **Planned: the Word intake.** The intake design (on the `feature/word-intake`
@@ -949,8 +959,8 @@ flowchart TD
 
     subgraph publish["Stage 3: Publish (main only) - requirements/runtime.txt"]
         direction TB
-        p1["Resolve the PR behind
-        this commit"]
+        p1["Resolve the PR, and confirm
+        its approval with Azure DevOps"]
         p2["Download approved package"]
         p3["Re-validate byte-exact,
         recompute the fingerprint"]

@@ -37,7 +37,12 @@ from .model import load_model
 def _read_paths_file(path: Path) -> List[str]:
     if not path.exists():
         raise FileNotFoundError(f"Changed paths file not found: {path}")
-    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    # utf-8-sig: Windows PowerShell writes this file and starts it with a
+    # byte-order mark. Read as plain UTF-8 the mark sticks to the first path, which
+    # then matches no governed folder, and a pull request that changes only that
+    # file looks as if it needs no approval.
+    text = path.read_text(encoding="utf-8-sig")
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _optional_fingerprint(path: Path | None) -> PublicationFingerprint | None:

@@ -138,7 +138,7 @@ Ask for `manage`, and be ready to be told it is not enough.
 **Until done:** ⚠ **silent.** Nothing in Entra or SharePoint warns a service
 principal. Publishing works perfectly until the date and then stops.
 
-The scheduled check in [4.8](#48-create-the-credential-expiry-pipeline) is the
+The scheduled check in [4.9](#49-create-the-credential-expiry-pipeline) is the
 automated half; a certificate whose expiry the tool cannot read — a
 thumbprint-only configuration — is invisible to it, and the reminder is all you
 have.
@@ -245,6 +245,9 @@ Add an **Approvals** check naming the approver group, with *allow approvers to
 approve their own runs* **off**. **This check is the governance decision.**
 Nothing else is — not the Teams card, not a flow response.
 
+This environment needs a second check too, **Required template**. It is in
+[4.8](#48-require-the-template-on-everything-the-pipeline-can-reach).
+
 Detail:
 [`teams_approval_workflow.md`](teams_approval_workflow.md).
 
@@ -253,8 +256,20 @@ Detail:
 **Who:** ADO project admin
 **Until done:** the `Publish` stage cannot run. Fails loudly.
 
-**Branch control** limited to `refs/heads/main`, and **no approvals check**. A
-second approval here would re-open a cycle the pull request already closed.
+**Branch control** allowing `refs/heads/main` and `refs/tags/<RELEASE>`, and **no
+approvals check**. A second approval here would re-open a cycle the pull request
+already closed. The tag is needed because the check looks at every repository the
+run uses, and this toolchain is one of them, pinned to a tag. Microsoft describes
+the list only with `refs/heads/` names, so try one publish early. If the check
+refuses the tag, leave Branch control off: the `Publish` stage itself runs only on
+`main`, and [4.8](#48-require-the-template-on-everything-the-pipeline-can-reach)
+keeps that condition in force. This
+environment also needs the **Required template** check in
+[4.8](#48-require-the-template-on-everything-the-pipeline-can-reach).
+
+The environment's deployment history is how a build of `main` knows what was last
+published, so do not delete and recreate it. If it is lost, the next publish
+needs an approval.
 
 ### 4.3 Create the variable groups
 
@@ -276,18 +291,24 @@ problem.
 **Until done:** the step that records who approved fails **closed** — the run goes
 red rather than recording an empty approver. Loud, and deliberately so.
 
-The build service identity needs **View builds** and repository **Read**.
+The build service identity needs:
+
+- **View builds** on the project, and **Read** on the repository;
+- the **Reader** role on both environments. The publishing build reads their
+  deployment history to find what was last published and which run was approved.
+  Without it the run stops with "could not be found" and the environment's name.
 
 ### 4.5 Allow the build identity to manage retention leases
 
 **Who:** ADO project admin
-**Until done:** ⚠ **partly silent.** The lease step logs a warning on every run
-and the build stays green, but a pull request open across a quarter close will
+**Until done:** ⚠ **partly silent.** The lease step prints a `GOVERNANCE NOTE` on
+every run and the build stays green, but a pull request open across a quarter close will
 find its own approval evidence expired and promotion will fail closed — safe, and
 an operational failure with no warning.
 
 Project Settings → Pipelines → Settings. **Verify:** the *Retain this run's
-evidence* step reports a `validUntil` date rather than a warning.
+evidence* step reports a date the lease is valid until, rather than a
+`GOVERNANCE NOTE`.
 
 Also decide the project's artifact retention floor, which is a policy decision
 rather than a code one.
@@ -300,11 +321,23 @@ can put governance content on `main`. The pipeline still refuses to publish a
 commit with no pull request behind it, so the control holds — but it holds
 detectively, after the fact, rather than preventing the push.
 
+Its build validation needs the pipeline from
+[4.7](#47-create-the-governance-pipeline), so create that first and come back.
+
 The policy is **required, not optional**. Reviewer count, no self-approval, reset
 votes on new commits, build validation, and — the part most often missed — deny
 *Force push* and *Bypass policies*, including for Project and Build
 Administrators. "Policy administrators can bypass the policy" is not an answer an
 auditor accepts.
+
+**Require an approver's review of the pipeline file.** Under *Automatically
+included reviewers*, add the approver group as **Required** with the path filter
+`/pipelines/*;/governance.yaml;/platform.yaml`, and turn *Allow requestors to
+approve their own changes* off. These files decide what the governance pipeline
+runs. Someone who can change them unreviewed can change the gate itself, and
+[4.8](#48-require-the-template-on-everything-the-pipeline-can-reach) does not
+prevent that: it checks which template a run extends, and not which toolchain or
+variables the file hands it.
 
 [`teams_approval_workflow.md`](teams_approval_workflow.md) states the settings in
 full.
@@ -314,11 +347,85 @@ full.
 **Who:** ADO project admin or build engineer
 **Until done:** none of the above is exercised.
 
-New pipeline → existing YAML → `azure-pipelines/governance-approval.yml`. Three
-stages: `Validate` on every pull request and on `main`, `GovernanceApproval` on
-pull requests when approval is required, `Publish` from `main` only.
+New pipeline → select the **governance repository** → existing YAML → the file
+that matches where this toolchain's repository is hosted:
 
-### 4.8 Create the credential-expiry pipeline
+| Toolchain repository on | YAML file in the governance repository |
+|---|---|
+| Azure Repos | `pipelines/azure-pipelines.yml` |
+| GitHub | `pipelines/azure-pipelines.github.yml` |
+
+Fill in the placeholders in that file first (`<PROJECT>`, or `<OWNER>` and
+`<GITHUB_SERVICE_CONNECTION>`, and `<RELEASE>`), and delete the file you do not
+use. Name the pipeline `docs-studio-publish governance`, which is what
+[`teams_approval_workflow.md`](teams_approval_workflow.md) calls it.
+
+Do **not** pick this repository's `azure-pipelines/governance-approval.yml`. That
+is the template the file above extends. It has no trigger and no reference to the
+toolchain, so it cannot run on its own.
+
+Three stages: `Validate` on every pull request and on `main`, `GovernanceApproval`
+on pull requests when approval is required, `Publish` from `main` only.
+
+### 4.8 Require the template on everything the pipeline can reach
+
+**Who:** ADO project admin
+**Until done:** ⚠ **silent, and it undoes the approval.** Everything works. But
+the pipeline file lives in the governance repository, so anyone who can open a
+pull request can change it, and the changed file is what runs on that pull
+request. Such a run could:
+
+- read the publishing secret, and write to SharePoint directly;
+- ask the approvers to approve something other than what it shows them;
+- once merged, deploy to production with no approver, or record an empty
+  deployment there so that unapproved content counts as already published.
+
+Add a **Required template** check to each of these:
+
+| Resource | Where |
+|---|---|
+| `docs-studio-governance-approval` | Pipelines → Environments → the environment → Approvals and checks |
+| `docs-studio-production` | the same |
+| `docs-studio-governance-secrets` | Pipelines → Library → the group → Approvals and checks |
+| the Key Vault service connection behind that group | Project settings → Service connections → the connection → Approvals and checks |
+
+with the same four values each time:
+
+| Field | Value |
+|---|---|
+| Repository type | where this toolchain's repository is hosted |
+| Repository | `<project>/docs-studio-publish`, or `<owner>/docs-studio-publish` on GitHub |
+| Ref | the release the pipeline file pins, `refs/tags/<RELEASE>` |
+| Path to required template | `azure-pipelines/governance-approval.yml` |
+
+While you are there, restrict **Pipeline permissions** on all four to the
+governance pipeline.
+
+Four things to know:
+
+- **It is half of the protection.** It stops a run that does not extend the
+  template. It does not stop a file that extends the template and changes what the
+  template runs, by pointing `toolchain` at another repository or setting a
+  variable such as `PYTHONPATH`. The required review in
+  [4.6](#46-apply-the-main-branch-policy) covers that. You need both.
+- **The check names one release.** When you move to a new release, add the new tag
+  to all four, and to the Branch control list in
+  [4.2](#42-create-the-docs-studio-production-environment), *before* opening the pull request that changes the pin, or that pull
+  request cannot reach the approval. Remove the old tag once the change is merged.
+  Microsoft allows several required templates on one resource but does not say
+  whether a pipeline must match one or all, so try it on one resource first. If
+  both together are refused, replace the tag instead of adding one.
+- **Use a tag, not a branch.** A branch moves, and whoever can push to it would
+  change what your approval means.
+- Microsoft's instructions show this check on a service connection. Its Terraform
+  provider lists environments and variable groups as valid targets as well.
+
+**Verify:** open a pull request that changes a standard and also replaces the
+`extends:` block with a job of its own that deploys to
+`docs-studio-governance-approval`. The run must fail on the Required template
+check, before anyone is asked to approve. Close the pull request without merging.
+
+### 4.9 Create the credential-expiry pipeline
 
 **Who:** ADO project admin or build engineer
 **Until done:** ⚠ **silent.** The YAML exists in the repository and does nothing
@@ -326,14 +433,14 @@ until someone creates a pipeline from it. A warning attached to a publish only
 fires when somebody publishes, which is the wrong cadence for something that
 expires on a date.
 
-New pipeline → existing YAML → `azure-pipelines/credential-expiry-check.yml`. It
-is schedule-only; it has no CI or pull request trigger. Point its failure
-notification at whoever owns the credential.
+New pipeline → select the **governance repository** → existing YAML →
+`pipelines/credential-expiry-check.yml`. It is schedule-only; it has no CI or pull
+request trigger. Point its failure notification at whoever owns the credential.
 
-### 4.9 Optional — create the Teams notification flow
+### 4.10 Optional — create the Teams notification flow
 
 **Who:** build engineer, with whoever owns Power Automate
-**Until done:** the build warns and continues. Approvers use the Azure DevOps
+**Until done:** the build prints a `GOVERNANCE NOTE` and continues. Approvers use the Azure DevOps
 notification instead.
 
 An HTTP-triggered flow posting an adaptive card. **The card notifies; it does not
@@ -417,7 +524,10 @@ is skipped.
    installation token on each run. Without the secret the publishing build
    cannot trace a commit to its pull request and refuses to publish.
 3. **Branch protection.** Apply the same policy as [4.6](#46-apply-the-main-branch-policy)
-   on GitHub: require pull-request reviews, dismiss stale approvals when new
+   on GitHub, with the required review of the pipeline file done by a `CODEOWNERS`
+   file that gives `/pipelines/`, `/governance.yaml`, `/platform.yaml` and
+   `CODEOWNERS` itself to the approver team, and *Require review from Code Owners*
+   turned on. Also require pull-request reviews, dismiss stale approvals when new
    commits are pushed, block force pushes, and do not allow bypassing, including
    for administrators. Require the pipeline's **overall** check, the one that
    stays pending until the GovernanceApproval stage has finished, and not only

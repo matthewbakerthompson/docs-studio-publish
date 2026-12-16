@@ -82,8 +82,8 @@ and `build_summary.v1.json` records both commits: the governance repository's
 In Azure DevOps the governance repository owns the pipeline run. Its
 `pipelines/azure-pipelines.yml` holds the triggers, pins a release of this
 repository as a resource, and extends `azure-pipelines/governance-approval.yml`;
-a "Required template" check keeps the credentials reachable only through that
-template. `pipelines/` is a governed folder, so a toolchain upgrade is reviewed
+a "Required template" check keeps the credentials and the approval reachable only
+through that template. `pipelines/` is a governed folder, so a toolchain upgrade is reviewed
 like any other governance change.
 
 Which host the governance repository lives on is stated once, in its
@@ -423,6 +423,10 @@ This means a code change can require governance approval. A build-script fix or 
 shared-chunk edit can rewrite the text of every standard without touching a
 governed folder, so path-based detection alone would publish it unreviewed.
 Refactoring that leaves output identical needs no approval.
+
+The build that publishes does not take a pull request's word for either answer. It
+compares itself with the commit that was last published to decide whether an
+approval is needed, and reads the approval back from Azure DevOps when one is.
 
 The bundle hash cannot serve this purpose, because DOCX and PDF exports embed
 build timestamps and so differ between builds of identical content. The

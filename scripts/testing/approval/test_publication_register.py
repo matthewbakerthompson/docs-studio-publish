@@ -86,6 +86,8 @@ from docs_studio_publish.register_cli import (
 from docs_studio_publish.register_cli import main as register_main
 from docs_studio_publish.targets import PublishContext, get_target
 
+from .test_environment_approval import confirmed_approval
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -657,6 +659,8 @@ class RegisterCliTest(unittest.TestCase):
 
         self.approval_file = self.root / "governance_approval.v1.json"
         self.approval_file.write_text(json.dumps(approved_evidence()), encoding="utf-8")
+        self.confirmed_file = self.root / "confirmed_approval.v1.json"
+        self.confirmed_file.write_text(json.dumps(confirmed_approval()), encoding="utf-8")
 
         self.model_file = self.root / "model.v1.json"
         self.model_file.write_text(
@@ -685,6 +689,10 @@ class RegisterCliTest(unittest.TestCase):
                 "42",
                 "--last-merge-source-commit",
                 PR_HEAD_COMMIT,
+                "--approval-required",
+                "true",
+                "--confirmed-approval",
+                str(self.confirmed_file),
                 "--commit-sha",
                 MERGE_COMMIT,
                 "--run-id",
@@ -693,6 +701,28 @@ class RegisterCliTest(unittest.TestCase):
                 *extra,
             ]
         )
+
+    def test_an_approval_azure_devops_did_not_confirm_is_not_recorded(self):
+        """The register re-runs the gate, so it has to refuse what the gate refuses."""
+        self.confirmed_file.write_text(
+            json.dumps(confirmed_approval(approval_id="approval-9")), encoding="utf-8"
+        )
+        self.assertEqual(self._record(), 1)
+        self.assertEqual(RegisterStore(self.register_dir).records(), [])
+
+    def test_a_publish_refused_before_any_evidence_was_fetched_is_still_explained(self):
+        """Azure DevOps confirmed no approval, so there was no file to download."""
+        self.approval_file.unlink()
+        self.confirmed_file.unlink()
+        self.assertEqual(self._record(), 1)
+        store = RegisterStore(self.register_dir)
+        self.assertEqual(store.records(), [])
+        attempts = [
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in (self.register_dir / "attempts").glob("*.json")
+        ]
+        self.assertEqual(len(attempts), 1)
+        self.assertIn("no approval evidence", json.dumps(attempts[0]))
 
     def test_a_good_publish_is_recorded_and_verifies(self):
         self.assertEqual(self._record(), 0)
@@ -855,6 +885,8 @@ class RegisterPolicyMatchesTheControlExportTest(unittest.TestCase):
 
         self.approval_file = self.root / "governance_approval.v1.json"
         self.approval_file.write_text(json.dumps(approved_evidence()), encoding="utf-8")
+        self.confirmed_file = self.root / "confirmed_approval.v1.json"
+        self.confirmed_file.write_text(json.dumps(confirmed_approval()), encoding="utf-8")
 
         self.model_file = self.root / "model.v1.json"
         self.model_file.write_text(
@@ -893,6 +925,8 @@ class RegisterPolicyMatchesTheControlExportTest(unittest.TestCase):
                 "--publish-evidence", str(self.evidence_file),
                 "--pull-request-id", "42",
                 "--last-merge-source-commit", PR_HEAD_COMMIT,
+                "--approval-required", "true",
+                "--confirmed-approval", str(self.confirmed_file),
                 "--commit-sha", MERGE_COMMIT,
                 "--run-id", "5100",
                 "--json",
@@ -1073,15 +1107,19 @@ class PipelineWiringTest(unittest.TestCase):
         self.assertTrue(download["inputs"]["allowFailedBuilds"])
         self.assertTrue(download["continueOnError"])
 
-    def test_the_approval_download_still_refuses_a_failed_or_partial_run(self):
-        """The contrast above must not have leaked into the evidence download."""
+    def test_the_approval_download_is_not_taken_from_whichever_run_is_latest(self):
+        """The contrast above must not have leaked into the evidence download.
+
+        The register may come from the latest run on `main`. The approval may
+        come only from the run Azure DevOps confirmed.
+        """
         download = next(
             step
             for step in self._deploy_steps("Publish")
             if step.get("inputs", {}).get("artifactName") == "governance-approval"
         )
-        self.assertFalse(download["inputs"]["allowFailedBuilds"])
-        self.assertFalse(download["inputs"]["allowPartiallySucceededBuilds"])
+        self.assertEqual(download["inputs"]["buildVersionToDownload"], "specific")
+        self.assertNotIn("continueOnError", download)
 
     def test_the_retention_defaults_are_declared_once_in_the_pipeline(self):
         variables = self.pipeline["variables"]

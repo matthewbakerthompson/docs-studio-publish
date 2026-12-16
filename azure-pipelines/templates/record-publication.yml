@@ -41,6 +41,12 @@ parameters:
     type: string
   - name: approvalEvidenceFile
     type: string
+  # The two answers the Publish stage got for itself, so the register re-runs the
+  # same decision the gate made. Anything but "false" means an approval was needed.
+  - name: approvalRequired
+    type: string
+  - name: confirmedApprovalFile
+    type: string
   - name: publishEvidenceFile
     type: string
   - name: pullRequestId
@@ -69,8 +75,13 @@ steps:
   # written then is the genesis of the chain and says so. continueOnError leaves
   # the run marked "succeeded with issues" in that case, which is the honest
   # signal -- something the register expected to find was not there.
+  #
+  # always(), here and on the next two steps, because a refused or failed publish
+  # writes an attempt and its register becomes the newest one. Starting that one
+  # empty would lose the chain for every publish after it.
   - task: DownloadPipelineArtifact@2
     displayName: Download the register as it stood before this publish
+    condition: always()
     continueOnError: true
     inputs:
       buildType: specific
@@ -78,48 +89,92 @@ steps:
       definition: "$(System.DefinitionId)"
       buildVersionToDownload: latestFromBranch
       branchName: "refs/heads/main"
-      artifactName: publication-register
-      targetPath: "${{ parameters.priorRegisterDir }}"
+      # No artifactName, so each attempt of that run arrives in its own folder.
+      itemPattern: "publication-register-*/**"
+      targetPath: "${{ parameters.priorRegisterDir }}/last-run"
       allowPartiallySucceededBuilds: true
       allowFailedBuilds: true
+
+  # A re-run continues from what its own earlier attempts wrote. Otherwise two
+  # attempts that both published would claim the same place in the chain.
+  - task: DownloadPipelineArtifact@2
+    displayName: Download the register from this run's earlier attempts
+    condition: and(always(), or(gt(variables['System.StageAttempt'], 1), gt(variables['System.JobAttempt'], 1)))
+    continueOnError: true
+    inputs:
+      buildType: current
+      itemPattern: "publication-register-*/**"
+      targetPath: "${{ parameters.priorRegisterDir }}/this-run"
 
   - powershell: |
       $ErrorActionPreference = "Stop"
       New-Item -ItemType Directory -Path "${{ parameters.registerDir }}" -Force | Out-Null
-      if (Test-Path "${{ parameters.priorRegisterDir }}") {
-          Copy-Item -Path "${{ parameters.priorRegisterDir }}/*" -Destination "${{ parameters.registerDir }}" -Recurse -Force
+      # Oldest first, so the newest copy of a file wins. By number: attempt 10
+      # comes after attempt 2.
+      $prior = @()
+      foreach ($source in @("last-run", "this-run")) {
+          $prior += @(Get-ChildItem -Path "${{ parameters.priorRegisterDir }}/$source" -Directory -Filter "publication-register-*" -ErrorAction SilentlyContinue |
+              Sort-Object { [int]($_.Name -split '-')[-2] }, { [int]($_.Name -split '-')[-1] })
+      }
+      if ($prior.Count -gt 0) {
+          foreach ($attempt in $prior) {
+              Copy-Item -Path "$($attempt.FullName)/*" -Destination "${{ parameters.registerDir }}" -Recurse -Force
+          }
           $records = @(Get-ChildItem -Path "${{ parameters.registerDir }}/records" -Filter *.json -ErrorAction SilentlyContinue)
           Write-Host "Carried forward $($records.Count) existing register record(s)."
       } else {
           Write-Host "No previous register was found. This publish will open the chain as its genesis record."
       }
     displayName: Seed the register from the previous publish
+    target:
+      commands: restricted
+      settableVariables: none
+    condition: always()
 
   # always(), because a publish that failed halfway is exactly the case the
   # register has to be able to explain. The command writes an attempt rather than
   # a publication when the publish did not complete, and exits non-zero so the
   # run is red either way.
   - powershell: |
-      python -m docs_studio_publish.register_cli record `
-        --register-dir "${{ parameters.registerDir }}" `
-        --head-fingerprint "${{ parameters.fingerprintFile }}" `
-        --approval-evidence "${{ parameters.approvalEvidenceFile }}" `
-        --model "${{ parameters.modelPath }}" `
-        --config "${{ parameters.configPath }}" `
-        --publish-evidence "${{ parameters.publishEvidenceFile }}" `
-        --pull-request-id "${{ parameters.pullRequestId }}" `
-        --last-merge-source-commit "${{ parameters.mergeSourceCommit }}" `
-        --commit-sha "$(Build.SourceVersion)" `
-        --branch "$(Build.SourceBranch)" `
-        --repository "$(Build.Repository.Name)" `
-        --run-id "$(Build.BuildId)" `
-        --run-url "${{ parameters.runUrl }}" `
-        --json
+      # Single quotes, because after a direct push no pull request was found and
+      # these arrive as the text `$(name)`, which double quotes would run as a
+      # command. The refusal then still gets its attempt record.
+      $pullRequest = '${{ parameters.pullRequestId }}'
+      $mergeSource = '${{ parameters.mergeSourceCommit }}'
+      if ($pullRequest -notmatch '^\d+$') { $pullRequest = "0"; $mergeSource = "none" }
+      $needed = "true"
+      if ('${{ parameters.approvalRequired }}' -eq 'false') { $needed = "false" }
+      $recordArgs = @(
+        "-m", "docs_studio_publish.register_cli", "record",
+        "--register-dir", "${{ parameters.registerDir }}",
+        "--head-fingerprint", "${{ parameters.fingerprintFile }}",
+        "--approval-evidence", "${{ parameters.approvalEvidenceFile }}",
+        "--model", "${{ parameters.modelPath }}",
+        "--config", "${{ parameters.configPath }}",
+        "--publish-evidence", "${{ parameters.publishEvidenceFile }}",
+        "--pull-request-id", $pullRequest,
+        "--last-merge-source-commit", $mergeSource,
+        "--approval-required", $needed,
+        "--commit-sha", "$(Build.SourceVersion)",
+        "--branch", "$(Build.SourceBranch)",
+        "--repository", "$(Build.Repository.Name)",
+        "--run-id", "$(Build.BuildId)",
+        "--run-url", "${{ parameters.runUrl }}",
+        "--json"
+      )
+      if (Test-Path "${{ parameters.confirmedApprovalFile }}") {
+        $recordArgs += @("--confirmed-approval", "${{ parameters.confirmedApprovalFile }}")
+      }
+      python $recordArgs
       if ($LASTEXITCODE -ne 0) {
         Write-Host "##vso[task.logissue type=error]This run did not produce a publication register entry. Either the publish did not complete, or the approval this build was publishing under does not hold. An attempt record naming the reason has been written to the register so the gap is explained rather than silent."
         exit $LASTEXITCODE
       }
     displayName: Record this publication in the register
+    workingDirectory: $(toolchainRoot)
+    target:
+      commands: restricted
+      settableVariables: none
     condition: always()
 
   # Recomputes every digest and every back-link across the whole register, not
@@ -134,6 +189,10 @@ steps:
         exit $LASTEXITCODE
       }
     displayName: Verify the register chain
+    workingDirectory: $(toolchainRoot)
+    target:
+      commands: restricted
+      settableVariables: none
     condition: always()
 
   # Published before the archive upload is attempted, so a register exists
@@ -143,7 +202,7 @@ steps:
     condition: always()
     inputs:
       targetPath: "${{ parameters.registerDir }}"
-      artifact: "publication-register"
+      artifact: "publication-register-$(System.StageAttempt)-$(System.JobAttempt)"
       publishLocation: "pipeline"
 
   - powershell: |
@@ -165,6 +224,10 @@ steps:
         exit $LASTEXITCODE
       }
     displayName: Copy the register to the durable evidence archive
+    workingDirectory: $(toolchainRoot)
+    target:
+      commands: restricted
+      settableVariables: none
     condition: always()
     env:
       SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
