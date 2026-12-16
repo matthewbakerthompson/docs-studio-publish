@@ -22,3 +22,4 @@ page.
 | [0007](0007-governance-content-lives-in-its-own-repository.md) | Keep the governance content in its own repository, and read it through its manifest |
 | [0008](0008-landscape-pages-for-wide-diagrams.md) | Give very wide diagrams a landscape page, in Word as sections and in the PDF as /Rotate |
 | [0009](0009-the-publishing-build-confirms-approvals-itself.md) | The publishing build confirms approvals with Azure DevOps itself |
+| [0010](0010-the-register-is-continued-from-the-deployment-history.md) | Continue the publication register from the production deployment history, and name any run it says nothing about |

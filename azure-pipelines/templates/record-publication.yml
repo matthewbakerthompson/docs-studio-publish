@@ -15,18 +15,26 @@
 # ---------------------------------------------------
 # Each record carries the digest of the record before it, so the chain is what
 # makes a deletion visible. That means this stage needs the previous register,
-# and it gets it from the previous `main` run's artifact. Two things make that
-# safe where it would not be for approval evidence:
+# and it gets it from the artifact of the last run that deployed to production and
+# kept one. Two things make that safe where it would not be for approval evidence:
 #
 #   * the register is never read by a control, so a wrong one cannot authorize
-#     anything -- the worst case is a broken chain, which `verify` reports;
+#     anything;
 #   * the durable copy in the evidence archive is the authoritative one, and a
 #     disagreement between it and the artifact is itself detectable.
 #
-# It is also why the download below sets `allowFailedBuilds: true`, where the
-# `governance-approval` download in the Publish stage must not. A `main` run
-# that published and then failed on an unrelated step still produced a real
-# register entry, and skipping it would break the chain for every run after it.
+# A chain cannot show that its own beginning is missing. One that starts again at
+# record 1 verifies. So two things here come from Azure DevOps and not from the
+# register: which run holds it, and which runs have deployed. A record names every
+# run the register says nothing about, and this run then ends with an error on it.
+# It does not fail. The content is live, and a failed deployment would leave an
+# older one counting as the last published, which the next release check reads.
+#
+# The steps run in one of two ways. With a register to continue, or the knowledge
+# that there is none, every step runs, after a refused publish too. Without that,
+# `registerSeeded` is never set and nothing is recorded or kept, because the next
+# publish would continue whatever this one kept. That run does fail, and re-running
+# the job records it.
 
 parameters:
   - name: registerDir
@@ -71,70 +79,83 @@ parameters:
     default: "false"
 
 steps:
-  # Absent on the first ever publish, and that is a legitimate state: the record
-  # written then is the genesis of the chain and says so. continueOnError leaves
-  # the run marked "succeeded with issues" in that case, which is the honest
-  # signal -- something the register expected to find was not there.
-  #
-  # always(), here and on the next two steps, because a refused or failed publish
-  # writes an attempt and its register becomes the newest one. Starting that one
-  # empty would lose the chain for every publish after it.
+  # always(), here and on the seed step, because a refused or failed publish writes
+  # an attempt and its register becomes the newest one. Starting that one empty
+  # would lose the chain for every publish after it.
+  - powershell: |
+      & "$(toolchainRoot)\scripts\approval\Resolve-PreviousRegister.ps1" `
+        -CollectionUri "$(System.TeamFoundationCollectionUri)" `
+        -Project "$(System.TeamProject)" `
+        -Environment "$(productionEnvironment)" `
+        -DefinitionId $(System.DefinitionId) `
+        -Branch "$(Build.SourceBranch)" `
+        -OutputFile "${{ parameters.priorRegisterDir }}/production_runs.json" `
+        -WorkDir "$(Agent.TempDirectory)/register"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    displayName: Find the register as it stood before this publish
+    target:
+      commands: restricted
+      settableVariables:
+        - priorRegisterArtifact
+        - priorRegisterRun
+    workingDirectory: $(toolchainRoot)
+    condition: always()
+    retryCountOnTaskFailure: 2
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  # No continueOnError. A register that did not arrive must not be mistaken for one
+  # that never was.
   - task: DownloadPipelineArtifact@2
     displayName: Download the register as it stood before this publish
-    condition: always()
-    continueOnError: true
+    condition: and(always(), ne(variables['priorRegisterArtifact'], ''))
+    retryCountOnTaskFailure: 2
     inputs:
       buildType: specific
       project: "$(System.TeamProjectId)"
       definition: "$(System.DefinitionId)"
-      buildVersionToDownload: latestFromBranch
-      branchName: "refs/heads/main"
-      # No artifactName, so each attempt of that run arrives in its own folder.
-      itemPattern: "publication-register-*/**"
-      targetPath: "${{ parameters.priorRegisterDir }}/last-run"
-      allowPartiallySucceededBuilds: true
-      allowFailedBuilds: true
+      # Never "latest": that is the newest run of main, register or not.
+      buildVersionToDownload: specific
+      pipelineId: "$(priorRegisterRun)"
+      artifactName: "$(priorRegisterArtifact)"
+      targetPath: "${{ parameters.priorRegisterDir }}/register"
 
-  # A re-run continues from what its own earlier attempts wrote. Otherwise two
-  # attempts that both published would claim the same place in the chain.
-  - task: DownloadPipelineArtifact@2
-    displayName: Download the register from this run's earlier attempts
-    condition: and(always(), or(gt(variables['System.StageAttempt'], 1), gt(variables['System.JobAttempt'], 1)))
-    continueOnError: true
-    inputs:
-      buildType: current
-      itemPattern: "publication-register-*/**"
-      targetPath: "${{ parameters.priorRegisterDir }}/this-run"
-
+  # Refuses a register that arrived in part. This step runs whatever came before
+  # it, so the download having failed would not stop it.
   - powershell: |
-      $ErrorActionPreference = "Stop"
-      New-Item -ItemType Directory -Path "${{ parameters.registerDir }}" -Force | Out-Null
-      # Oldest first, so the newest copy of a file wins. By number: attempt 10
-      # comes after attempt 2.
-      $prior = @()
-      foreach ($source in @("last-run", "this-run")) {
-          $prior += @(Get-ChildItem -Path "${{ parameters.priorRegisterDir }}/$source" -Directory -Filter "publication-register-*" -ErrorAction SilentlyContinue |
-              Sort-Object { [int]($_.Name -split '-')[-2] }, { [int]($_.Name -split '-')[-1] })
+      # Single quotes, because a variable that was never set arrives as its own name.
+      $run = '$(priorRegisterRun)'
+      $problem = "Azure DevOps could not be asked which run holds the register."
+      if ($run -match '^\d+$') {
+        $seedArgs = @(
+          "-m", "docs_studio_publish.register_cli", "seed",
+          "--register-dir", "${{ parameters.registerDir }}",
+          "--json"
+        )
+        if ($run -ne '0') {
+          $seedArgs += @("--from", "${{ parameters.priorRegisterDir }}/register")
+        }
+        python $seedArgs
+        if ($LASTEXITCODE -eq 0) {
+          Write-Host "##vso[task.setvariable variable=registerSeeded]true"
+          exit 0
+        }
+        $problem = "The register that run $run kept could not be continued."
       }
-      if ($prior.Count -gt 0) {
-          foreach ($attempt in $prior) {
-              Copy-Item -Path "$($attempt.FullName)/*" -Destination "${{ parameters.registerDir }}" -Recurse -Force
-          }
-          $records = @(Get-ChildItem -Path "${{ parameters.registerDir }}/records" -Filter *.json -ErrorAction SilentlyContinue)
-          Write-Host "Carried forward $($records.Count) existing register record(s)."
-      } else {
-          Write-Host "No previous register was found. This publish will open the chain as its genesis record."
-      }
+      Write-Host "##vso[task.logissue type=error]$problem This run has not been recorded in the publication register, because a record written now would start a second chain. If the upload went through, the content is live. Re-run the failed job: it publishes the same content again and records it. See docs/publication_register.md."
+      exit 1
     displayName: Seed the register from the previous publish
+    workingDirectory: $(toolchainRoot)
     target:
       commands: restricted
-      settableVariables: none
+      settableVariables:
+        - registerSeeded
     condition: always()
 
-  # always(), because a publish that failed halfway is exactly the case the
-  # register has to be able to explain. The command writes an attempt rather than
-  # a publication when the publish did not complete, and exits non-zero so the
-  # run is red either way.
+  # After a refused or failed publish too, because one that failed halfway is
+  # exactly the case the register has to be able to explain. The command writes an
+  # attempt rather than a publication when the publish did not complete, and exits
+  # non-zero so the run is red either way.
   - powershell: |
       # Single quotes, because after a direct push no pull request was found and
       # these arrive as the text `$(name)`, which double quotes would run as a
@@ -160,22 +181,52 @@ steps:
         "--repository", "$(Build.Repository.Name)",
         "--run-id", "$(Build.BuildId)",
         "--run-url", "${{ parameters.runUrl }}",
+        "--deployment-history", "${{ parameters.priorRegisterDir }}/production_runs.json",
         "--json"
       )
       if (Test-Path "${{ parameters.confirmedApprovalFile }}") {
         $recordArgs += @("--confirmed-approval", "${{ parameters.confirmedApprovalFile }}")
       }
-      python $recordArgs
-      if ($LASTEXITCODE -ne 0) {
+      $output = python $recordArgs | Out-String
+      $code = $LASTEXITCODE
+      Write-Host $output
+      if ($code -eq 1) {
         Write-Host "##vso[task.logissue type=error]This run did not produce a publication register entry. Either the publish did not complete, or the approval this build was publishing under does not hold. An attempt record naming the reason has been written to the register so the gap is explained rather than silent."
-        exit $LASTEXITCODE
+      } elseif ($code -ne 0) {
+        Write-Host "##vso[task.logissue type=error]This run has not been recorded in the publication register, as a publication or as an attempt. The output above says what was unusable. The next publish will name this run as one the register says nothing about."
+      }
+      if ($code -ne 0) { exit $code }
+
+      $record = $output | ConvertFrom-Json
+      if (@($record.missing_runs).Count -gt 0) {
+        Write-Host "##vso[task.setvariable variable=registerNotice]missing"
+      } elseif ($record.chain_state -eq "genesis") {
+        Write-Host "##vso[task.setvariable variable=registerNotice]first"
       }
     displayName: Record this publication in the register
     workingDirectory: $(toolchainRoot)
     target:
       commands: restricted
+      settableVariables:
+        - registerNotice
+    condition: and(always(), eq(variables['registerSeeded'], 'true'))
+
+  # continueOnError, so the run ends as succeeded with issues: hard to overlook,
+  # and still a deployment that counts. The first publish is flagged as well. Nothing
+  # here can tell it from one whose whole history Azure DevOps no longer has.
+  - powershell: |
+      if ('$(registerNotice)' -eq 'missing') {
+        Write-Host "##vso[task.logissue type=error]The publication register says nothing about an earlier run that deployed to production. This publish is recorded, and its record lists the run under missing_runs above. Look for that run's own record in its artifacts and in the evidence archive. Later publishes will not report it again. See docs/publication_register.md."
+      } else {
+        Write-Host "##vso[task.logissue type=warning]This publish opened the publication register as record 1. That is right for the first publish and for no other. If this content has been published before, its register has been lost: look for it in the evidence archive. See docs/publication_register.md."
+      }
+      exit 1
+    displayName: Report what the register does not hold
+    target:
+      commands: restricted
       settableVariables: none
-    condition: always()
+    condition: and(always(), ne(variables['registerNotice'], ''))
+    continueOnError: true
 
   # Recomputes every digest and every back-link across the whole register, not
   # only the record just written. A chain that broke three publishes ago is worth
@@ -193,13 +244,13 @@ steps:
     target:
       commands: restricted
       settableVariables: none
-    condition: always()
+    condition: and(always(), eq(variables['registerSeeded'], 'true'))
 
   # Published before the archive upload is attempted, so a register exists
   # somewhere even when the durable copy fails.
   - task: PublishPipelineArtifact@1
     displayName: Publish the publication register
-    condition: always()
+    condition: and(always(), eq(variables['registerSeeded'], 'true'))
     inputs:
       targetPath: "${{ parameters.registerDir }}"
       artifact: "publication-register-$(System.StageAttempt)-$(System.JobAttempt)"
@@ -228,7 +279,7 @@ steps:
     target:
       commands: restricted
       settableVariables: none
-    condition: always()
+    condition: and(always(), eq(variables['registerSeeded'], 'true'))
     env:
       SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
       REQUIRE_EVIDENCE_ARCHIVE: ${{ parameters.requireArchive }}

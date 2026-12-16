@@ -26,8 +26,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
-from .ado_approval import evaluate_promotion
-from .ado_approval_cli import add_promotion_basis_arguments, promotion_basis
+from .ado_approval import evaluate_promotion, load_json, load_json_document, write_json
+from .ado_approval_cli import add_promotion_basis_arguments, merged_pages, promotion_basis
+from .ado_deployments import deployment_history, held_register
 from .config import PublishConfig, load_target_config, read_config_file, unrecognized_keys
 from .errors import PublishError
 from .fingerprint import load_publication_fingerprint
@@ -317,6 +318,72 @@ def _cmd_archive(args: argparse.Namespace) -> int:
     return 0 if payload["ok"] else 1
 
 
+# -- finding the register to continue ------------------------------------
+
+
+def _cmd_deployment_history(args: argparse.Namespace) -> int:
+    """List the runs that deployed to production, for the search and for `record`."""
+    runs = deployment_history(
+        merged_pages(args.records),
+        environment_id=args.environment_id,
+        definition_id=args.definition_id,
+    )
+    write_json({"runs": runs}, args.output)
+    _emit({"runs": runs, "output": str(args.output)}, as_json=args.json)
+    return 0
+
+
+def _cmd_held_register(args: argparse.Namespace) -> int:
+    artifact = held_register(
+        load_json(args.build),
+        load_json_document(args.artifacts),
+        run_id=args.run_id,
+        definition_id=args.definition_id,
+        source_branch=args.branch,
+    )
+    _emit({"run_id": args.run_id, "artifact": artifact}, as_json=args.json)
+    return 0
+
+
+def _cmd_seed(args: argparse.Namespace) -> int:
+    """Start this run's register, from an earlier one when there is one."""
+    store = RegisterStore(args.register_dir.resolve())
+    if args.earlier is None:
+        # Never an empty folder, so that the next run can tell a register with no
+        # records from one that did not arrive.
+        store.write_indexes()
+    else:
+        store.continue_from(args.earlier.resolve())
+    _emit(
+        {
+            "ok": True,
+            "record_count": len(store.records()),
+            "attempt_count": len(store.attempts()),
+        },
+        as_json=args.json,
+    )
+    return 0
+
+
+def _deployed_runs(path: Path) -> List[Dict[str, Any]]:
+    """The runs in a `deployment-history` file, oldest first.
+
+    Strict, because anything unreadable taken as "nothing was deployed" would let
+    a record open a second chain.
+    """
+    runs = load_json(path).get("runs")
+    if not isinstance(runs, list) or not all(
+        isinstance(run, dict) and run.get("run_id") and isinstance(run.get("published"), bool)
+        for run in runs
+    ):
+        raise PublicationRegisterError(
+            f"{path} is not a deployment history.", details={"path": str(path)}
+        )
+    return [
+        {"run_id": str(run["run_id"]), "published": run["published"]} for run in reversed(runs)
+    ]
+
+
 # -- writing a record ----------------------------------------------------
 
 
@@ -337,6 +404,7 @@ def _publish_evidence(paths: Sequence[Path]) -> List[Dict[str, Any]]:
 def _cmd_record(args: argparse.Namespace) -> int:
     """Write one register entry, or one attempt, and never confuse the two."""
     store = RegisterStore(args.register_dir.resolve())
+    history = _deployed_runs(args.deployment_history)
     fingerprint = load_publication_fingerprint(args.head_fingerprint)
     evidence = _publish_evidence(args.publish_evidence or [])
 
@@ -398,6 +466,7 @@ def _cmd_record(args: argparse.Namespace) -> int:
     if problems:
         return refuse("publish_incomplete", problems)
 
+    position = store.next_position(history, run_id=args.run_id)
     record = build_publication_record(
         fingerprint=fingerprint,
         approval_evidence=approval,
@@ -409,15 +478,18 @@ def _cmd_record(args: argparse.Namespace) -> int:
         repository=args.repository,
         run_id=args.run_id,
         run_url=args.run_url,
-        position=store.next_position(),
+        position=position,
     )
     written = store.append(record)
 
+    # A missing run is not a failure of this command. This publish is recorded, and
+    # the pipeline reports what is missing without failing the deployment.
     _emit(
         {
             "ok": True,
             "status": record["status"],
             "chain_state": record["chain"]["state"],
+            "missing_runs": list(position.missing_runs),
             "adopted_standard_count": record["adoption"]["adopted_standard_count"],
             "combined_sha256": record["publication"]["combined_sha256"],
             **written,
@@ -506,6 +578,42 @@ def build_parser() -> argparse.ArgumentParser:
     preflight.add_argument("--json", action="store_true", help="Emit structured JSON")
     preflight.set_defaults(func=_cmd_preflight)
 
+    history = subparsers.add_parser(
+        "deployment-history",
+        help="List the runs that deployed to an environment, from its deployment records",
+    )
+    history.add_argument("--records", type=Path, nargs="+", required=True)
+    history.add_argument("--environment-id", type=int, required=True)
+    history.add_argument("--definition-id", type=int, required=True)
+    history.add_argument("--output", type=Path, required=True)
+    history.add_argument("--json", action="store_true", help="Emit structured JSON")
+    history.set_defaults(func=_cmd_deployment_history)
+
+    held = subparsers.add_parser(
+        "held-register",
+        help="Name the newest register artifact of a run, if it is of this pipeline and branch",
+    )
+    held.add_argument("--build", type=Path, required=True)
+    held.add_argument("--artifacts", type=Path, required=True)
+    held.add_argument("--run-id", type=int, required=True)
+    held.add_argument("--definition-id", type=int, required=True)
+    held.add_argument("--branch", required=True)
+    held.add_argument("--json", action="store_true", help="Emit structured JSON")
+    held.set_defaults(func=_cmd_held_register)
+
+    seed = subparsers.add_parser(
+        "seed", help="Start this run's register, as a copy of an earlier one or empty"
+    )
+    seed.add_argument("--register-dir", type=Path, required=True)
+    seed.add_argument(
+        "--from",
+        dest="earlier",
+        type=Path,
+        help="The earlier register. Refused unless every file it lists arrived unchanged.",
+    )
+    seed.add_argument("--json", action="store_true", help="Emit structured JSON")
+    seed.set_defaults(func=_cmd_seed)
+
     record = subparsers.add_parser(
         "record", help="Append one publication to the register, or record why there is none"
     )
@@ -547,6 +655,15 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument("--repository", default="")
     record.add_argument("--run-id", default="")
     record.add_argument("--run-url", default="")
+    record.add_argument(
+        "--deployment-history",
+        type=Path,
+        required=True,
+        help=(
+            "Output of `deployment-history`. The register has to mention every run it "
+            "lists, and the record names the ones it does not."
+        ),
+    )
     record.add_argument("--json", action="store_true", help="Emit structured JSON")
     record.set_defaults(func=_cmd_record)
 

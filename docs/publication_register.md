@@ -49,6 +49,7 @@ publication-register/
   records/           one immutable JSON record per publication
   population/        one CSV per publication: the adopted standards at that moment
   attempts/          publishes that were tried and did not complete
+  manifest.json      the files above with their digests, to check that a copy is complete
 ```
 
 ### "What was the published population as of 30 June?"
@@ -82,6 +83,12 @@ population on its own.
 interior record therefore breaks its own digest *and* the back-link of every
 record after it. A missing sequence number means a record was removed.
 
+A chain cannot show that its own beginning or end is gone, because what is left is
+still a chain. For that, each publish compares the register with Azure DevOps' list
+of deployments, and names each run the register says nothing about. See *Runs with
+no record* in `index.html` or `README.md`; there is no such section when nothing is
+missing.
+
 **Azure DevOps holds the provenance, and this folder does not.** Every record
 names `approval.approval_id` and `source.run_id`. Both are held by Azure DevOps.
 Anyone with read access to the project can re-fetch the approval:
@@ -110,6 +117,14 @@ hold, the upload was partial, the destination was not production. Attempts are
 never part of any population and are never chained. They exist so that a date
 with no publication has an explanation beside it.
 
+### "This run deployed, and there is no record of it."
+
+`index.html` and `README.md` list such runs under *Runs with no record*. For a date
+between such a run and the record that names it, the index may give the wrong
+population. Look for the run's own record in the evidence library. The library may
+hold two records with the same number: the missing one, and the one written in its
+place because the pipeline no longer had it.
+
 ---
 
 ## 2. What a record contains, and why
@@ -125,7 +140,7 @@ evidence the publish itself produced.
 | `targets` | destination, environment, file counts, redirect flags | Where the bytes actually went. |
 | `adoption` | counts by lifecycle status per collection, the policy those counts were taken under, population digest | The auditor's question, in summary form. |
 | `population` | every adopted standard, with a digest of its control text | The auditor's question, in full. |
-| `chain` | `previous_record_sha256`, chain state | Tamper evidence. |
+| `chain` | `previous_record_sha256`, chain state, and `missing_runs` when there are any | Tamper evidence. The state is `genesis` when Azure DevOps lists no earlier publish. `unlinked` means a record before this one existed and is not here. |
 | `record_sha256` | digest of everything above | Tamper evidence. |
 
 ### The adoption position, and why the policy travels with it
@@ -197,6 +212,35 @@ that helped decide the answer.
 So: on the data-flow diagram, the register is a **terminal output of `Publish`**
 with no return edge. If a change puts an arrow back from it into anything that
 gates, that change is wrong regardless of how well it is written.
+
+### Which register a publish continues
+
+Each publish appends to the copy an earlier run kept as an artifact.
+`scripts/approval/Resolve-PreviousRegister.ps1` finds that run in the deployment
+history of the production environment. It takes the newest run of this pipeline on
+`main` that deployed there and kept a register, whether or not its publish
+succeeded. The reasons are in
+[decision record 0010](decisions/0010-the-register-is-continued-from-the-deployment-history.md).
+
+The search runs after the upload, so it can fail a run but never withhold a publish.
+
+| What it finds | What happens |
+|---|---|
+| A register that mentions every run Azure DevOps lists | The record continues it. |
+| No earlier publish | The record opens the chain, as `genesis`. The run ends as *succeeded with issues*. **Check that this really is the first publish.** If it is not, the earlier register has been lost. |
+| A register that says nothing about some run, or none at all although something was published | The record is written and names those runs in `chain.missing_runs`. The run ends as *succeeded with issues*, with an error on it. Later publishes do not report the same run again. |
+| Azure DevOps cannot be asked, or the register does not arrive whole | Nothing is recorded and no register is kept. The run fails. |
+
+In the last case, **re-run the failed job**. It publishes the same content again and
+records it. Do that before the next merge: until it passes, Azure DevOps does not
+count this content as published. If it keeps failing because the earlier run's
+register cannot be downloaded any more, delete that run. The next publish then
+continues the register before it, and names the deleted run as missing.
+
+In the case before it, look for the named run's own record: first in that run's
+`publication-register-…` artifact, then in the evidence library. Two publishes that
+overlapped are one cause. Both continued the same register, and only one of the two
+could be continued after that.
 
 ---
 
@@ -339,9 +383,15 @@ python -m docs_studio_publish.register_cli archive `
 pipeline, against evidence produced by a publish that just happened, and running
 it by hand would produce a record describing a publish that did not occur.
 
+The same goes for `deployment-history`, `held-register` and `seed`, which find the
+register an earlier run kept and continue it.
+
 Exit codes match the other CLIs in this package: `0` succeeded, `1` refused —
 nothing was published, or the gate would not permit it — and `2` the inputs or
 configuration were unusable.
+
+`verify` lists missing runs under `gaps` and still exits `0`. A gap is not evidence
+that anything was altered, and the run that found it has already reported it.
 
 ---
 
@@ -353,5 +403,6 @@ configuration were unusable.
 | Who approved the publication in force on 30 June? | `approval.approver` on that record; confirm against Azure DevOps by approval id |
 | Has this record been altered? | Recompute `record_sha256`; check `chain.previous_record_sha256` against the record before it |
 | Why is there no publication in July? | `attempts/`, and the second table in `index.html` |
+| Is the register complete? | *Runs with no record* in `index.html`; `chain.missing_runs` on a record; the production environment's deployment history in Azure DevOps |
 | Did this standard's text change between two publishes? | Compare `control_text_sha256` for that standard in the two population files |
 | What is the register's own retention? | `publishing.evidence_archive.retention_label` in the build config, and the label actually applied in Purview — check both |
