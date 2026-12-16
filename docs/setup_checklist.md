@@ -271,6 +271,13 @@ The environment's deployment history is how a build of `main` knows what was las
 published, so do not delete and recreate it. If it is lost, the next publish
 needs an approval.
 
+You do **not** need an **Exclusive Lock** check here. Publishes have to take turns,
+and the `Publish` stage asks for that itself with `lockBehavior: sequential`.
+**Verify** it once: start two runs on `main` close together, and the second
+`Publish` stage waits for the first to end. If it does not wait, add the Exclusive
+Lock check to this environment. The setting on the stage then applies to that lock
+too, so waiting runs keep their turn instead of being dropped for the latest one.
+
 ### 4.3 Create the variable groups
 
 **Who:** ADO project admin, with a Key Vault admin for the second
@@ -295,7 +302,8 @@ The build service identity needs:
 
 - **View builds** on the project, and **Read** on the repository;
 - the **Reader** role on both environments. The publishing build reads their
-  deployment history to find what was last published, which run was approved, and
+  deployment history, and the timelines of the runs in it (which **View builds**
+  covers), to find what was last published, which run was approved, and
   which run holds the publication register. Without it the run stops with "could not
   be found" and the environment's name.
 

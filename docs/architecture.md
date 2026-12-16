@@ -767,7 +767,9 @@ produced both. A change of release is itself a governed change, because the
 governance repository pins it in `pipelines/`.
 
 A build of `main` runs the same comparison with a different baseline, the commit
-that was last published, to decide whether it may publish without an approval.
+that was last published, to decide whether it may publish without an approval. A
+commit counts as published once the gate has let its upload start, even if its run then failed
+([decision 0011](decisions/0011-an-upload-that-started-counts-as-published.md)).
 
 A missing baseline requires approval. Failing open would let the first build
 after any branch or pipeline change publish unreviewed.
