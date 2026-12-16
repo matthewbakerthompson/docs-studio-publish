@@ -159,25 +159,37 @@ See `docs/sharepoint_publish_runbook.md` for Azure app registration steps.
 ### 3.4 Import Azure DevOps pipeline
 
 1. Azure DevOps → Pipelines → New pipeline
-2. Select the repo
-3. Choose existing YAML: `azure-pipelines/governance-approval.yml`. It has three
-   stages: `Validate` on every pull request and on `main`, `GovernanceApproval`
-   on pull requests when approval is required, and `Publish` from `main` only.
+2. Select the **governance repository**, not this one
+3. Choose existing YAML: `pipelines/azure-pipelines.yml`, or
+   `pipelines/azure-pipelines.github.yml` when this toolchain's repository is on
+   GitHub. It extends this repository's `azure-pipelines/governance-approval.yml`,
+   which has three stages: `Validate` on every pull request and on `main`,
+   `GovernanceApproval` on pull requests when approval is required, and `Publish`
+   from `main` only.
 4. Create the two environments the pipeline gates on:
    - `docs-studio-governance-approval` — add an **Approvals** check naming the
      approver group, with "allow approvers to approve their own runs" **off**.
      This check is the governance decision.
-   - `docs-studio-production` — **Branch control** limited to `refs/heads/main`,
-     and no approvals check. A second approval here would re-open a cycle the
+   - `docs-studio-production` — **Branch control** allowing `refs/heads/main` and
+     the toolchain's `refs/tags/<RELEASE>`, and no approvals check. A second approval here would re-open a cycle the
      pull request already closed.
+
+   Add a **Required template** check to both, and to the secrets group in step 5.
+   Without it a pull request can change its own pipeline file and still reach the
+   approval and the secret. The values are in
+   [`setup_checklist.md`](setup_checklist.md#48-require-the-template-on-everything-the-pipeline-can-reach).
 5. Link the two variable groups, `docs-studio-governance` and
    `docs-studio-governance-secrets` (Key Vault linked), to the pipeline.
-6. Apply the `main` branch policy. It is **required**, not optional — see
+6. Apply the `main` branch policy, including a required review by the approver
+   group of any change under `pipelines/`. It is **required**, not optional — see
    `docs/teams_approval_workflow.md`, which states the settings in full.
-7. Grant the build service identity permission to set retention leases, or the
+7. Grant the build service identity the **Reader** role on both environments, so a
+   build of `main` can read what was last published and which run was approved.
+   Grant it permission to set retention leases too, or the
    pull-request-to-`main` evidence hand-off keeps only the project default.
-8. Create a second pipeline from `azure-pipelines/credential-expiry-check.yml`.
-   It is schedule-only and does nothing at all until someone creates it.
+8. Create a second pipeline from the governance repository's
+   `pipelines/credential-expiry-check.yml`. It is schedule-only and does nothing
+   at all until someone creates it.
 
 Section 6 of `docs/teams_approval_workflow.md` covers all of this in detail,
 including which variable belongs in which group.
@@ -1159,6 +1171,11 @@ Compress-Archive -Path .\artifacts\doc_system\* -DestinationPath .\exports\doc-s
 | Evidence says `unrecognized_config_keys` | A config key nothing reads — a typo, or a key removed in a later version | Remove it or correct it; it is doing nothing |
 | Teams card never arrives | `TEAMS-NOTIFICATION-FLOW-URL` unset, or the flow returned an error | Look for `GOVERNANCE NOTE:` in the step log and on the run summary. The run stays green on purpose — a warning here would cost the approval its carrier. Approve from the Azure DevOps run, which is the authority either way |
 | `Publish` stops at "Resolve the pull request that produced this commit" | The commit was pushed straight to `main`, so no approval exists to consume | Expected, and the control working. Revert the push and land the change through a pull request |
+| `Find the commit that was last published` fails with "could not be found" | The environment does not exist, or the build service identity cannot see it | Create it, or give that identity the Reader role on it |
+| `Publish` stops at "Confirm the approval with Azure DevOps" | This content differs from what was last published, and no run of the pull request was approved | If an earlier merge is still publishing, or failed to publish, get that one published first, then start a **new run** on `main`; re-running the failed stage keeps the old answer. Otherwise the content was never approved: land a change that goes through approval |
+| `Publish` stops at "Check that nothing newer has been published" | Another run published after this one compared itself, or this is an older run | Expected. Start a new run on `main`. To go back to older content, revert the change through a pull request |
+| Re-running a failed `Validate` fails again on an artifact that already exists | A run keeps what its first attempt published, and the names in `Validate` are fixed | Start a new run instead of re-running the stage |
+| `Publish` refuses with `promotion_approval_mismatch` | The evidence does not match the approval Azure DevOps recorded. `mismatched` in the output names the fields | Treat it as tampering until you know otherwise. Compare the approved run with the pull request's pipeline file |
 | `Publish` reports the content is not what was approved | The bundle rebuilt on `main` differs from the approved fingerprint | Check whether anything merged after the approval; if so, a new approval cycle is required |
 | "Recorded no approval" / approver missing | The approvals API was called without `$expand=steps`, or the job token cannot read approvals | The step fails closed. Confirm the build service identity may read the project's approvals |
 | Two PRs conflict on same standard | Concurrent edits | Rebase, resolve git conflict, new approval cycle |

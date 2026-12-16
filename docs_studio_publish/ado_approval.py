@@ -53,6 +53,17 @@ values carry the binding across, and each answers a different question:
     requires it to equal the pull request's `lastMergeSourceCommit`, so an
     approval granted for revision 1 cannot be spent on a revision 2 that merged.
 
+Those three compare values *inside* the evidence, and the evidence is a file that
+a pull request's run wrote. Whoever can change the pipeline file on a pull
+request can make its run write any file, so the bindings show that the evidence
+is about the right content and say nothing about whether it is genuine. Two
+things the promoting build asks Azure DevOps for itself settle that, both in
+`ado_deployments.py`:
+
+  * whether this publish needs an approval at all, decided by comparing it with
+    the commit that was last published;
+  * when it does, which run was approved, under which approval id and by whom.
+
 The commit SHA recorded on the evidence is deliberately *not* required to appear
 in `main`'s history. A pull request build runs against `refs/pull/N/merge`, an
 ephemeral commit, and a squash or rebase completion produces a commit that never
@@ -85,12 +96,14 @@ from .approval import (
     APPROVAL_EVIDENCE_VERSION,
     APPROVAL_STATUS_APPROVED,
     AUTHORITY_AZURE_DEVOPS_ENVIRONMENT,
+    GATE_SELF_APPROVAL,
     build_approval_decision,
     validate_approval_evidence,
 )
 from .errors import PublishError
 from .platform import HOST_AZURE_REPOS, HOST_GITHUB, HOSTS
 from .evidence import utc_now_iso
+from .identity import MATCH_SAME, compare_identities
 
 # Record types in the build timeline. A stage that is gated by an Environment
 # approval carries Stage -> Checkpoint -> Checkpoint.Approval, and the id of the
@@ -107,6 +120,10 @@ APPROVAL_STATE_APPROVED = "approved"
 # approval was needed is only meaningful for the content it was made about.
 ATTESTATION_STATUS_NOT_REQUIRED = "not_required"
 
+# `source` on a confirmed approval: read from the REST API by the build that is
+# about to publish, never taken from evidence.
+CONFIRMED_WITH_AZURE_DEVOPS = "azure_devops_api"
+
 PROMOTION_APPROVED = "promotion_approved"
 PROMOTION_NOT_REQUIRED = "promotion_no_approval_required"
 PROMOTION_EVIDENCE_UNUSABLE = "promotion_evidence_unusable"
@@ -115,6 +132,9 @@ PROMOTION_SOURCE_COMMIT_MISSING = "promotion_source_commit_missing"
 PROMOTION_SOURCE_COMMIT_MISMATCH = "promotion_source_commit_mismatch"
 PROMOTION_FINGERPRINT_MISSING = "promotion_attested_fingerprint_missing"
 PROMOTION_FINGERPRINT_MISMATCH = "promotion_attested_fingerprint_mismatch"
+PROMOTION_APPROVAL_REQUIRED = "promotion_approval_required"
+PROMOTION_APPROVAL_UNCONFIRMED = "promotion_approval_unconfirmed"
+PROMOTION_APPROVAL_MISMATCH = "promotion_approval_mismatch"
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
@@ -721,14 +741,74 @@ class PromotionDecision:
         return payload
 
 
+def _check_confirmed(
+    evidence: Mapping[str, Any],
+    confirmed: Mapping[str, Any] | None,
+    *,
+    pull_request_id: int,
+) -> Tuple[str, Dict[str, Any]]:
+    """Compare what the evidence claims with what Azure DevOps answered.
+
+    Returns a refusal reason, empty when everything agrees, and the checks to
+    record either way.
+    """
+    approval = confirmed.get("approval") if isinstance(confirmed, Mapping) else None
+    approvers = approval.get("approvers") if isinstance(approval, Mapping) else None
+    if (
+        not approvers
+        or confirmed.get("source") != CONFIRMED_WITH_AZURE_DEVOPS
+        or _text(approval.get("status")).lower() != APPROVAL_STATE_APPROVED
+    ):
+        return PROMOTION_APPROVAL_UNCONFIRMED, {
+            "confirmed_with": "nothing: this build read no approval back from Azure DevOps"
+        }
+
+    recorded = evidence.get("azure_devops_approval")
+    recorded = recorded if isinstance(recorded, Mapping) else {}
+    approver = _text(evidence.get("approver"))
+    claimed_and_confirmed = {
+        "pull_request_id": (pull_request_id, confirmed.get("pull_request_id")),
+        "run_id": (recorded.get("run_id"), confirmed.get("run_id")),
+        "environment": (recorded.get("environment"), confirmed.get("environment")),
+        "approval_id": (evidence.get("approval_id"), approval.get("approval_id")),
+    }
+    mismatched = {
+        name: {"evidence": _text(claimed), "azure_devops": _text(actual)}
+        for name, (claimed, actual) in claimed_and_confirmed.items()
+        if not _text(actual) or _text(claimed).casefold() != _text(actual).casefold()
+    }
+    principals = [ApproverIdentity(**identity).principal for identity in approvers]
+    if approver.casefold() not in {principal.casefold() for principal in principals}:
+        mismatched["approver"] = {"evidence": approver, "azure_devops": ", ".join(principals)}
+    if mismatched:
+        return PROMOTION_APPROVAL_MISMATCH, {"mismatched": mismatched}
+
+    # The evidence names its own author in `requested_by`, already compared with
+    # the approver above. Azure DevOps's record of who the run was for is a
+    # second answer to the same question, from a source the run cannot edit.
+    if compare_identities(confirmed.get("requested_for"), approver).verdict == MATCH_SAME:
+        return GATE_SELF_APPROVAL, {
+            "separation_of_duties": "the approver is the person the approved run was for"
+        }
+    return "", {"confirmed_with": CONFIRMED_WITH_AZURE_DEVOPS}
+
+
 def evaluate_promotion(
     evidence: Mapping[str, Any],
     *,
     combined_sha256: str,
     pull_request_id: int,
     last_merge_source_commit: str,
+    approval_required: bool,
+    confirmed_approval: Mapping[str, Any] | None = None,
 ) -> PromotionDecision:
     """Decide whether this build may publish under an approval granted elsewhere.
+
+    `approval_required` and `confirmed_approval` are what this build established
+    with Azure DevOps, and they are why a forged evidence file gets nowhere.
+    `approval_required` has no default, so a caller that has not worked it out
+    cannot get the permissive answer by leaving it out. `confirmed_approval`
+    comes from `ado_deployments.confirm_approval`.
 
     Three bindings are enforced here and all three have to hold:
 
@@ -808,6 +888,16 @@ def evaluate_promotion(
 
     status = _text(evidence.get("status")).lower()
     if status == ATTESTATION_STATUS_NOT_REQUIRED:
+        if approval_required:
+            return PromotionDecision(
+                ok=False,
+                reason=PROMOTION_APPROVAL_REQUIRED,
+                checks={
+                    **checks,
+                    "human_approval": "required: this build differs from what was last published",
+                },
+                evidence=dict(evidence),
+            )
         fingerprint = package.get("publication_fingerprint")
         attested = (
             _text(fingerprint.get("combined_sha256")).lower()
@@ -849,6 +939,13 @@ def evaluate_promotion(
             ok=False, reason=gate.reason, checks=checks, evidence=dict(evidence)
         )
 
+    reason, confirmation = _check_confirmed(
+        evidence, confirmed_approval, pull_request_id=int(pull_request_id)
+    )
+    checks.update(confirmation)
+    if reason:
+        return PromotionDecision(ok=False, reason=reason, checks=checks, evidence=dict(evidence))
+
     checks["publication_fingerprint"] = {"bound_to": expected_fingerprint}
     approval = evidence.get("azure_devops_approval")
     if isinstance(approval, Mapping):
@@ -860,12 +957,16 @@ def evaluate_promotion(
 
 
 def load_json_document(path: Path) -> Any:
-    """Read a JSON file of any shape; GitHub's pull request lookup returns a list."""
+    """Read a JSON file of any shape; GitHub's pull request lookup returns a list.
+
+    `utf-8-sig` because Windows PowerShell, which the agents run, starts the
+    files it saves API responses to with a byte-order mark. `json` refuses one.
+    """
     if not path.exists():
         raise EnvironmentApprovalError(
             f"Required file not found: {path}", details={"path": str(path)}
         )
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def load_json(path: Path) -> Dict[str, Any]:

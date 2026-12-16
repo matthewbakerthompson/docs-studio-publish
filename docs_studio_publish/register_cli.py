@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
 from .ado_approval import evaluate_promotion
+from .ado_approval_cli import add_promotion_basis_arguments, promotion_basis
 from .config import PublishConfig, load_target_config, read_config_file, unrecognized_keys
 from .errors import PublishError
 from .fingerprint import load_publication_fingerprint
@@ -337,19 +338,7 @@ def _cmd_record(args: argparse.Namespace) -> int:
     """Write one register entry, or one attempt, and never confuse the two."""
     store = RegisterStore(args.register_dir.resolve())
     fingerprint = load_publication_fingerprint(args.head_fingerprint)
-    approval = _load_json(args.approval_evidence)
     evidence = _publish_evidence(args.publish_evidence or [])
-
-    # The same three bindings the Publish stage enforced, re-derived here from the
-    # fingerprint THIS build computed. Not a substitute for that step: it runs
-    # after it, changes nothing, and exists so a register entry can never claim a
-    # publication the gate would have refused.
-    promotion = evaluate_promotion(
-        approval,
-        combined_sha256=fingerprint.combined_sha256,
-        pull_request_id=args.pull_request_id,
-        last_merge_source_commit=args.last_merge_source_commit,
-    )
 
     def refuse(reason: str, problems: Sequence[str]) -> int:
         attempt = build_attempt_record(
@@ -373,6 +362,27 @@ def _cmd_record(args: argparse.Namespace) -> int:
             as_json=args.json,
         )
         return 1
+
+    if not args.approval_evidence.exists():
+        # The Publish stage stopped before it had any: Azure DevOps confirmed no
+        # approval to fetch. That is a refusal, and the register says so.
+        return refuse(
+            "promotion_refused",
+            ["This build had no approval evidence to publish under, so nothing was published."],
+        )
+    approval = _load_json(args.approval_evidence)
+
+    # The same three bindings the Publish stage enforced, re-derived here from the
+    # fingerprint THIS build computed. Not a substitute for that step: it runs
+    # after it, changes nothing, and exists so a register entry can never claim a
+    # publication the gate would have refused.
+    promotion = evaluate_promotion(
+        approval,
+        combined_sha256=fingerprint.combined_sha256,
+        pull_request_id=args.pull_request_id,
+        last_merge_source_commit=args.last_merge_source_commit,
+        **promotion_basis(args),
+    )
 
     if not promotion.ok:
         return refuse(
@@ -531,6 +541,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     record.add_argument("--pull-request-id", type=int, required=True)
     record.add_argument("--last-merge-source-commit", required=True)
+    add_promotion_basis_arguments(record)
     record.add_argument("--commit-sha", required=True)
     record.add_argument("--branch", default="")
     record.add_argument("--repository", default="")

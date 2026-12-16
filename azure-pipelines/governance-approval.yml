@@ -14,10 +14,20 @@
 #   extends:
 #     template: azure-pipelines/governance-approval.yml@toolchain
 #
-# Everything that runs is here, in a repository content authors cannot change,
-# and an Azure DevOps "Required template" check on the environments and the
-# service connection is what makes the credentials reachable only through
-# this template. Changing the pinned release is a change to the governance
+# Everything that runs is meant to be here, in a repository content authors
+# cannot change. Two settings outside this file make that hold, because a pull
+# request can change the file above and the changed file is what runs:
+#
+#   * a "Required template" check on both environments, on the variable group that
+#     holds the secrets, and on that group's Key Vault service connection. A run
+#     that does not extend this template then reaches none of them
+#     (docs/setup_checklist.md, 4.8);
+#   * a required review by the approver group of any change to that file (4.6).
+#     The check looks only at what is extended. A file that extends this template
+#     can still point `toolchain` at another repository, or set a variable such as
+#     PYTHONPATH that every step here inherits.
+#
+# Changing the pinned release is a change to the governance
 # repository's pipeline file, which its governance.yaml lists as governed, so
 # a toolchain upgrade goes through approval like any other governance change.
 #
@@ -74,6 +84,9 @@ variables:
   governanceEvidenceDir: "$(Pipeline.Workspace)/governance_approval"
   governanceEvidenceFile: "$(Pipeline.Workspace)/governance_approval/governance_approval.v1.json"
   approvedEvidenceDir: "$(Pipeline.Workspace)/approved_governance"
+  # What Azure DevOps answered when the publishing build asked who approved the
+  # change. Kept apart from the evidence it is compared with.
+  confirmedApprovalFile: "$(Pipeline.Workspace)/confirmed_approval/confirmed_approval.v1.json"
   runUrl: "$(System.TeamFoundationCollectionUri)$(System.TeamProject)/_build/results?buildId=$(Build.BuildId)"
 
   # Evidence that has to outlive the run that produced it.
@@ -131,6 +144,17 @@ variables:
   # it later looks the browser up.
   PUPPETEER_CACHE_DIR: "$(Pipeline.Workspace)/.cache/puppeteer"
 
+# Every PowerShell step below has a `target:` that limits what its output can do.
+#
+# The agent obeys `##vso[...]` commands anywhere in a step's output, and these
+# steps print text from the governance repository: file names, record titles, a
+# commit's message. Without the limit, a merge titled `##vso[task.prependpath]...`
+# could put its author's own `python` in front of every later step, this gate
+# included. `settableVariables` names the variables a step sets, and PATH counts as
+# one. `commands: restricted` removes the rest, and is left off only where a step
+# attaches a run summary. The checkouts are limited too, because they print the
+# title of the commit they check out. Checked by
+# scripts/testing/approval/test_release_gate.py.
 stages:
   - stage: Validate
     displayName: Validate Docs Studio Package
@@ -188,9 +212,13 @@ stages:
           vmImage: windows-latest
         steps:
           - checkout: self
+            target:
+              settableVariables: none
             path: s/governance
             fetchDepth: 0
           - checkout: toolchain
+            target:
+              settableVariables: none
             path: s/toolchain
 
           - template: templates/require-variables.yml
@@ -248,6 +276,12 @@ stages:
               Write-Host "##vso[task.setvariable variable=pdfEngineVersion]$($pdf.version)"
               Write-Host "##vso[task.setvariable variable=documentEngineVersion]$($doc.version)"
             displayName: Read pinned export toolchain
+            target:
+              commands: restricted
+              settableVariables:
+                - documentEngineVersion
+                - pdfEngineName
+                - pdfEngineVersion
             workingDirectory: $(toolchainRoot)
 
           - task: UsePythonVersion@0
@@ -284,6 +318,9 @@ stages:
               python -m pip install --no-deps --no-build-isolation -e .
               python -m pip check
             displayName: Install pinned Python dependencies
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           # Pandoc drives the branded DOCX/PDF/HTML exports. This step used to be
@@ -311,6 +348,9 @@ stages:
               choco install pandoc --version=$(documentEngineVersion) --no-progress -y --allow-downgrade
               pandoc --version
             displayName: Install Pandoc
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             retryCountOnTaskFailure: 2
 
@@ -372,6 +412,9 @@ stages:
               npm install -g pagedjs-cli@$(pdfEngineVersion)
               npm ls -g pagedjs-cli --depth=0
             displayName: Install CSS PDF engine
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             timeoutInMinutes: 15
             retryCountOnTaskFailure: 2
@@ -396,6 +439,9 @@ stages:
               npm ci --no-audit --no-fund
               npm ls @mermaid-js/mermaid-cli puppeteer --depth=0
             displayName: Install diagram renderer
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             timeoutInMinutes: 15
             retryCountOnTaskFailure: 2
@@ -459,6 +505,9 @@ stages:
                 exit $LASTEXITCODE
               }
             displayName: Verify export toolchain
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           # Discovery-based so a new test file is picked up automatically. An
@@ -475,6 +524,9 @@ stages:
               python -m pytest scripts\testing -q
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: Run unit tests
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           # Where the governance repository lives is a fact of the platform
@@ -506,11 +558,57 @@ stages:
               Write-Host "##vso[task.setvariable variable=repositoryHost]$repositoryHost"
               Write-Host "##vso[task.setvariable variable=pullRequestNumber]$number"
             displayName: Read the platform profile
+            target:
+              commands: restricted
+              settableVariables:
+                - pullRequestNumber
+                - repositoryHost
             workingDirectory: $(toolchainRoot)
+
+          # What a build of main is compared with: the commit that was last
+          # published, from the deployment history of the production environment.
+          # Not the previous commit on main. A change that was merged and then
+          # refused is on main too, and comparing with it would let the next pull
+          # request carry that change out under its own "nothing changed".
+          #
+          # Sets publishedCommit, empty when there is nothing to compare with. The
+          # steps that read it use single quotes, so a variable this step never set
+          # stays text instead of being run by PowerShell as a command.
+          - powershell: |
+              & "$(toolchainRoot)\scripts\approval\Resolve-PublishedCommit.ps1" `
+                -CollectionUri "$(System.TeamFoundationCollectionUri)" `
+                -Project "$(System.TeamProject)" `
+                -Environment "$(productionEnvironment)" `
+                -DefinitionId $(System.DefinitionId) `
+                -Branch "$(Build.SourceBranch)" `
+                -WorkDir "$(Agent.TempDirectory)/published"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            displayName: Find the commit that was last published
+            target:
+              commands: restricted
+              settableVariables:
+                - publishedCommit
+            name: published
+            workingDirectory: $(toolchainRoot)
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
           - powershell: |
               if ("$(Build.Reason)" -ne "PullRequest") {
-                Write-Host "Non-PR build. Skipping changed-path detection."
+                $published = '$(publishedCommit)'
+                if ($published -match '^[0-9a-f]{40}$') {
+                  git rev-parse --verify --quiet "$published^{commit}" | Out-Null
+                  if ($LASTEXITCODE -eq 0) {
+                    & "$(toolchainRoot)\scripts\approval\Get-ChangedPaths.ps1" `
+                      -OutputFile "$(changedPathsFile)" `
+                      -BaseCommit $published `
+                      -SourceCommit "$(Build.SourceVersion)"
+                    exit 0
+                  }
+                  Write-Host "The last published commit $published is not in this repository's history any more."
+                }
+                Write-Host "Nothing to compare with, so no changed paths are listed. A publishing build then needs an approval, because it has no baseline either."
                 New-Item -ItemType Directory -Path (Split-Path -Parent "$(changedPathsFile)") -Force | Out-Null
                 Set-Content -Path "$(changedPathsFile)" -Value "" -Encoding UTF8
                 exit 0
@@ -521,6 +619,9 @@ stages:
                 -TargetBranch "$(System.PullRequest.TargetBranch)" `
                 -SourceCommit "$(Build.SourceVersion)"
             displayName: Collect changed paths
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(governanceRoot)
 
           # The build's gate also refuses a stale index, and a record in force
@@ -536,6 +637,9 @@ stages:
           - powershell: |
               python .\scripts\build_single_source_doc_system.py --with-pandoc --strict-exports --governance-root "$(governanceRoot)"
             displayName: Build docs system package
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           - powershell: |
@@ -544,6 +648,9 @@ stages:
                 --report "$(qualityReport)" `
                 --json
             displayName: Report content quality gate
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           - powershell: |
@@ -551,6 +658,9 @@ stages:
                 --package-dir "$(packageDir)" `
                 --json
             displayName: Validate publish package
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           # Approval has to bind to what gets published, not to which files the
@@ -566,10 +676,13 @@ stages:
                 --output "$(headFingerprintFile)" `
                 --json
             displayName: Compute publication fingerprint
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
-          # The baseline is built from the merge target in a worktree so it uses
-          # that branch's build code as well as its content. A missing baseline is
+          # The baseline is the merge target on a pull request, and the commit that
+          # was last published on main, built in a worktree. A missing baseline is
           # tolerated: detection treats it as requiring approval, which is the
           # safe direction.
           #
@@ -603,19 +716,24 @@ stages:
           # so binary byte jitter alone could report a render change. The sizes
           # now live only in the excluded manifest.
           - powershell: |
-              if ("$(Build.Reason)" -ne "PullRequest") {
-                Write-Host "Non-PR build. No merge target to compare against."
-                exit 0
+              if ("$(Build.Reason)" -eq "PullRequest") {
+                $baseline = "origin/" + ("$(System.PullRequest.TargetBranch)" -replace '^refs/heads/', '')
+                $subject = "the merge target $baseline"
+              } else {
+                $baseline = '$(publishedCommit)'
+                if ($baseline -notmatch '^[0-9a-f]{40}$') {
+                  Write-Host "No published commit to compare with."
+                  exit 0
+                }
+                $subject = "the last published commit $baseline"
               }
 
-              $target = "$(System.PullRequest.TargetBranch)" -replace '^refs/heads/', ''
-
               # Three anticipated ways for the baseline not to exist. Each is a
-              # fact about the merge target, not about this run, and each leaves
+              # fact about the baseline, not about this run, and each leaves
               # detection to require approval:
               #
-              #   * the target branch cannot be checked out into a worktree;
-              #   * the target branch's own build fails, even after the retry;
+              #   * the baseline cannot be checked out into a worktree;
+              #   * the baseline's own build fails, even after the retry;
               #   * the fingerprint cannot be computed from what it built.
               #
               # $handled names which one. $unexpected is anything else -- a failure
@@ -631,35 +749,37 @@ stages:
               $attempting = ""
 
               try {
-                $attempting = "the merge target origin/$target could not be checked out"
-                git worktree add --detach "$(baselineWorktree)" "origin/$target"
+                $attempting = "$subject could not be checked out"
+                # Quiet, because git would otherwise print the commit's message.
+                git -C "$(governanceRoot)" worktree add --quiet --detach "$(baselineWorktree)" $baseline
                 if ($LASTEXITCODE -ne 0) {
                   $handled = "$attempting (git exited $LASTEXITCODE)"
                 }
                 $attempting = ""
 
                 if (-not $handled) {
-                  # The merge target's content, built by the same toolchain release
-                  # as this pull request, so the comparison isolates the content
-                  # change. A change to which release runs is a change to the
-                  # governance repository's pipeline file, which is governed.
-                  Push-Location "$(baselineWorktree)"
-                  try {
-                    $attempting = "the merge target's own build failed"
-                    python "$(toolchainRoot)\scripts\build_single_source_doc_system.py" --with-pandoc --skip-quality-gate --governance-root "$(baselineWorktree)"
-                    if ($LASTEXITCODE -ne 0) {
-                      # A baseline that fails its own quality gate is still a
-                      # valid comparison point.
-                      Write-Host "Retrying baseline build without --skip-quality-gate."
-                      python "$(toolchainRoot)\scripts\build_single_source_doc_system.py" --with-pandoc --governance-root "$(baselineWorktree)"
-                    }
-                    if ($LASTEXITCODE -ne 0) {
-                      $handled = "$attempting (exit $LASTEXITCODE)"
-                    }
-                    $attempting = ""
-                  } finally {
-                    Pop-Location
+                  # The baseline's content, built by the same toolchain release as
+                  # this run, so the comparison isolates the content change. A
+                  # change to which release runs is a change to the governance
+                  # repository's pipeline file, which is governed.
+                  #
+                  # Started from the toolchain's folder, like every Python command
+                  # here. `python -m` looks for modules in the current folder first,
+                  # and the PDF engine's browser library looks there for a config
+                  # file it executes, so starting in the content would let a file
+                  # at its root run as part of this build.
+                  $attempting = "${subject}'s own build failed"
+                  python .\scripts\build_single_source_doc_system.py --with-pandoc --skip-quality-gate --governance-root "$(baselineWorktree)"
+                  if ($LASTEXITCODE -ne 0) {
+                    # A baseline that fails its own quality gate is still a
+                    # valid comparison point.
+                    Write-Host "Retrying baseline build without --skip-quality-gate."
+                    python .\scripts\build_single_source_doc_system.py --with-pandoc --governance-root "$(baselineWorktree)"
                   }
+                  if ($LASTEXITCODE -ne 0) {
+                    $handled = "$attempting (exit $LASTEXITCODE)"
+                  }
+                  $attempting = ""
                 }
 
                 if (-not $handled) {
@@ -685,7 +805,13 @@ stages:
                   $unexpected = $_.Exception.Message
                 }
               } finally {
-                git worktree remove --force "$(baselineWorktree)" 2>$null
+                # Only when it was created. Asking git to remove a worktree that is
+                # not there writes to stderr, and silencing that with a redirect
+                # would itself fail this step: Windows PowerShell turns a redirected
+                # stderr line into an error.
+                if (Test-Path "$(baselineWorktree)") {
+                  git -C "$(governanceRoot)" worktree remove --force "$(baselineWorktree)"
+                }
               }
 
               if ($unexpected) {
@@ -699,7 +825,7 @@ stages:
                 # Said in the log and in the run summary, and deliberately not as
                 # a build warning: a warning would set this task to
                 # SucceededWithIssues and cost the approval its carrier.
-                $note = "No baseline was available to compare this pull request against, because $handled. Governance approval will therefore be required, which is the safe direction. The run itself is healthy."
+                $note = "No baseline was available to compare this build against, because $handled. Governance approval will therefore be required, which is the safe direction. The run itself is healthy."
                 Write-Host "GOVERNANCE NOTE: $note"
                 $summaryPath = Join-Path "$(Agent.TempDirectory)" "governance-notes-baseline.md"
                 Set-Content -Path $summaryPath -Encoding UTF8 -Value @(
@@ -707,44 +833,39 @@ stages:
                   "",
                   "- $note",
                   "",
-                  "Approval is required for this pull request because no comparison could be made, not because anything failed."
+                  "Approval is required for this content because no comparison could be made, not because anything failed."
                 )
                 Write-Host "##vso[task.uploadsummary]$summaryPath"
                 exit 0
               }
 
-              Write-Host "Baseline publication fingerprint computed from origin/$target."
+              Write-Host "Baseline publication fingerprint computed from $subject."
             displayName: Compute baseline publication fingerprint
-            workingDirectory: $(governanceRoot)
+            target:
+              settableVariables: none
+            workingDirectory: $(toolchainRoot)
 
-          # Detection is a pull request question, and only a pull request question.
+          # One comparison, two questions.
           #
-          # It used to run on every build, which is what broke publishing
-          # entirely. On a merge to main there is no merge target to compare
-          # against, so no baseline was computed, detection reported
-          # `baseline_unavailable`, and ApprovalRequired became true. The approval
-          # steps then ran against empty System.PullRequest.* variables and exited
-          # 2 on a required --pull-request-id, so Publish never ran. There was no
-          # working automated path to production at all.
+          # On a pull request it asks whether this change needs a governance
+          # approval, and ApprovalRequired opens the approval stage. Set twice,
+          # because a stage condition can only read output variables.
           #
-          # Failing safe was the right instinct in the wrong place. A main build
-          # is not an unreviewed change: it is the *result* of a reviewed one, and
-          # the decision about it was already made on the pull request. Demanding
-          # a fresh approval here would have been a second governance cycle for
-          # one change, which is the design error underneath the bug. Main
-          # consumes the pull request's approval in the Publish stage instead, and
-          # refuses to publish if it cannot find one -- which is where a direct
-          # push to main is caught.
-          #
-          # ApprovalRequired is also emitted as an output variable, because the
-          # stage that holds the Environment approval check is conditioned on it
-          # and a stage condition can only read outputs.
+          # On main it asks whether this build may publish without one, and the
+          # answer is PublishNeedsApproval, which the Publish stage reads. It opens
+          # nothing: ApprovalRequired stays false on main, always. The decision was
+          # made on the pull request, and a second one here would be a second
+          # governance cycle for one change. What main does not do is take the pull
+          # request's word that no decision was needed. That word is a file the pull
+          # request's own run wrote, and this comparison replaces it.
           - powershell: |
+              $publishing = $false
               if ("$(Build.Reason)" -ne "PullRequest") {
-                Write-Host "Not a pull request build. The governance decision for this content was made on the pull request that produced it; the Publish stage consumes that decision rather than opening a new one."
+                Write-Host "Not a pull request build, so no approval is opened here. The Publish stage consumes the one granted on the pull request, when this content needs one."
                 Write-Host "##vso[task.setvariable variable=ApprovalRequired]false"
                 Write-Host "##vso[task.setvariable variable=ApprovalRequired;isOutput=true]false"
-                exit 0
+                if ("$(Build.SourceBranch)" -ne "refs/heads/main") { exit 0 }
+                $publishing = $true
               }
 
               $cliArgs = @(
@@ -759,10 +880,22 @@ stages:
                 $cliArgs += @("--baseline-fingerprint", "$(baseFingerprintFile)")
               }
 
-              python $cliArgs
+              # Not printed: it lists the changed paths, and a file can be named
+              # like an agent command. The whole answer is in the evidence artifact.
+              python $cliArgs | Out-Null
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
               $detection = Get-Content -Path "$(detectionFile)" -Raw | ConvertFrom-Json
+              if ($publishing) {
+                if ($detection.approval_required) {
+                  Write-Host "This build differs from what was last published, so publishing it needs an approval granted on its pull request. Reasons: $($detection.reasons -join ', ')"
+                  Write-Host "##vso[task.setvariable variable=PublishNeedsApproval;isOutput=true]true"
+                } else {
+                  Write-Host "This build does not differ from what was last published. No governance approval is needed."
+                  Write-Host "##vso[task.setvariable variable=PublishNeedsApproval;isOutput=true]false"
+                }
+                exit 0
+              }
               if ($detection.approval_required) {
                 Write-Host "Approval required. Reasons: $($detection.reasons -join ', ')"
                 Write-Host "##vso[task.setvariable variable=ApprovalRequired]true"
@@ -773,6 +906,11 @@ stages:
                 Write-Host "##vso[task.setvariable variable=ApprovalRequired;isOutput=true]false"
               }
             displayName: Detect publication changes
+            target:
+              commands: restricted
+              settableVariables:
+                - ApprovalRequired
+                - PublishNeedsApproval
             workingDirectory: $(toolchainRoot)
             name: detect
 
@@ -805,6 +943,9 @@ stages:
                 --output-dir "$(oscalDir)" `
                 --json
             displayName: Generate downstream target outputs
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
 
           - powershell: |
@@ -815,6 +956,9 @@ stages:
                 --evidence "$(dryRunEvidenceFile)" `
                 --json
             displayName: Dry-run publish package
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
@@ -881,6 +1025,9 @@ stages:
               python $cliArgs
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: Build approval request payload
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
 
@@ -898,37 +1045,12 @@ stages:
                 -ApprovalUrl "$(runUrl)" `
                 -Environment "$(governanceApprovalEnvironment)"
             displayName: Notify approvers in Teams
+            target:
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             condition: and(succeeded(), eq(variables['ApprovalRequired'], 'true'))
             env:
               TEAMS_NOTIFICATION_FLOW_URL: $(TEAMS-NOTIFICATION-FLOW-URL)
-
-          # An unchanged build still has to say so, and say it about a specific
-          # fingerprint. Without this the publishing build cannot distinguish "no
-          # approval was needed for this content" from "the approval is missing",
-          # and the only safe reading of a gap is a refusal -- which would block
-          # every republish that changed nothing. The attestation is checked on
-          # main exactly like an approval is: the recomputed fingerprint has to
-          # match, so it cannot vouch for content it was not made about.
-          - powershell: |
-              python -m docs_studio_publish.ado_approval_cli attest-no-approval `
-                --head-fingerprint "$(headFingerprintFile)" `
-                --pull-request-id "$(pullRequestNumber)" `
-                --commit-sha "$(Build.SourceVersion)" `
-                --source-commit "$(System.PullRequest.SourceCommitId)" `
-                --reason no_publication_changes `
-                --run-id "$(Build.BuildId)" `
-                --run-url "$(runUrl)" `
-                --output "$(governanceEvidenceFile)" `
-                --json
-            displayName: Attest that no governance approval is required
-            workingDirectory: $(toolchainRoot)
-            condition: >-
-              and(
-                succeeded(),
-                eq(variables['Build.Reason'], 'PullRequest'),
-                ne(variables['ApprovalRequired'], 'true')
-              )
 
           # Fingerprints travel with the approval record so an auditor can later
           # recompute them and confirm what was approved.
@@ -938,6 +1060,9 @@ stages:
                 if (Test-Path $f) { Copy-Item $f "$(approvalHistoryDir)" -Force }
               }
             displayName: Collect fingerprint evidence
+            target:
+              commands: restricted
+              settableVariables: none
             workingDirectory: $(toolchainRoot)
             condition: always()
 
@@ -1020,23 +1145,6 @@ stages:
               artifact: "approval-request"
               publishLocation: "pipeline"
 
-          # Same artifact name the GovernanceApproval stage publishes an approved
-          # decision under, and only one of the two ever runs. The Publish stage
-          # therefore has exactly one place to look, whichever way the pull
-          # request went.
-          - task: PublishPipelineArtifact@1
-            displayName: Publish no-approval-required attestation
-            condition: >-
-              and(
-                succeeded(),
-                eq(variables['Build.Reason'], 'PullRequest'),
-                ne(variables['ApprovalRequired'], 'true')
-              )
-            inputs:
-              targetPath: "$(governanceEvidenceDir)"
-              artifact: "governance-approval"
-              publishLocation: "pipeline"
-
           # Last, and always, because everything worth keeping has now been
           # published as an artifact. On a pull request this is the run whose
           # `governance-approval` artifact the merge to main will later download,
@@ -1091,8 +1199,12 @@ stages:
                 # Deployment jobs do not check out by default, and the approval
                 # scripts and the package both live in the repository.
                 - checkout: self
+                  target:
+                    settableVariables: none
                   path: s/governance
                 - checkout: toolchain
+                  target:
+                    settableVariables: none
                   path: s/toolchain
                   fetchDepth: 1
 
@@ -1121,6 +1233,9 @@ stages:
                     python -m pip install --no-deps --no-build-isolation -e .
                     python -m pip check
                   displayName: Install pinned Python dependencies
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
 
                 - download: current
@@ -1155,6 +1270,9 @@ stages:
                       -SourceCommit "$(System.PullRequest.SourceCommitId)" `
                       -HistoryDir "$(approvalHistoryDir)"
                   displayName: Record the Azure DevOps approval as evidence
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
                   env:
                     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
@@ -1182,6 +1300,9 @@ stages:
                       --publication-fingerprint-sha256 $($fingerprint.combined_sha256) `
                       --json
                   displayName: Enforce approval gate on the pull request
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
 
                 # Not always(): a rejection never reaches these steps, because a
@@ -1211,7 +1332,13 @@ stages:
   # pull request, and a second prompt here would be a second governance cycle for
   # one change -- which is what reviewers learn to click through.
   #
-  # Three bindings have to hold before anything is uploaded, and together they
+  # The evidence that crosses from the pull request is a file its run wrote, and a
+  # pull request can change what its run does. So this stage first settles two
+  # things without it: whether this content needs an approval at all, which
+  # Validate worked out by comparing with what was last published, and if it does,
+  # which run was approved and by whom, which Azure DevOps is asked directly.
+  #
+  # Three bindings then have to hold before anything is uploaded, and together they
   # are what preserves the fingerprint guarantee across the hand-off from one run
   # to another:
   #
@@ -1236,6 +1363,13 @@ stages:
     variables:
       - group: docs-studio-governance
       - group: docs-studio-governance-secrets
+      # Read everywhere as "anything but false means yes", so an output that was
+      # never set cannot be mistaken for permission.
+      - name: publishNeedsApproval
+        value: $[ stageDependencies.Validate.GovernanceApprovalGate.outputs['detect.PublishNeedsApproval'] ]
+      # The commit that answer was reached against.
+      - name: comparedWithCommit
+        value: $[ stageDependencies.Validate.GovernanceApprovalGate.outputs['published.publishedCommit'] ]
     jobs:
       - deployment: PublishGovernance
         displayName: Publish Approved Governance Content
@@ -1247,8 +1381,14 @@ stages:
             deploy:
               steps:
                 - checkout: self
+                  target:
+                    settableVariables: none
                   path: s/governance
+                  # The whole history, for the order check before the upload.
+                  fetchDepth: 0
                 - checkout: toolchain
+                  target:
+                    settableVariables: none
                   path: s/toolchain
 
                 - template: templates/require-variables.yml
@@ -1280,6 +1420,9 @@ stages:
                     python -m pip install --no-deps --no-build-isolation -e .
                     python -m pip check
                   displayName: Install pinned Python dependencies
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
 
                 - download: current
@@ -1321,56 +1464,107 @@ stages:
                       -WorkDir "$(Agent.TempDirectory)/promotion"
                     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                   displayName: Resolve the pull request that produced this commit
+                  target:
+                    commands: restricted
+                    settableVariables:
+                      - approvedMergeSourceCommit
+                      - approvedPullRequestId
                   workingDirectory: $(toolchainRoot)
                   env:
                     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
                     GOVERNANCE_REPOSITORY_TOKEN: $(GOVERNANCE-REPOSITORY-TOKEN)
 
-                # A pipeline artifact, not a tag and not a file in the repository.
-                # Artifacts on a completed run can only have been written by that
-                # run, so the evidence cannot be forged by anyone who merely has
-                # push access -- which was the flaw in the decision-file design
-                # this replaces. Task inputs resolve at execution time, so the
-                # branch can carry the pull request id the previous step found.
-                #
-                # allowPartiallySucceededBuilds: false is a constraint on the
-                # Validate stage, not only a setting here. A single warning
-                # anywhere on that stage's path makes its run PartiallySucceeded
-                # and this download finds nothing acceptable -- after the merge,
-                # with the pull request ref no longer being rebuilt. The rule that
-                # keeps the two in agreement is stated on the Validate stage and
-                # enforced by
-                # scripts/testing/approval/test_validate_stage_result.py. Both
-                # flags stay false: their job is to reject a run where something
-                # genuinely unexpected happened.
+                # Which run of that pull request a person approved, under which
+                # approval id, and who. Asked of Azure DevOps, because any run of a
+                # pull request can publish an artifact called `governance-approval`
+                # with anything in it, while no run can add itself to the approval
+                # environment's deployment history without passing its checks.
+                - powershell: |
+                    & "$(toolchainRoot)\scripts\approval\Confirm-PullRequestApproval.ps1" `
+                      -CollectionUri "$(System.TeamFoundationCollectionUri)" `
+                      -Project "$(System.TeamProject)" `
+                      -Environment "$(governanceApprovalEnvironment)" `
+                      -StageName "$(governanceApprovalStage)" `
+                      -DefinitionId $(System.DefinitionId) `
+                      -PullRequestId $(approvedPullRequestId) `
+                      -OutputFile "$(confirmedApprovalFile)" `
+                      -WorkDir "$(Agent.TempDirectory)/confirmation"
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  displayName: Confirm the approval with Azure DevOps
+                  target:
+                    commands: restricted
+                    settableVariables:
+                      - approvedRunId
+                  workingDirectory: $(toolchainRoot)
+                  condition: and(succeeded(), ne(variables['publishNeedsApproval'], 'false'))
+                  env:
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                # From that run and no other. "The latest run of the pull request"
+                # would be whichever one its author ran last.
                 - task: DownloadPipelineArtifact@2
                   displayName: Download the approval granted on that pull request
+                  condition: and(succeeded(), ne(variables['publishNeedsApproval'], 'false'))
                   inputs:
                     buildType: specific
                     project: "$(System.TeamProjectId)"
                     definition: "$(System.DefinitionId)"
-                    buildVersionToDownload: latestFromBranch
-                    branchName: "refs/pull/$(approvedPullRequestId)/merge"
+                    buildVersionToDownload: specific
+                    pipelineId: "$(approvedRunId)"
                     artifactName: governance-approval
                     targetPath: "$(approvedEvidenceDir)"
-                    allowPartiallySucceededBuilds: false
-                    allowFailedBuilds: false
+
+                # Nothing changed since the last publish, so there is no approval to
+                # consume. This build says so in the same evidence format, about its
+                # own fingerprint, so the gate and the register below have one thing
+                # to read either way.
+                - powershell: |
+                    python -m docs_studio_publish.ado_approval_cli attest-no-approval `
+                      --head-fingerprint "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json" `
+                      --pull-request-id "$(approvedPullRequestId)" `
+                      --commit-sha "$(Build.SourceVersion)" `
+                      --source-commit "$(approvedMergeSourceCommit)" `
+                      --reason unchanged_since_last_publication `
+                      --run-id "$(Build.BuildId)" `
+                      --run-url "$(runUrl)" `
+                      --output "$(approvedEvidenceDir)/governance_approval.v1.json" `
+                      --json
+                  displayName: Attest that this publish changes nothing
+                  target:
+                    commands: restricted
+                    settableVariables: none
+                  workingDirectory: $(toolchainRoot)
+                  condition: and(succeeded(), eq(variables['publishNeedsApproval'], 'false'))
 
                 # The gate. --head-fingerprint is this build's own recomputation,
                 # never the copy inside the evidence: comparing the approval to
-                # itself would pass for any content at all.
+                # itself would pass for any content at all. --approval-required and
+                # --confirmed-approval are the two answers this build got for
+                # itself, and they are why evidence nobody granted is refused.
                 - powershell: |
-                    python -m docs_studio_publish.ado_approval_cli evaluate-promotion `
-                      --evidence "$(approvedEvidenceDir)/governance_approval.v1.json" `
-                      --head-fingerprint "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json" `
-                      --pull-request-id "$(approvedPullRequestId)" `
-                      --last-merge-source-commit "$(approvedMergeSourceCommit)" `
-                      --json
+                    $needed = "true"
+                    if ('$(publishNeedsApproval)' -eq 'false') { $needed = "false" }
+                    $gateArgs = @(
+                      "-m", "docs_studio_publish.ado_approval_cli", "evaluate-promotion",
+                      "--evidence", "$(approvedEvidenceDir)/governance_approval.v1.json",
+                      "--head-fingerprint", "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json",
+                      "--pull-request-id", "$(approvedPullRequestId)",
+                      "--last-merge-source-commit", "$(approvedMergeSourceCommit)",
+                      "--approval-required", $needed,
+                      "--json"
+                    )
+                    if (Test-Path "$(confirmedApprovalFile)") {
+                      $gateArgs += @("--confirmed-approval", "$(confirmedApprovalFile)")
+                    }
+                    python $gateArgs
                     if ($LASTEXITCODE -ne 0) {
                       Write-Host "##vso[task.logissue type=error]This build is not the content that was approved on pull request $(approvedPullRequestId), or the approval does not hold. Nothing has been published."
                       exit $LASTEXITCODE
                     }
                   displayName: Enforce the approval this build is publishing under
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
 
                 # Republishing the manifest-validated bundle guarantees the bytes
@@ -1380,6 +1574,9 @@ stages:
                       --package-dir "$(Pipeline.Workspace)/sharepoint-package" `
                       --json
                   displayName: Re-validate approved package
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
 
                 # Asked before the upload, because this is the only moment at
@@ -1411,9 +1608,44 @@ stages:
                       exit $LASTEXITCODE
                     }
                   displayName: Check the evidence archive before publishing
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
                   env:
                     SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
+
+                # Last, so as little as possible can happen between this and the
+                # upload. An answer reached earlier goes out of date: another run may
+                # have published while this one waited, or this stage may be re-run
+                # weeks later. An unchanged publish must still match exactly what it
+                # was compared with. An approved one only has to be no older than what
+                # is live, so two changes merged close together both go out, in order,
+                # and an old approval cannot put old content back.
+                - powershell: |
+                    $check = @{}
+                    if ('$(publishNeedsApproval)' -eq 'false') {
+                      $check = @{ ExpectedCommit = '$(comparedWithCommit)' }
+                    } else {
+                      $check = @{ PublishingCommit = "$(Build.SourceVersion)"; RepositoryRoot = "$(governanceRoot)" }
+                    }
+                    & "$(toolchainRoot)\scripts\approval\Resolve-PublishedCommit.ps1" `
+                      -CollectionUri "$(System.TeamFoundationCollectionUri)" `
+                      -Project "$(System.TeamProject)" `
+                      -Environment "$(productionEnvironment)" `
+                      -DefinitionId $(System.DefinitionId) `
+                      -Branch "$(Build.SourceBranch)" `
+                      -WorkDir "$(Agent.TempDirectory)/published" `
+                      @check
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  displayName: Check that nothing newer has been published
+                  target:
+                    commands: restricted
+                    settableVariables:
+                      - publishedCommit
+                  workingDirectory: $(toolchainRoot)
+                  env:
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
                 - powershell: |
                     python -m docs_studio_publish.cli publish `
@@ -1423,10 +1655,17 @@ stages:
                       --evidence "$(publishEvidenceFile)" `
                       --json
                   displayName: Publish document bundle to SharePoint
+                  target:
+                    commands: restricted
+                    settableVariables: none
                   workingDirectory: $(toolchainRoot)
                   env:
                     SHAREPOINT_CLIENT_SECRET: $(SHAREPOINT-CLIENT-SECRET)
 
+                # Artifact names from here on carry the attempt. A run keeps what its
+                # first attempt published, so a re-run that used the same names would
+                # fail after the upload and go down as a publish that never happened.
+                #
                 # The approval that authorized this publish, republished alongside
                 # the publish record, so one artifact set answers "what went out
                 # and who let it".
@@ -1434,7 +1673,7 @@ stages:
                   displayName: Publish the consumed approval evidence
                   inputs:
                     targetPath: "$(approvedEvidenceDir)"
-                    artifact: "consumed-approval"
+                    artifact: "consumed-approval-$(System.StageAttempt)-$(System.JobAttempt)"
                     publishLocation: "pipeline"
 
                 - task: PublishPipelineArtifact@1
@@ -1442,7 +1681,7 @@ stages:
                   condition: always()
                   inputs:
                     targetPath: "$(publishEvidenceDir)"
-                    artifact: "publish-evidence"
+                    artifact: "publish-evidence-$(System.StageAttempt)-$(System.JobAttempt)"
                     publishLocation: "pipeline"
 
                 # What was published, when, under whose approval, and which
@@ -1458,6 +1697,8 @@ stages:
                     modelPath: "$(publishedModelPath)"
                     fingerprintFile: "$(Pipeline.Workspace)/publication-fingerprint/publication_fingerprint.head.json"
                     approvalEvidenceFile: "$(approvedEvidenceDir)/governance_approval.v1.json"
+                    approvalRequired: "$(publishNeedsApproval)"
+                    confirmedApprovalFile: "$(confirmedApprovalFile)"
                     publishEvidenceFile: "$(publishEvidenceFile)"
                     pullRequestId: "$(approvedPullRequestId)"
                     mergeSourceCommit: "$(approvedMergeSourceCommit)"

@@ -147,11 +147,18 @@ def validate_path() -> dict:
             units[f"azure-pipelines/{template}"] = (text, False)
             referenced |= _script_names(text)
 
-    for name in sorted(referenced):
-        path = scripts.get(name)
-        if path is not None:
-            relative = path.relative_to(REPO_ROOT).as_posix()
-            units[relative] = (path.read_text(encoding="utf-8"), True)
+    # A script can dot-source another, so follow the names to the end.
+    pending = sorted(referenced)
+    while pending:
+        path = scripts.get(pending.pop())
+        if path is None:
+            continue
+        relative = path.relative_to(REPO_ROOT).as_posix()
+        if relative in units:
+            continue
+        text = path.read_text(encoding="utf-8")
+        units[relative] = (text, True)
+        pending.extend(_script_names(text))
 
     return units
 
@@ -193,6 +200,19 @@ class ValidateStageNeverReportsIssuesTest(unittest.TestCase):
                         "or add this unit to ACKNOWLEDGED_ISSUE_SOURCES with a reason.",
                     )
 
+    def test_nothing_on_the_validate_path_redirects_a_command_s_stderr(self):
+        """`2>$null` silences nothing here. It fails the step.
+
+        The agents run Windows PowerShell with `$ErrorActionPreference` at
+        `stop`, where a redirected stderr line becomes a terminating error, and
+        git writes ordinary progress to stderr.
+        """
+        for label, (text, powershell) in sorted(validate_path().items()):
+            with self.subTest(unit=label):
+                self.assertNotRegex(
+                    _without_comments(text, powershell=powershell), r"2>\s*(\$null|&1)"
+                )
+
     def test_nothing_on_the_validate_path_runs_under_continue_on_error(self):
         """A continueOnError task that fails is SucceededWithIssues too."""
         for label, _ in continue_on_error_steps():
@@ -222,8 +242,13 @@ class ValidateStageNeverReportsIssuesTest(unittest.TestCase):
             for step in steps
             if step.get("inputs", {}).get("artifactName") == "governance-approval"
         )
-        self.assertFalse(download["inputs"]["allowPartiallySucceededBuilds"])
-        self.assertFalse(download["inputs"]["allowFailedBuilds"])
+        # The download names one run, and the step before it chooses that run from
+        # the ones Azure DevOps reports as completed and succeeded.
+        self.assertEqual(download["inputs"]["pipelineId"], "$(approvedRunId)")
+        script = (REPO_ROOT / "scripts/approval/Confirm-PullRequestApproval.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("statusFilter=completed&resultFilter=succeeded", script)
         self.assertEqual(continue_on_error_steps(), [])
 
     def test_every_script_the_validate_stage_names_exists(self):

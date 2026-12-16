@@ -160,8 +160,9 @@ against the publish evidence written by the run that did the uploading, not
 against the intent of the run that started.
 
 * The promotion gate permitted this build. `register_cli record` re-runs
-  `evaluate_promotion` against the fingerprint **this build recomputed**, so a
-  register entry can never claim a publication the gate would have refused.
+  `evaluate_promotion` against the fingerprint **this build recomputed** and the
+  approval **this build confirmed** with Azure DevOps, so a register entry can
+  never claim a publication the gate would have refused.
 * Evidence exists for every target, and records `mode: publish` — not a dry run.
 * Every target reports `status: ok`, with no failed files and no errors. A
   partial upload is the case this check mostly exists for: it is the one that
@@ -221,7 +222,8 @@ that.
 
 ### Long: the register, copied somewhere it will survive
 
-The register is published as the `publication-register` pipeline artifact — which
+The register is published as the `publication-register-<stage attempt>-<job attempt>`
+pipeline artifact — which
 inherits pipeline retention and is therefore a fallback, not the answer — and
 then copied to the library configured under `publishing.evidence_archive`.
 

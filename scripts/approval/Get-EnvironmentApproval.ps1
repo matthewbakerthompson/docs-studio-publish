@@ -65,6 +65,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "AzureDevOpsApi.ps1")
 
 if (-not $AccessToken) {
     throw "No job access token. Map it into the step with 'env: SYSTEM_ACCESSTOKEN: `$(System.AccessToken)'. Without it the approver identity cannot be read, and an approval whose approver is unknown is not evidence."
@@ -74,79 +75,40 @@ if (-not (Test-Path $RequestFile)) {
     throw "Pending approval request not found at $RequestFile. It is produced by the Validate stage and downloaded as the 'approval-request' artifact."
 }
 
-function Invoke-AdoJson {
-    param(
-        [Parameter(Mandatory = $true)][string]$Uri,
-        [Parameter(Mandatory = $true)][string]$OutFile,
-        [string]$Method = "Get",
-        [string]$Body = $null
-    )
-
-    $headers = @{
-        Authorization = "Bearer $AccessToken"
-        Accept        = "application/json"
-    }
-
-    # Invoke-WebRequest rather than Invoke-RestMethod: the response is handed
-    # straight to Python, and a round trip through PowerShell objects and back
-    # through ConvertTo-Json silently reshapes nested arrays.
-    if ($Body) {
-        $response = Invoke-WebRequest -Method $Method -Uri $Uri -Headers $headers -Body $Body -ContentType "application/json" -UseBasicParsing
-    }
-    else {
-        $response = Invoke-WebRequest -Method $Method -Uri $Uri -Headers $headers -UseBasicParsing
-    }
-
-    [System.IO.File]::WriteAllText($OutFile, $response.Content, [System.Text.Encoding]::UTF8)
-    return $OutFile
-}
-
-function Invoke-ApprovalCli {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
-
-    $stdout = & python @Arguments | Out-String
-    if ($LASTEXITCODE -ne 0) {
-        throw "python -m docs_studio_publish.ado_approval_cli $($Arguments[2]) failed with exit code $LASTEXITCODE."
-    }
-    return $stdout | ConvertFrom-Json
-}
-
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 $base = "$($CollectionUri.TrimEnd('/'))/$($Project.Trim('/'))"
 $timelineFile = Join-Path $WorkDir "build_timeline.json"
 $approvalsFile = Join-Path $WorkDir "environment_approval.json"
 
 Write-Host "Reading the build timeline for run $BuildId."
-Invoke-AdoJson -Uri "$base/_apis/build/builds/$BuildId/timeline?api-version=7.1" -OutFile $timelineFile | Out-Null
+Save-AdoResponse -Uri "$base/_apis/build/builds/$BuildId/timeline?api-version=7.1" -OutFile $timelineFile -AccessToken $AccessToken | Out-Null
 
 $resolved = Invoke-ApprovalCli -Arguments @(
-    "-m", "docs_studio_publish.ado_approval_cli", "approval-id",
+    "approval-id",
     "--timeline", $timelineFile,
-    "--stage", $StageName,
-    "--json"
+    "--stage", $StageName
 )
 $approvalId = $resolved.approval_id
 Write-Host "Stage '$StageName' was gated by approval $approvalId."
 
 # $expand is single-quoted so PowerShell does not read it as a variable.
 $approvalsUri = "$base/_apis/pipelines/approvals?approvalIds=$approvalId" + '&$expand=steps' + "&api-version=7.1"
-Invoke-AdoJson -Uri $approvalsUri -OutFile $approvalsFile | Out-Null
+Save-AdoResponse -Uri $approvalsUri -OutFile $approvalsFile -AccessToken $AccessToken | Out-Null
 
 $cliArgs = @(
-    "-m", "docs_studio_publish.ado_approval_cli", "record-approval",
+    "record-approval",
     "--approvals", $approvalsFile,
     "--approval-id", $approvalId,
     "--request", $RequestFile,
     "--environment", $Environment,
     "--run-id", $BuildId,
-    "--run-url", $RunUrl,
-    "--source-commit", $SourceCommit,
-    "--output", $OutputFile,
-    "--json"
+    "--output", $OutputFile
 )
-if ($HistoryDir) {
-    $cliArgs += @("--history-dir", $HistoryDir)
-}
+# Windows PowerShell drops an empty argument on its way to a native command, so
+# an optional value is either passed whole or not at all.
+if ($RunUrl) { $cliArgs += @("--run-url", $RunUrl) }
+if ($SourceCommit) { $cliArgs += @("--source-commit", $SourceCommit) }
+if ($HistoryDir) { $cliArgs += @("--history-dir", $HistoryDir) }
 
 $decision = Invoke-ApprovalCli -Arguments $cliArgs
 Write-Host "Recorded governance approval $($decision.approval_id) by $($decision.approver)."

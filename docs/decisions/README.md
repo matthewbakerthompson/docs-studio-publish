@@ -21,3 +21,4 @@ page.
 | [0006](0006-rendered-diagrams-in-published-exports.md) | Render diagrams into published exports, and govern the renderer but not its output |
 | [0007](0007-governance-content-lives-in-its-own-repository.md) | Keep the governance content in its own repository, and read it through its manifest |
 | [0008](0008-landscape-pages-for-wide-diagrams.md) | Give very wide diagrams a landscape page, in Word as sections and in the PDF as /Rotate |
+| [0009](0009-the-publishing-build-confirms-approvals-itself.md) | The publishing build confirms approvals with Azure DevOps itself |

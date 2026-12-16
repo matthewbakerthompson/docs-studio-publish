@@ -35,6 +35,13 @@ from .ado_approval import (
     unwrap_approval_request,
     write_json,
 )
+from .ado_deployments import (
+    approved_run,
+    confirm_approval,
+    confirm_run,
+    deployed_run_ids,
+    find_environment_id,
+)
 from .approval import record_approval_decision
 from .errors import PublishError
 from .platform import HOST_AZURE_REPOS, HOSTS
@@ -132,6 +139,108 @@ def _cmd_resolve_pull_request(args: argparse.Namespace) -> int:
     )
 
 
+def _merged(paths: List[Path]) -> List[Any]:
+    """The items of a list response that arrived in several pages."""
+    items: List[Any] = []
+    for path in paths:
+        payload = load_json_document(path)
+        page = payload.get("value") if isinstance(payload, dict) else payload
+        if not isinstance(page, list):
+            raise ValueError(f"{path} is not a list response.")
+        items.extend(page)
+    return items
+
+
+def _cmd_environment_id(args: argparse.Namespace) -> int:
+    identifier = find_environment_id(_merged(args.environments), name=args.name)
+    return _emit({"environment_id": identifier}, as_json=args.json)
+
+
+def _cmd_last_deployed_run(args: argparse.Namespace) -> int:
+    """The newest successful deployment, or 0. Only the newest: an older one
+    describes content that has since been replaced."""
+    run_ids = deployed_run_ids(
+        _merged(args.records),
+        environment_id=args.environment_id,
+        definition_id=args.definition_id,
+    )
+    return _emit({"run_id": run_ids[0] if run_ids else 0}, as_json=args.json)
+
+
+def _cmd_run_commit(args: argparse.Namespace) -> int:
+    run = confirm_run(
+        load_json(args.build),
+        run_id=args.run_id,
+        definition_id=args.definition_id,
+        source_branch=args.branch,
+    )
+    return _emit({"run_id": run.run_id, "commit": run.source_version}, as_json=args.json)
+
+
+def _approved_run(args: argparse.Namespace):
+    return approved_run(
+        _merged(args.records),
+        _merged(args.builds),
+        environment_id=args.environment_id,
+        definition_id=args.definition_id,
+        pull_request_id=args.pull_request_id,
+    )
+
+
+def _cmd_approved_run(args: argparse.Namespace) -> int:
+    return _emit({"run_id": _approved_run(args).run_id}, as_json=args.json)
+
+
+def _cmd_confirm_approval(args: argparse.Namespace) -> int:
+    confirmed = confirm_approval(
+        run=_approved_run(args),
+        timeline=load_json(args.timeline),
+        approvals=load_json(args.approvals),
+        environment=args.environment,
+        stage=args.stage,
+        pull_request_id=args.pull_request_id,
+    )
+    write_json(confirmed, args.output)
+    return _emit(
+        {
+            "run_id": confirmed["run_id"],
+            "approval_id": confirmed["approval"]["approval_id"],
+            "output": str(args.output),
+        },
+        as_json=args.json,
+    )
+
+
+def add_promotion_basis_arguments(parser: argparse.ArgumentParser) -> None:
+    """The two things a publishing build has to have established for itself.
+
+    Shared with `register_cli record`, which re-runs the same decision.
+    """
+    parser.add_argument(
+        "--approval-required",
+        choices=("true", "false"),
+        required=True,
+        help="Whether THIS build found that it differs from what was last published.",
+    )
+    parser.add_argument(
+        "--confirmed-approval",
+        type=Path,
+        help=(
+            "Output of `confirm-approval`: the approval as Azure DevOps reports it. "
+            "Needed whenever the evidence claims an approval."
+        ),
+    )
+
+
+def promotion_basis(args: argparse.Namespace) -> Dict[str, Any]:
+    return {
+        "approval_required": args.approval_required != "false",
+        "confirmed_approval": (
+            load_json(args.confirmed_approval) if args.confirmed_approval else None
+        ),
+    }
+
+
 def _cmd_evaluate_promotion(args: argparse.Namespace) -> int:
     fingerprint = load_publication_fingerprint(args.head_fingerprint)
     decision = evaluate_promotion(
@@ -139,6 +248,7 @@ def _cmd_evaluate_promotion(args: argparse.Namespace) -> int:
         combined_sha256=fingerprint.combined_sha256,
         pull_request_id=args.pull_request_id,
         last_merge_source_commit=args.last_merge_source_commit,
+        **promotion_basis(args),
     )
     payload = decision.to_dict()
     if args.json:
@@ -242,6 +352,50 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("--json", action="store_true", help="Emit structured JSON")
     resolve.set_defaults(func=_cmd_resolve_pull_request)
 
+    environment = subparsers.add_parser(
+        "environment-id", help="Find an environment's id by its exact name"
+    )
+    environment.add_argument("--environments", type=Path, nargs="+", required=True)
+    environment.add_argument("--name", required=True)
+    environment.add_argument("--json", action="store_true", help="Emit structured JSON")
+    environment.set_defaults(func=_cmd_environment_id)
+
+    last_deployed = subparsers.add_parser(
+        "last-deployed-run",
+        help="Find the run that last deployed to an environment (0 when none has)",
+    )
+    run_commit = subparsers.add_parser(
+        "run-commit", help="Confirm a run's pipeline and branch, and print its commit"
+    )
+    approved = subparsers.add_parser(
+        "approved-run", help="Find the newest approved run of a pull request"
+    )
+    confirm = subparsers.add_parser(
+        "confirm-approval",
+        help="Write the approval of a pull request's run as Azure DevOps reports it",
+    )
+    for command in (last_deployed, approved, confirm):
+        command.add_argument("--records", type=Path, nargs="+", required=True)
+        command.add_argument("--environment-id", type=int, required=True)
+    for command in (approved, confirm):
+        command.add_argument("--builds", type=Path, nargs="+", required=True)
+        command.add_argument("--pull-request-id", type=int, required=True)
+    for command in (last_deployed, run_commit, approved, confirm):
+        command.add_argument("--definition-id", type=int, required=True)
+        command.add_argument("--json", action="store_true", help="Emit structured JSON")
+    run_commit.add_argument("--build", type=Path, required=True)
+    run_commit.add_argument("--run-id", type=int, required=True)
+    run_commit.add_argument("--branch", required=True)
+    confirm.add_argument("--timeline", type=Path, required=True)
+    confirm.add_argument("--approvals", type=Path, required=True)
+    confirm.add_argument("--environment", required=True)
+    confirm.add_argument("--stage", required=True)
+    confirm.add_argument("--output", type=Path, required=True)
+    last_deployed.set_defaults(func=_cmd_last_deployed_run)
+    run_commit.set_defaults(func=_cmd_run_commit)
+    approved.set_defaults(func=_cmd_approved_run)
+    confirm.set_defaults(func=_cmd_confirm_approval)
+
     promote = subparsers.add_parser(
         "evaluate-promotion",
         help="Decide whether this build may publish under an approval granted on a pull request",
@@ -259,6 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     promote.add_argument("--pull-request-id", type=int, required=True)
     promote.add_argument("--last-merge-source-commit", required=True)
+    add_promotion_basis_arguments(promote)
     promote.add_argument("--json", action="store_true", help="Emit structured JSON")
     promote.set_defaults(func=_cmd_evaluate_promotion)
 

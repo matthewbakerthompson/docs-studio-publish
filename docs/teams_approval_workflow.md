@@ -128,23 +128,25 @@ python -m docs_studio_publish.approval_cli fingerprint `
 
 ### The baseline
 
-The pull request build builds the merge target in a git worktree and fingerprints
-it, then compares. Two rules make the comparison trustworthy:
+Every build compares itself with a baseline, built from its commit in a git
+worktree and then fingerprinted:
 
-- The baseline is built with the **target branch's** build code, so it reflects
-  that branch's content and rendering.
-- The baseline is fingerprinted with **this checkout's** fingerprint code. Two
-  fingerprints are comparable only when one algorithm produced both; otherwise
-  an algorithm change would read as a content change.
+| Build | Baseline | Question |
+|---|---|---|
+| Pull request | The merge target | Does this change need an approval? |
+| `main` | The commit that was last published | May this be published without one? |
+
+The same toolchain release builds and fingerprints both sides, so a difference is
+a difference in content. A change of release is a change to the governance
+repository's `pipelines/` folder, which is governed.
 
 If the baseline cannot be built or fingerprinted, detection reports
 `baseline_unavailable` and **requires approval**. Failing open would let the
 first build after any branch or pipeline change publish unreviewed.
 
-Detection runs on pull request builds only. On a build of `main` there is no
-merge target, so there is nothing to compare against — which is precisely why the
-publishing build consumes the pull request's decision rather than deriving a new
-one. See [The main path](#the-main-path).
+On `main` the answer opens no approval. It only decides whether the `Publish`
+stage must find one that was granted on the pull request. See
+[The main path](#the-main-path).
 
 ## Architecture
 
@@ -155,8 +157,7 @@ flowchart TD
     baseFp --> detect{"Published Output Changed
     Or Governed Path Touched"}
 
-    detect -->|"No"| attest["Attest No Approval Required
-    For This Fingerprint"]
+    detect -->|"No"| checksPass["Checks Pass, No Approval Opened"]
     detect -->|"Yes"| request["Build Pending Approval Request
     Carrying The Fingerprint"]
     request --> notify["Teams Card: Notification Only"]
@@ -166,16 +167,23 @@ flowchart TD
     Amend Decision Onto The Request"]
     record --> prGate["Enforce Gate: Author Is Not Approver"]
 
-    attest --> artifact["Artifact: governance-approval"]
-    prGate --> artifact
+    prGate --> artifact["Artifact: governance-approval"]
 
+    checksPass -.->|"pull request completes"| mainBuild
     artifact -.->|"pull request completes"| mainBuild["Main: Rebuild And Refingerprint"]
-    mainBuild --> resolvePr["Resolve Merge Commit To Its Pull Request"]
-    resolvePr --> download["Download That Run's Approval Artifact"]
-    download --> promote{"Same Pull Request, Same Head Commit,
-    Same Publication Fingerprint"}
-    promote -->|"No"| refuse["Refuse To Publish"]
-    promote -->|"Yes"| publish["Publish To SharePoint"]
+    mainBuild --> lastPublished{"Same As What Was
+    Last Published"}
+    lastPublished -->|"Yes"| resolveSame["Resolve Merge Commit To Its Pull Request"]
+    resolveSame --> publish["Publish To SharePoint"]
+    lastPublished -->|"No"| resolvePr["Resolve Merge Commit To Its Pull Request"]
+    resolvePr --> confirm{"Azure DevOps Confirms An
+    Approved Run Of It"}
+    confirm -->|"No"| refuse["Refuse To Publish"]
+    confirm -->|"Yes"| download["Download The Evidence From That Run"]
+    download --> promote{"Same Approval, Same Pull Request,
+    Same Head Commit, Same Fingerprint"}
+    promote -->|"No"| refuse
+    promote -->|"Yes"| publish
 ```
 
 ## Binding the approval to the content
@@ -216,6 +224,8 @@ python -m docs_studio_publish.ado_approval_cli evaluate-promotion `
   --head-fingerprint <fingerprint THIS build computed> `
   --pull-request-id <resolved> `
   --last-merge-source-commit <resolved> `
+  --approval-required <whether THIS build differs from what was last published> `
+  --confirmed-approval <the approval, read back from Azure DevOps> `
   --json
 ```
 
@@ -248,6 +258,11 @@ Instead:
 | `azure_devops.pull_request_id` | Pull Request Query API, from the merge commit | An approval from a different change being replayed |
 | `azure_devops.source_commit_sha` | The pull request's `lastMergeSourceCommit` | An approval granted for revision 1 being spent on the revision 2 that merged |
 | `package.publication_fingerprint.combined_sha256` | Recomputed by this build | Publishing content the approver never saw |
+| `approval_id`, `approver`, and the run and environment | The deployment history, the run's timeline and the approvals API | Evidence nobody granted |
+
+The last row is what makes the others worth checking. The evidence is a file that
+a pull request's run wrote, and a pull request can change the pipeline file it
+runs, so its run can write a file that satisfies every other row.
 
 ### The same authority on both repository hosts
 
@@ -267,15 +282,40 @@ A merge to `main` no longer opens a second governance cycle. It consumes the one
 that ran on the pull request.
 
 1. `Validate` runs as usual: tests, build, quality gate, package validation, and
-   the publication fingerprint. Detection is skipped, because there is no merge
-   target, and `ApprovalRequired` is set to `false` with that reason logged.
+   the publication fingerprint. It asks Azure DevOps which commit was last
+   deployed to `docs-studio-production`, compares this build with that commit, and
+   outputs `PublishNeedsApproval`. With nothing to compare with, the answer is
+   yes. `ApprovalRequired` is always `false` here, so no approval is opened.
 2. `Publish` resolves `Build.SourceVersion` back to the pull request that
    produced it, using the Pull Request Query API with two queries in one request
    — `lastMergeCommit` for merge-commit completions and `commit` for squash and
    rebase completions.
-3. It downloads the `governance-approval` artifact from the latest successful run
-   of this pipeline on `refs/pull/{id}/merge`.
+3. When an approval is needed, it asks Azure DevOps which run of that pull request
+   was approved: the newest clean run on `refs/pull/{id}/merge` that reached
+   `docs-studio-governance-approval`. It reads that run's approval id, status and
+   approver back from the API, and downloads `governance-approval` from that run.
+   No such run, no publish.
+   When none is needed, the build records that itself, in the same format.
 4. It runs `evaluate-promotion`. Anything that does not hold refuses the publish.
+
+### Why "last published" and not "the previous commit"
+
+A change can reach `main` and be refused there. It stays on `main`, so the next
+pull request is built on top of it. If that one changes only a README, it needs no
+approval, and it says so honestly. Compared with the previous commit nothing
+changed, and the refused change would go out with it. Compared with what was last
+published, it needs an approval it does not have.
+
+The cost: while an approved change is still publishing, or after its publish
+failed, the next merge is refused as well. To recover, get the first one
+published. Then start a **new run** of this pipeline on `main` for the next one.
+Re-running its failed stage is not enough, because that keeps the answer
+`Validate` reached before.
+
+Just before the upload, the build asks again what was last published. An unchanged
+publish stops if that has moved. An approved one stops if something newer is
+already live, so re-running an old run cannot put its content back. To go back on
+purpose, revert the change through a pull request.
 
 ### A direct push to main fails closed
 
@@ -292,10 +332,18 @@ that even if the policy is removed or bypassed, nothing publishes.
 
 ### Why the artifact, and not a tag or a file in the repository
 
-A pipeline artifact on a completed run can only have been written by that run.
 A git tag can be created by anyone with push access, and a file in the repository
-by anyone who can open a pull request — which would reproduce exactly the flaw in
-the decision-file design this replaces.
+by anyone who can open a pull request. A pipeline artifact can be written only by
+the run it belongs to.
+
+That is not enough by itself, because a pull request chooses what its run does: it
+can change the pipeline file. So the artifact is never the reason a publish is
+allowed. It carries what Azure DevOps does not know, which content was approved,
+and only from the run Azure DevOps names as approved. Two settings make sure that
+run did what this pipeline does: the **Required template** check, and a required
+review of any change to the pipeline file
+([`setup_checklist.md`](setup_checklist.md#48-require-the-template-on-everything-the-pipeline-can-reach)
+4.8 and 4.6).
 
 The cost is retention: if the pull request run's artifacts have been deleted,
 `main` cannot find the approval and refuses to publish. Set a retention lease on
@@ -356,6 +404,25 @@ things that remain true even when it confirms them:
   service identity is refused, the recording step fails and no approval is
   recorded — it fails closed — but the remedy would be to grant the identity
   access to the project's approvals, or to use a service connection.
+- **The deployment history is used as documented, with one assumption.** A
+  deployment record's `owner.id` is taken to be the run id, which Microsoft's
+  reference does not say. Each run is checked against its own build record before
+  it is used, so if the assumption is wrong every publish that needs an approval
+  is refused. No run of this pipeline has confirmed it yet.
+- **An approval covers everything on the branch that is not published yet.** If a
+  change reaches `main` without an approval, it is refused. The next pull request
+  that *is* approved publishes both, and its approver was shown only its own
+  change. Preventing the first step is the job of the branch policy below.
+- **All of this rests on two settings nothing here can see.** Without the Required
+  template check, a changed pipeline file can read the publishing secret, show the
+  approvers something other than what they approve, or deploy to production once it
+  is merged. Without a required review of the pipeline file, one that still extends
+  the template can do the same by swapping the toolchain or setting a variable the
+  steps inherit.
+- **The check before the upload leaves a short gap.** Two runs that publish within
+  the same minute or so could still finish in the wrong order.
+- **The order of two commits needs main's history.** If `main` is rewritten so that
+  the last published commit is gone, the order is not checked.
 - **`actualApprover.uniqueName` can be absent for some identity types**, notably
   service principals and certain guest accounts. The code falls back to the object
   id, and the gate will then report `approver_identity_unresolved` and refuse. That
@@ -537,8 +604,12 @@ Two environments, with different jobs to do. Keeping them separate is what stops
 
 | Environment | Purpose | Checks to configure |
 |---|---|---|
-| `docs-studio-governance-approval` | The governance decision, taken on the pull request | **Approvals** — approver group, self-approval disabled, timeout ≤ the job timeout |
-| `docs-studio-production` | Scope for the tenant secret, and the publish target | **Branch control** — `refs/heads/main` only. **No approvals check.** |
+| `docs-studio-governance-approval` | The governance decision, taken on the pull request | **Approvals** — approver group, self-approval disabled, timeout ≤ the job timeout. **Required template** |
+| `docs-studio-production` | Scope for the tenant secret, and the publish target | **Branch control** — `refs/heads/main` and the toolchain's `refs/tags/<RELEASE>`. **Required template**. **No approvals check.** |
+
+The Required template check also goes on the secrets group in section 2. Its
+values, and how to test it, are in
+[`setup_checklist.md`](setup_checklist.md#48-require-the-template-on-everything-the-pipeline-can-reach).
 
 For `docs-studio-governance-approval`, under **Pipelines → Environments → …
 → Approvals and checks → Approvals**:
@@ -605,14 +676,16 @@ a secret is not written into the script text. The guard prints the variable name
 the verdict and the length — never the value.
 
 Optional variables are checked for the macro symptom and allowed to be empty; an
-empty optional logs a warning naming what degrades.
+empty optional prints a `GOVERNANCE NOTE` naming what degrades.
 
 ### 4. Job authorization
 
 - Grant the build service **View builds** on the project, so the timeline and
   approvals APIs are readable, and **Read** on the repository for the pull request
   query.
-- `System.AccessToken` is mapped explicitly into the two steps that need it. It is
+- Give it the **Reader** role on both environments, so a build of `main` can read
+  their deployment history.
+- `System.AccessToken` is mapped explicitly into the steps that need it. It is
   not available to steps that do not ask for it.
 
 ## The main branch policy, hand this to your Azure DevOps administrator
@@ -631,6 +704,7 @@ On **Repos → Branches → `main` → Branch policies**, set:
 | — Prohibit the most recent pusher from approving their own changes | **On** | Stops an approval being invalidated by a later push |
 | — Reset code reviewer votes when new changes are pushed | **On** | An approval must apply to what merges |
 | Check for linked work items | **Required** | Auditable change reason |
+| Automatically included reviewers → the approver group, **Required**, path filter `/pipelines/*;/governance.yaml;/platform.yaml`, requestors may not approve their own | **Required** | These files decide what the gate runs, so an approver has to see every change to them |
 | Build validation → `docs-studio-publish governance` | **Required**, expires after 12 hours | The governance pipeline must pass on the merge result |
 | Status check → the governance approval, if you add one | Optional | Redundant with build validation here |
 
@@ -772,7 +846,7 @@ The flow must **not**:
 - call back into Azure DevOps.
 
 The card's only job is to carry `approval_url` so a reviewer can click through to
-the waiting run. If the flow is down or the URL is unset, the step logs a warning
+the waiting run. If the flow is down or the URL is unset, the step prints a `GOVERNANCE NOTE`
 and the build continues — the approval is still pending in Azure DevOps and still
 visible on the run. It deliberately does not use `continueOnError`, because a
 "succeeded with issues" run is rejected as an evidence source by the publishing
@@ -805,7 +879,9 @@ field would imply a shared secret still protects something.
 1. The merge commit resolves to exactly one completed pull request.
 2. `azure_devops.pull_request_id` equals that pull request.
 3. `azure_devops.source_commit_sha` equals its `lastMergeSourceCommit`.
-4. `status` is `approved`, or `not_required` with a matching fingerprint.
+4. Either this build found that nothing changed since the last publish, or
+   `status` is `approved` and Azure DevOps confirms it: same run, environment,
+   approval id and approver, and the approver is not the person the run was for.
 5. `package.publication_fingerprint.combined_sha256` equals the fingerprint **this
    build** recomputed.
 6. `approval_id` is present.
@@ -860,7 +936,8 @@ python -m docs_studio_publish.ado_approval_cli approval-id `
   --timeline .\build_timeline.json --stage GovernanceApproval --json
 ```
 
-Replay the promotion decision `main` makes:
+Replay the promotion decision `main` makes. The confirmed approval is written by
+`scripts/approval/Confirm-PullRequestApproval.ps1`:
 
 ```powershell
 python -m docs_studio_publish.ado_approval_cli evaluate-promotion `
@@ -868,6 +945,8 @@ python -m docs_studio_publish.ado_approval_cli evaluate-promotion `
   --head-fingerprint .\fingerprint.head.json `
   --pull-request-id 42 `
   --last-merge-source-commit "abc123…" `
+  --approval-required true `
+  --confirmed-approval .\confirmed_approval.v1.json `
   --json
 ```
 

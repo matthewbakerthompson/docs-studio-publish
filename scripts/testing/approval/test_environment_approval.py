@@ -164,6 +164,25 @@ def approved_evidence(**overrides):
     return decision
 
 
+def confirmed_approval(
+    *,
+    approval_id="approval-1",
+    run_id=4711,
+    pull_request_id=42,
+    requested_for="dev.user@example.com",
+):
+    """What the publishing build read back from Azure DevOps about that approval."""
+    return {
+        "source": "azure_devops_api",
+        "pull_request_id": pull_request_id,
+        "environment": "docs-studio-governance-approval",
+        "stage": "GovernanceApproval",
+        "run_id": run_id,
+        "requested_for": requested_for,
+        "approval": {**environment_approval().to_dict(), "approval_id": approval_id},
+    }
+
+
 class TimelineLookupTest(unittest.TestCase):
     """There is no predefined variable for the approval id; it has to be walked to."""
 
@@ -578,6 +597,8 @@ class PromotionGateTest(unittest.TestCase):
             "combined_sha256": APPROVED_FINGERPRINT,
             "pull_request_id": 42,
             "last_merge_source_commit": PR_HEAD_COMMIT,
+            "approval_required": True,
+            "confirmed_approval": confirmed_approval(),
         }
         kwargs.update(overrides)
         return evaluate_promotion(evidence, **kwargs)
@@ -661,6 +682,7 @@ class NoApprovalRequiredTest(unittest.TestCase):
             combined_sha256=APPROVED_FINGERPRINT,
             pull_request_id=42,
             last_merge_source_commit=PR_HEAD_COMMIT,
+            approval_required=False,
         )
         self.assertTrue(decision.ok)
         self.assertEqual(decision.reason, PROMOTION_NOT_REQUIRED)
@@ -673,6 +695,7 @@ class NoApprovalRequiredTest(unittest.TestCase):
             combined_sha256=OTHER_FINGERPRINT,
             pull_request_id=42,
             last_merge_source_commit=PR_HEAD_COMMIT,
+            approval_required=False,
         )
         self.assertFalse(decision.ok)
         self.assertEqual(decision.reason, PROMOTION_FINGERPRINT_MISMATCH)
@@ -683,6 +706,7 @@ class NoApprovalRequiredTest(unittest.TestCase):
             combined_sha256=APPROVED_FINGERPRINT,
             pull_request_id=99,
             last_merge_source_commit=PR_HEAD_COMMIT,
+            approval_required=False,
         )
         self.assertFalse(decision.ok)
 
@@ -723,6 +747,8 @@ class CommandLineTest(unittest.TestCase):
             root = Path(tmp)
             evidence = root / "governance_approval.v1.json"
             evidence.write_text(json.dumps(approved_evidence()), encoding="utf-8")
+            confirmed = root / "confirmed_approval.v1.json"
+            confirmed.write_text(json.dumps(confirmed_approval()), encoding="utf-8")
             code = ado_main(
                 [
                     "evaluate-promotion",
@@ -730,6 +756,8 @@ class CommandLineTest(unittest.TestCase):
                     "--head-fingerprint", str(self._fingerprint_file(root, APPROVED_FINGERPRINT)),
                     "--pull-request-id", "42",
                     "--last-merge-source-commit", PR_HEAD_COMMIT,
+                    "--approval-required", "true",
+                    "--confirmed-approval", str(confirmed),
                     "--json",
                 ]
             )
@@ -740,6 +768,8 @@ class CommandLineTest(unittest.TestCase):
             root = Path(tmp)
             evidence = root / "governance_approval.v1.json"
             evidence.write_text(json.dumps(approved_evidence()), encoding="utf-8")
+            confirmed = root / "confirmed_approval.v1.json"
+            confirmed.write_text(json.dumps(confirmed_approval()), encoding="utf-8")
             code = ado_main(
                 [
                     "evaluate-promotion",
@@ -747,6 +777,8 @@ class CommandLineTest(unittest.TestCase):
                     "--head-fingerprint", str(self._fingerprint_file(root, OTHER_FINGERPRINT)),
                     "--pull-request-id", "42",
                     "--last-merge-source-commit", PR_HEAD_COMMIT,
+                    "--approval-required", "true",
+                    "--confirmed-approval", str(confirmed),
                     "--json",
                 ]
             )
@@ -1052,15 +1084,6 @@ class PipelineWiringTest(unittest.TestCase):
         )
         self.assertNotIn("CallbackToken", step["powershell"])
         self.assertIn("Send-ApprovalNotification.ps1", step["powershell"])
-
-    def test_an_unchanged_pull_request_still_publishes_an_attestation(self):
-        step = next(
-            step for step in self._validate_steps()
-            if step.get("displayName") == "Attest that no governance approval is required"
-        )
-        self.assertIn("attest-no-approval", step["powershell"])
-        self.assertIn("eq(variables['Build.Reason'], 'PullRequest')", step["condition"])
-        self.assertIn("ne(variables['ApprovalRequired'], 'true')", step["condition"])
 
 
 class VariableGuardTemplateTest(unittest.TestCase):

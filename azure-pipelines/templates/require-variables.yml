@@ -132,6 +132,8 @@ steps:
 
       Write-Host "Governance variables for ${{ parameters.context }} are declared and non-empty."
     displayName: Verify governance variables (${{ parameters.context }})
+    target:
+      settableVariables: none
     env:
       GOVERNANCE_REQUIRED_NAMES: ${{ join(',', parameters.required) }}
       GOVERNANCE_OPTIONAL_NAMES: ${{ join(',', parameters.optional) }}
