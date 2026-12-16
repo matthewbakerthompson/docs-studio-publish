@@ -906,6 +906,12 @@ Anything that is not a completed production publish goes to `attempts/` with the
 reason, is never chained, and is never part of any population. See
 [`publication_register.md`](publication_register.md).
 
+Each publish continues the register an earlier run kept. Which run that is, and
+which runs the register has to mention, come from the production environment's
+deployment history rather than from the register. A chain that lost its beginning
+still verifies, so the register cannot answer either question about itself
+([ADR 0010](decisions/0010-the-register-is-continued-from-the-deployment-history.md)).
+
 ## 7. Pipeline Topology
 
 Three stages, each with a different job and a different dependency set.

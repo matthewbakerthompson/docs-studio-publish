@@ -15,6 +15,10 @@ takes two facts from Azure DevOps rather than from that file:
     successful deployment to the approval environment by a run of this pull
     request. A run reaches that environment only once its checks have passed.
 
+The publication register asks the same history a third question, after the
+upload: which earlier runs deployed to production, and so which run holds the
+register to continue. No control reads the answer.
+
 The deployment history is the right source because a run cannot write to it. It
 is only as strong as the settings around it: the Approvals check makes a
 deployment mean that a person approved, the Required template check makes it mean
@@ -33,7 +37,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 from .ado_approval import (
     CONFIRMED_WITH_AZURE_DEVOPS,
@@ -44,6 +48,9 @@ from .ado_approval import (
 
 # A job that finished with a warning did deploy; the other results did not.
 DEPLOYED_RESULTS = frozenset({"succeeded", "succeededwithissues"})
+
+# What the Publish stage calls the register it keeps, stage attempt then job attempt.
+_REGISTER_ARTIFACT = re.compile(r"publication-register-(\d+)-(\d+)")
 
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(?:Z|\+00:00)?$")
@@ -108,13 +115,14 @@ def find_environment_id(payload: Any, *, name: str) -> int:
     return matches[0]
 
 
-def deployed_run_ids(payload: Any, *, environment_id: int, definition_id: int) -> List[int]:
-    """Runs of this pipeline that deployed to the environment, newest first.
+def _finished_deployments(
+    payload: Any, *, environment_id: int, definition_id: int
+) -> List[Tuple[Tuple[str, str], int, str]]:
+    """This pipeline's deployments to the environment: when, by which run, and how it went.
 
-    The order records come back in is not documented, so they are sorted here. A
-    record with no finish time cannot be placed in that order and is left out.
+    A record with no finish time cannot be placed in order and is left out.
     """
-    newest: Dict[int, Tuple[str, str]] = {}
+    found = []
     for record in _items(payload, "deployment records"):
         run_id = _nested_id(record, "owner")
         finished = _instant(record.get("finishTime"))
@@ -123,10 +131,46 @@ def deployed_run_ids(payload: Any, *, environment_id: int, definition_id: int) -
             and finished
             and _number(record.get("environmentId")) == environment_id
             and _nested_id(record, "definition") == definition_id
-            and str(record.get("result") or "").casefold() in DEPLOYED_RESULTS
         ):
-            newest[run_id] = max(finished, newest.get(run_id, finished))
-    return sorted(newest, key=lambda run_id: (newest[run_id], run_id), reverse=True)
+            found.append((finished, run_id, str(record.get("result") or "").casefold()))
+    return found
+
+
+def _newest_first(deployments: Sequence[Tuple[Tuple[str, str], int, str]]) -> List[int]:
+    """The order records come back in is not documented, so they are sorted here."""
+    return list(dict.fromkeys(run_id for _, run_id, _ in sorted(deployments, reverse=True)))
+
+
+def deployed_run_ids(payload: Any, *, environment_id: int, definition_id: int) -> List[int]:
+    """Runs of this pipeline that deployed to the environment, newest first."""
+    return _newest_first([
+        deployment
+        for deployment in _finished_deployments(
+            payload, environment_id=environment_id, definition_id=definition_id
+        )
+        if deployment[2] in DEPLOYED_RESULTS
+    ])
+
+
+def deployment_history(
+    payload: Any, *, environment_id: int, definition_id: int
+) -> List[Dict[str, Any]]:
+    """Every run that may have written to the publication register, newest first.
+
+    A run whose deployment failed or was cancelled counts. The register is written
+    after the upload and after a refusal too, so such a run usually holds the
+    newest one. `published` says whether any attempt succeeded, which none can do
+    without having recorded the publish.
+    """
+    ran = [
+        deployment
+        for deployment in _finished_deployments(
+            payload, environment_id=environment_id, definition_id=definition_id
+        )
+        if deployment[2] != "skipped"
+    ]
+    published = {run_id for _, run_id, result in ran if result in DEPLOYED_RESULTS}
+    return [{"run_id": run_id, "published": run_id in published} for run_id in _newest_first(ran)]
 
 
 def confirm_run(
@@ -166,6 +210,31 @@ def confirm_run(
             else ""
         ),
     )
+
+
+def held_register(
+    build: Any, artifacts: Any, *, run_id: int, definition_id: int, source_branch: str
+) -> str:
+    """The register artifact of a run's newest attempt, or nothing.
+
+    Nothing for a run of anything but this pipeline on this branch. A pull request
+    can publish an artifact under any name, and `deployment_history` lists
+    deployments that failed, which a run can have without passing a check.
+    """
+    try:
+        confirm_run(
+            build, run_id=run_id, definition_id=definition_id, source_branch=source_branch
+        )
+    except EnvironmentApprovalError:
+        return ""
+    if build.get("deleted"):
+        return ""
+    held = [
+        (int(match.group(1)), int(match.group(2)), match.group(0))
+        for item in _items(artifacts, "artifacts")
+        if (match := _REGISTER_ARTIFACT.fullmatch(str(item.get("name") or "")))
+    ]
+    return max(held)[2] if held else ""
 
 
 def approved_run(

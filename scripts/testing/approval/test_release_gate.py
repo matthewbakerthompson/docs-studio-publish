@@ -49,7 +49,9 @@ from docs_studio_publish.ado_deployments import (
     confirm_approval,
     confirm_run,
     deployed_run_ids,
+    deployment_history,
     find_environment_id,
+    held_register,
 )
 from docs_studio_publish.approval import GATE_SELF_APPROVAL
 from docs_studio_publish.approval_cli import main as approval_main
@@ -282,6 +284,82 @@ class DeployedRunsTest(unittest.TestCase):
         self.assertEqual(self._ids(deployment(1, finished=None)), [])
 
 
+class DeploymentHistoryTest(unittest.TestCase):
+    """What the register asks: every run that may have written to it."""
+
+    def _history(self, *records):
+        return deployment_history(
+            {"value": list(records)}, environment_id=7, definition_id=DEFINITION
+        )
+
+    def test_a_deployment_that_failed_is_listed_and_not_called_a_publish(self):
+        self.assertEqual(
+            self._history(
+                deployment(1, finished="2026-12-01T10:00:00Z"),
+                deployment(2, finished="2026-12-02T10:00:00Z", result="failed"),
+                deployment(3, finished="2026-12-03T10:00:00Z", result="canceled"),
+            ),
+            [
+                {"run_id": 3, "published": False},
+                {"run_id": 2, "published": False},
+                {"run_id": 1, "published": True},
+            ],
+        )
+
+    def test_a_run_published_when_any_of_its_attempts_did(self):
+        self.assertEqual(
+            self._history(
+                deployment(1, finished="2026-12-01T10:00:00Z"),
+                deployment(1, finished="2026-12-02T10:00:00Z", result="failed"),
+            ),
+            [{"run_id": 1, "published": True}],
+        )
+
+    def test_a_deployment_that_never_ran_is_left_out(self):
+        self.assertEqual(
+            self._history(
+                deployment(1, result="skipped"), deployment(2, finished=None, result=None),
+                deployment(3, definition=99), deployment(4, environment=8),
+            ),
+            [],
+        )
+
+
+class HeldRegisterTest(unittest.TestCase):
+    """Which register a run holds, when it may be continued."""
+
+    def _held(self, names=("publication-register-1-1",), **overrides):
+        record = {**build(60, branch="refs/heads/main"), **overrides}
+        return held_register(
+            record, {"value": [{"name": name} for name in names]},
+            run_id=60, definition_id=DEFINITION, source_branch="refs/heads/main",
+        )
+
+    def test_the_newest_attempt_is_the_one_named(self):
+        names = ["publication-register-1-2", "publish-evidence-3-1", "publication-register-1-10"]
+        self.assertEqual(self._held(names), "publication-register-1-10")
+        self.assertEqual(
+            self._held([*names, "publication-register-2-1"]), "publication-register-2-1"
+        )
+
+    def test_a_name_that_only_looks_like_one_is_not_used(self):
+        """The name becomes a folder and a pipeline variable."""
+        self.assertEqual(
+            self._held(("publication-register-1", "x-publication-register-1-1",
+                        "publication-register-1-1/../..", "publication-register-1-1\n")),
+            "",
+        )
+
+    def test_a_run_of_anything_else_holds_nothing_to_continue(self):
+        for label, change in {
+            "another branch": {"sourceBranch": "refs/pull/42/merge"},
+            "another pipeline": {"definition": {"id": 99}},
+            "a deleted run": {"deleted": True},
+        }.items():
+            with self.subTest(label):
+                self.assertEqual(self._held(**change), "")
+
+
 class RunConfirmationTest(unittest.TestCase):
     """The deployment history names a run; the build record says what it was."""
 
@@ -467,6 +545,9 @@ class FakeAzureDevOps(BaseHTTPRequestHandler):
 
     def _handle(self):
         world = self.server.world
+        # Closing with the body unread resets the connection, and the script sees
+        # an abort instead of the answer.
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         url = urlparse(self.path)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         world.setdefault("calls", []).append((self.command, url.path, query))
@@ -489,6 +570,9 @@ class FakeAzureDevOps(BaseHTTPRequestHandler):
             ]})
         if route.startswith("build/builds/") and route.endswith("/timeline"):
             return self._reply(world["timelines"][int(route.split("/")[2])])
+        if route.startswith("build/builds/") and route.endswith("/artifacts"):
+            held = world["artifacts"].get(int(route.split("/")[2]), {})
+            return self._reply({"value": [{"name": name} for name in held]})
         if route.startswith("build/builds/"):
             run_id = int(route.split("/")[2])
             found = [item for item in world["builds"] if item["id"] == run_id]
@@ -1164,9 +1248,12 @@ class ReRunTest(unittest.TestCase):
                 "content_sha256": "1" * 64, "presentation_sha256": "2" * 64,
                 "render_sha256": "3" * 64, "combined_sha256": APPROVED_FINGERPRINT,
             }), encoding="utf-8")
+            (root / "prior").mkdir()
+            (root / "prior/production_runs.json").write_text('{"runs": []}', encoding="utf-8")
             body = step["powershell"]
             for name, value in {
                 "registerDir": root / "register",
+                "priorRegisterDir": root / "prior",
                 "fingerprintFile": root / "head.json",
                 "pullRequestId": "$(approvedPullRequestId)",
                 "mergeSourceCommit": "$(approvedMergeSourceCommit)",
@@ -1189,48 +1276,6 @@ class ReRunTest(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0)
             attempts = list((root / "register/attempts").glob("*.json"))
             self.assertEqual(len(attempts), 1, done.stdout + done.stderr)
-
-    def test_a_refused_publish_carries_the_register_forward(self):
-        """Its register becomes the latest one, so it must not start empty."""
-        by_name = {step["displayName"]: step for step in self.record}
-        for name in (
-            "Download the register as it stood before this publish",
-            "Seed the register from the previous publish",
-        ):
-            with self.subTest(step=name):
-                self.assertEqual(by_name[name]["condition"], "always()")
-
-    @unittest.skipUnless(shutil.which("powershell"), "needs PowerShell")
-    def test_the_register_is_seeded_from_every_earlier_attempt(self):
-        seed = next(
-            step for step in self.record
-            if step["displayName"] == "Seed the register from the previous publish"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            prior, register = Path(tmp) / "prior", Path(tmp) / "register"
-            for attempt, files in {
-                "last-run/publication-register-1-10": {"records/r1.json": "r1", "index.html": "tenth"},
-                "last-run/publication-register-1-2": {"attempts/a.json": "a", "index.html": "second"},
-                "this-run/publication-register-1-1": {"records/r2.json": "r2", "index.html": "this run"},
-            }.items():
-                for name, text in files.items():
-                    path = prior / attempt / name
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text(text, encoding="utf-8")
-            body = seed["powershell"].replace("${{ parameters.priorRegisterDir }}", str(prior))
-            body = body.replace("${{ parameters.registerDir }}", str(register))
-            script = Path(tmp) / "seed.ps1"
-            script.write_text(body, encoding="utf-8")
-            done = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            found = sorted(p.relative_to(register).as_posix() for p in register.rglob("*") if p.is_file())
-            self.assertEqual(
-                found, ["attempts/a.json", "index.html", "records/r1.json", "records/r2.json"]
-            )
-            self.assertEqual((register / "index.html").read_text(encoding="utf-8"), "this run")
 
 
 if __name__ == "__main__":

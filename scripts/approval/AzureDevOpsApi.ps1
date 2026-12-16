@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    What the approval scripts share: reading the Azure DevOps REST API with the
+    What the scripts in this folder share: reading the Azure DevOps REST API with the
     job's token, and calling the Python commands that interpret the answers.
 
 .DESCRIPTION
@@ -51,11 +51,14 @@ function Save-AdoList {
 }
 
 function Invoke-ApprovalCli {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [string]$Module = "ado_approval_cli"
+    )
 
-    $stdout = & python -m docs_studio_publish.ado_approval_cli @Arguments --json | Out-String
+    $stdout = & python -m "docs_studio_publish.$Module" @Arguments --json | Out-String
     if ($LASTEXITCODE -ne 0) {
-        throw "python -m docs_studio_publish.ado_approval_cli $($Arguments[0]) failed with exit code $LASTEXITCODE. Its message is above."
+        throw "python -m docs_studio_publish.$Module $($Arguments[0]) failed with exit code $LASTEXITCODE. Its message is above."
     }
     return $stdout | ConvertFrom-Json
 }

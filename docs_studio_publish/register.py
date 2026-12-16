@@ -65,6 +65,7 @@ import hashlib
 import html
 import io
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -86,9 +87,9 @@ REGISTER_VERSION = "1"
 RECORD_STATUS_PUBLISHED = "published"
 RECORD_STATUS_FAILED = "failed"
 
-# How a record joins the chain. `unlinked` is the honest reading of "the previous
-# record could not be read", and it is never silently upgraded to `genesis` --
-# a second genesis in one register is exactly what a deleted history looks like.
+# How a record joins the chain. `unlinked` is the honest reading of "there was a
+# record before this one and it is not here", and it is never silently upgraded to
+# `genesis` -- a second genesis is exactly what a deleted history looks like.
 CHAIN_GENESIS = "genesis"
 CHAIN_LINKED = "linked"
 CHAIN_UNLINKED = "unlinked"
@@ -100,6 +101,11 @@ INDEX_FILENAME = "index.jsonl"
 INDEX_CSV_FILENAME = "index.csv"
 INDEX_HTML_FILENAME = "index.html"
 README_FILENAME = "README.md"
+MANIFEST_FILENAME = "manifest.json"
+
+# What a register is. Everything else in the folder is derived from these files,
+# and none of them changes once written.
+_LISTED_FILE = re.compile(rf"({RECORDS_DIRNAME}|{POPULATION_DIRNAME}|{ATTEMPTS_DIRNAME})/[^/\\:]+")
 
 # The fields of a standard that make it the control it is. Digested per standard
 # so an auditor can prove the *text* of one control as of one date without
@@ -463,24 +469,70 @@ class ChainPosition:
     sequence: int
     previous_record_sha256: str
     state: str
+    # Runs that deployed before this one and that nothing here mentions.
+    missing_runs: Tuple[Mapping[str, Any], ...] = ()
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        joined: Dict[str, Any] = {
             "state": self.state,
             "previous_record_sha256": self.previous_record_sha256,
         }
+        if self.missing_runs:
+            joined["missing_runs"] = [dict(run) for run in self.missing_runs]
+        return joined
 
 
-def chain_position(records: Sequence[Mapping[str, Any]]) -> ChainPosition:
+def _named_as_missing(record: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    return (record.get("chain") or {}).get("missing_runs") or []
+
+
+def missing_runs(
+    entries: Sequence[Mapping[str, Any]], history: Sequence[Mapping[str, Any]], *, run_id: str
+) -> Tuple[Mapping[str, Any], ...]:
+    """The runs Azure DevOps lists as deployed that the register says nothing about.
+
+    The chain cannot show this by itself: when its beginning or its end is lost,
+    what remains still verifies. `history` is every run that deployed, oldest
+    first, and `entries` is the register's records and attempts. A run that
+    published needs a record. One that failed needs a record or an attempt. A run
+    an earlier record already named here counts as mentioned, so each is reported
+    once. `run_id` is the run being recorded now.
+    """
+    recorded, mentioned = set(), set()
+    for entry in entries:
+        published = _text(entry.get("status")) == RECORD_STATUS_PUBLISHED
+        own = _text((entry.get("source") or {}).get("run_id"))
+        (recorded if published else mentioned).add(own)
+        for run in _named_as_missing(entry):
+            (recorded if run.get("published") else mentioned).add(_text(run.get("run_id")))
+    return tuple(
+        run
+        for run in history
+        if run["run_id"] != run_id
+        and run["run_id"] not in recorded
+        and (run["published"] or run["run_id"] not in mentioned)
+    )
+
+
+def chain_position(
+    records: Sequence[Mapping[str, Any]], missing: Sequence[Mapping[str, Any]] = ()
+) -> ChainPosition:
     """Decide the sequence and back-link for the next record.
 
-    An empty register is `genesis`. A register whose newest record has no digest
-    is `unlinked`: it can still be appended to, and `verify_register` reports the
-    break rather than this function papering over it.
+    An empty register is `genesis`, unless `missing` names a run that published: a
+    record came before this one then, and it is not here. A register whose newest
+    record has no digest is `unlinked`: it can still be appended to, and
+    `verify_register` reports the break rather than this function papering over it.
     """
     published = [record for record in records if _text(record.get("status")) == RECORD_STATUS_PUBLISHED]
     if not published:
-        return ChainPosition(sequence=1, previous_record_sha256="", state=CHAIN_GENESIS)
+        restarted = any(run["published"] for run in missing)
+        return ChainPosition(
+            sequence=1,
+            previous_record_sha256="",
+            state=CHAIN_UNLINKED if restarted else CHAIN_GENESIS,
+            missing_runs=tuple(missing),
+        )
 
     latest = max(published, key=lambda record: int(record.get("sequence", 0)))
     previous = _text(latest.get("record_sha256")).lower()
@@ -488,6 +540,7 @@ def chain_position(records: Sequence[Mapping[str, Any]]) -> ChainPosition:
         sequence=int(latest.get("sequence", len(published))) + 1,
         previous_record_sha256=previous,
         state=CHAIN_LINKED if _SHA256.fullmatch(previous) else CHAIN_UNLINKED,
+        missing_runs=tuple(missing),
     )
 
 
@@ -655,6 +708,20 @@ def population_as_of(
     return max(candidates, key=lambda entry: (entry[0], entry[1]))[2]
 
 
+def history_gaps(records: Sequence[Mapping[str, Any]]) -> List[str]:
+    """Runs the register knows it holds nothing about, in an auditor's words."""
+    return [
+        f"record {int(record.get('sequence', 0)):05d}: run {_text(run.get('run_id'))} "
+        + (
+            "published before this, and this register holds no record of it"
+            if run.get("published")
+            else "deployed before this and failed, and this register does not say what it uploaded"
+        )
+        for record in records
+        for run in _named_as_missing(record)
+    ]
+
+
 def verify_register(records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """Recompute every digest and every link, and say precisely what is wrong.
 
@@ -662,6 +729,10 @@ def verify_register(records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     the answer to "has this been altered" is a location rather than a verdict:
     the record digest, the population digest inside it, the sequence, the
     back-link, and the ordering of publication times.
+
+    `gaps` is separate from `problems`. A gap is something a record says about
+    the runs before it, so it is not evidence that anything was altered, and the
+    run that found it has already reported it.
     """
     published = sorted(
         (record for record in records if _text(record.get("status")) == RECORD_STATUS_PUBLISHED),
@@ -729,6 +800,7 @@ def verify_register(records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         ),
         "head_sequence": int(published[-1].get("sequence", 0)) if published else 0,
         "head_record_sha256": _text(published[-1].get("record_sha256")) if published else "",
+        "gaps": history_gaps(published),
         "problems": problems,
     }
 
@@ -807,6 +879,17 @@ def render_index_html(records: Sequence[Mapping[str, Any]], *, attempts: Sequenc
         )
     body.append("</tbody></table>")
 
+    gaps = history_gaps(records)
+    if gaps:
+        body.append("<h2>Runs with no record</h2>")
+        body.append(
+            "<p>These runs deployed to production, and nothing else here describes them. "
+            "For a date between such a run and the record that names it, the table above "
+            "may give the wrong population. Look for the run's own record in the "
+            "evidence library.</p>"
+        )
+        body.append("<ul>" + "".join(f"<li>{cell(gap)}</li>" for gap in gaps) + "</ul>")
+
     if attempts:
         body.append("<h2>Publishes that did not complete</h2>")
         body.append(
@@ -834,6 +917,18 @@ def render_index_html(records: Sequence[Mapping[str, Any]], *, attempts: Sequenc
 def render_readme(records: Sequence[Mapping[str, Any]]) -> str:
     """How to read and how to check this register, written for someone without the repo."""
     verification = verify_register(records)
+    gaps: List[str] = []
+    if verification["gaps"]:
+        gaps = [
+            "## Runs with no record",
+            "",
+            "These runs deployed to production, and nothing else here describes them. For a",
+            "date between such a run and the record that names it, the steps below may give",
+            "the wrong population. Look for the run's own record in the evidence library.",
+            "",
+            *(f"- {gap}" for gap in verification["gaps"]),
+            "",
+        ]
     return "\n".join(
         [
             "# Publication register",
@@ -845,6 +940,7 @@ def render_readme(records: Sequence[Mapping[str, Any]]) -> str:
             f"Records: {verification['record_count']}. "
             f"Incomplete publishes recorded as attempts: {verification['attempt_count']}.",
             "",
+            *gaps,
             "## Answering \"what was the published population on <date>\"",
             "",
             "1. Open `index.csv` in a spreadsheet, or `index.html` in a browser.",
@@ -948,8 +1044,62 @@ class RegisterStore:
     def attempts(self) -> List[Dict[str, Any]]:
         return self._read_dir(self.attempts_dir)
 
-    def next_position(self) -> ChainPosition:
-        return chain_position(self.records())
+    def next_position(
+        self, history: Sequence[Mapping[str, Any]] = (), *, run_id: str = ""
+    ) -> ChainPosition:
+        records = self.records()
+        return chain_position(
+            records, missing_runs([*records, *self.attempts()], history, run_id=run_id)
+        )
+
+    def continue_from(self, source: Path) -> None:
+        """Start this register as a copy of an earlier one, if all of it is there.
+
+        A download can stop part way and leave files behind. Continuing from those
+        would lose records with nothing to show for it, so each file the earlier
+        register listed has to be present and unchanged. A file it did not list was
+        still being written when its run stopped, and is left behind.
+        """
+        try:
+            listed = json.loads((source / MANIFEST_FILENAME).read_text(encoding="utf-8"))["files"]
+            arrived = {
+                name: (source / name).read_bytes() for name in listed if _LISTED_FILE.fullmatch(name)
+            }
+            damaged = [
+                name for name in listed
+                if name not in arrived or _sha256_hex(arrived[name]) != listed[name]
+            ]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise PublicationRegisterError(
+                "The earlier register did not arrive whole.",
+                details={"source": str(source), "reason": str(exc)},
+            ) from exc
+        if damaged:
+            raise PublicationRegisterError(
+                "The earlier register did not arrive whole.",
+                details={"source": str(source), "damaged": damaged},
+            )
+        for name, data in arrived.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.write_indexes()
+
+    def _write_manifest(self) -> None:
+        """List what `continue_from` has to find.
+
+        Replaced in one step, so a run that is stopped here leaves the old list or
+        the new one, and never part of one.
+        """
+        files = {
+            path.relative_to(self.root).as_posix(): _sha256_hex(path.read_bytes())
+            for directory in (self.records_dir, self.population_dir, self.attempts_dir)
+            if directory.is_dir()
+            for path in sorted(directory.iterdir())
+        }
+        unfinished = self.root / f"{MANIFEST_FILENAME}.tmp"
+        unfinished.write_text(json.dumps({"files": files}, indent=2), encoding="utf-8")
+        os.replace(unfinished, self.root / MANIFEST_FILENAME)
 
     def append(self, record: Mapping[str, Any]) -> Dict[str, Any]:
         stem = record_stem(record)
@@ -1000,6 +1150,7 @@ class RegisterStore:
             render_index_html(records, attempts=attempts), encoding="utf-8", newline=""
         )
         (self.root / README_FILENAME).write_text(render_readme(records), encoding="utf-8", newline="")
+        self._write_manifest()
 
     def files(self) -> List[Path]:
         """Every file in the register, for a caller that has to copy it somewhere."""

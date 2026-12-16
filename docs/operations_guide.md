@@ -1189,6 +1189,8 @@ Compress-Archive -Path .\artifacts\doc_system\* -DestinationPath .\exports\doc-s
 | Diagram render fails naming `mermaid-cli` | The Node toolchain is not installed | `npm ci` at the repository root. Not `npm install` |
 | `Retain this run's evidence` records a `GOVERNANCE NOTE:` | The build identity may not set retention leases | Grant it; see the setup checklist. The run stays green deliberately — a warning here would break the approval hand-off — and the evidence keeps only the project default retention until the grant lands |
 | Publish succeeded but no register record | The run was not a completed production publish | Read `attempts/`; it names the reason. A redirected or partial run is never a publication |
+| `Publish` fails with "has not been recorded in the publication register" | The run could not find the earlier register, or it did not download whole | If the upload went through, the content is live. Re-run the failed job, which publishes the same content again and records it |
+| `Publish` succeeds with issues at "Report what the register does not hold" | Either this was the first publish, or an earlier run deployed and the register says nothing about it | The message says which. Check that a first publish really is the first. For a missing run, look for its record in its artifacts and in the evidence archive. See [`publication_register.md`](publication_register.md#which-register-a-publish-continues) |
 
 ---
 

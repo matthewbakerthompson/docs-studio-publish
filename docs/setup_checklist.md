@@ -295,8 +295,9 @@ The build service identity needs:
 
 - **View builds** on the project, and **Read** on the repository;
 - the **Reader** role on both environments. The publishing build reads their
-  deployment history to find what was last published and which run was approved.
-  Without it the run stops with "could not be found" and the environment's name.
+  deployment history to find what was last published, which run was approved, and
+  which run holds the publication register. Without it the run stops with "could not
+  be found" and the environment's name.
 
 ### 4.5 Allow the build identity to manage retention leases
 

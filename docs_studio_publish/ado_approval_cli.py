@@ -139,7 +139,7 @@ def _cmd_resolve_pull_request(args: argparse.Namespace) -> int:
     )
 
 
-def _merged(paths: List[Path]) -> List[Any]:
+def merged_pages(paths: List[Path]) -> List[Any]:
     """The items of a list response that arrived in several pages."""
     items: List[Any] = []
     for path in paths:
@@ -152,7 +152,7 @@ def _merged(paths: List[Path]) -> List[Any]:
 
 
 def _cmd_environment_id(args: argparse.Namespace) -> int:
-    identifier = find_environment_id(_merged(args.environments), name=args.name)
+    identifier = find_environment_id(merged_pages(args.environments), name=args.name)
     return _emit({"environment_id": identifier}, as_json=args.json)
 
 
@@ -160,7 +160,7 @@ def _cmd_last_deployed_run(args: argparse.Namespace) -> int:
     """The newest successful deployment, or 0. Only the newest: an older one
     describes content that has since been replaced."""
     run_ids = deployed_run_ids(
-        _merged(args.records),
+        merged_pages(args.records),
         environment_id=args.environment_id,
         definition_id=args.definition_id,
     )
@@ -179,8 +179,8 @@ def _cmd_run_commit(args: argparse.Namespace) -> int:
 
 def _approved_run(args: argparse.Namespace):
     return approved_run(
-        _merged(args.records),
-        _merged(args.builds),
+        merged_pages(args.records),
+        merged_pages(args.builds),
         environment_id=args.environment_id,
         definition_id=args.definition_id,
         pull_request_id=args.pull_request_id,

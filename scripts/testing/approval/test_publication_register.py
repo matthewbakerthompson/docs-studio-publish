@@ -29,6 +29,7 @@ and that the names the register steps depend on agree with what the pipeline
 declares -- exactly the mistakes a rename introduces silently.
 """
 
+import contextlib
 import csv
 import hashlib
 import io
@@ -56,6 +57,7 @@ from docs_studio_publish.lifecycle import GovernancePolicy
 from docs_studio_publish.register import (
     CHAIN_GENESIS,
     CHAIN_LINKED,
+    CHAIN_UNLINKED,
     RECORD_STATUS_FAILED,
     RECORD_STATUS_PUBLISHED,
     PublicationRegisterError,
@@ -67,6 +69,7 @@ from docs_studio_publish.register import (
     chain_position,
     compute_record_digest,
     control_text_digest,
+    missing_runs,
     parse_as_of,
     parse_instant,
     population_as_of,
@@ -74,6 +77,7 @@ from docs_studio_publish.register import (
     render_index_csv,
     render_index_html,
     render_population_csv,
+    render_readme,
     summarize_publish_evidence,
     verify_register,
 )
@@ -219,7 +223,7 @@ def model(*standards):
     }
 
 
-def record(*, published_at="2026-06-30T18:00:00Z", position=None, **overrides):
+def record(*, published_at="2026-06-30T18:00:00Z", position=None, run_id="5100", **overrides):
     return build_publication_record(
         fingerprint=overrides.pop("fingerprint", fingerprint()),
         approval_evidence=overrides.pop("approval_evidence", approved_evidence()),
@@ -228,7 +232,7 @@ def record(*, published_at="2026-06-30T18:00:00Z", position=None, **overrides):
         commit_sha=MERGE_COMMIT,
         branch="refs/heads/main",
         repository="docs-studio-publish",
-        run_id="5100",
+        run_id=run_id,
         run_url="https://dev.azure.com/example/Architecture/_build/results?buildId=5100",
         position=position,
         published_at=published_at,
@@ -459,6 +463,139 @@ class ChainAndTamperEvidenceTest(unittest.TestCase):
         self.assertEqual(attempt["status"], RECORD_STATUS_FAILED)
 
 
+def ran(run_id, *, published=True):
+    return {"run_id": str(run_id), "published": published}
+
+
+class MissingRunsTest(unittest.TestCase):
+    """Azure DevOps lists what deployed. The register has to mention each run.
+
+    A chain cannot show that its own beginning or end is gone: what is left
+    verifies.
+    """
+
+    def _after(self, records, *missing):
+        return record(
+            position=chain_position(records, missing), run_id="5200",
+            published_at="2026-07-30T18:00:00Z",
+        )
+
+    def _missing(self, entries, *history):
+        return [run["run_id"] for run in missing_runs(entries, history, run_id="5300")]
+
+    def test_a_publish_the_register_lacks_is_found(self):
+        self.assertEqual(self._missing([record()], ran(5098), ran(5100)), ["5098"])
+
+    def test_a_failed_deployment_is_explained_by_an_attempt(self):
+        attempt = build_attempt_record(reason="promotion_refused", run_id="5098")
+        self.assertEqual(self._missing([attempt], ran(5098, published=False)), [])
+        self.assertEqual(self._missing([], ran(5098, published=False)), ["5098"])
+
+    def test_a_publish_is_not_explained_by_an_attempt(self):
+        """Its first attempt was refused, and the record of its second was lost."""
+        attempt = build_attempt_record(reason="promotion_refused", run_id="5098")
+        self.assertEqual(self._missing([attempt], ran(5098)), ["5098"])
+
+    def test_the_run_being_recorded_is_not_missing(self):
+        self.assertEqual(self._missing([], ran(5300, published=False)), [])
+
+    def test_a_run_is_named_as_missing_once(self):
+        """Otherwise every publish after it reports the same thing."""
+        restarted = self._after([], ran(5098), ran(5099, published=False))
+        self.assertEqual(
+            self._missing([restarted], ran(5098), ran(5099, published=False), ran(5200)), []
+        )
+
+    def test_an_empty_register_is_no_genesis_when_something_was_published(self):
+        position = chain_position([], [ran(5100)])
+        self.assertEqual((position.sequence, position.state), (1, CHAIN_UNLINKED))
+        self.assertEqual(position.to_dict()["missing_runs"], [ran(5100)])
+
+    def test_a_failed_deployment_does_not_make_a_first_publish_a_restart(self):
+        self.assertEqual(chain_position([], [ran(5100, published=False)]).state, CHAIN_GENESIS)
+
+    def test_a_register_that_lacks_nothing_is_linked_as_before(self):
+        position = chain_position([record(position=chain_position([]))])
+        self.assertEqual(position.state, CHAIN_LINKED)
+        self.assertNotIn("missing_runs", position.to_dict())
+
+    def test_a_chain_that_restarted_verifies_and_says_so(self):
+        restarted = self._after([], ran(5100))
+        report = verify_register([restarted])
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(len(report["gaps"]), 1)
+        self.assertIn("5100", report["gaps"][0])
+        self.assertEqual(verify_register([record(position=chain_position([]))])["gaps"], [])
+
+    def test_removing_the_run_ids_breaks_the_record(self):
+        restarted = self._after([], ran(5100))
+        restarted["chain"] = {"state": CHAIN_GENESIS, "previous_record_sha256": ""}
+        self.assertFalse(verify_register([restarted])["ok"])
+
+    def test_an_auditor_without_this_code_is_told(self):
+        restarted = self._after([], ran(5098))
+        complete = record(position=chain_position([]))
+        for render in (lambda item: render_index_html([item]), lambda item: render_readme([item])):
+            self.assertIn("run 5098", render(restarted))
+            self.assertNotIn("Runs with no record", render(complete))
+
+
+class ArrivedWholeTest(unittest.TestCase):
+    """A register is continued from a copy, and a copy can be incomplete."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.copy, self.store = Path(holder.name) / "copy", RegisterStore(Path(holder.name) / "next")
+        earlier = RegisterStore(self.copy)
+        earlier.append(record(position=earlier.next_position()))
+        earlier.append_attempt(build_attempt_record(reason="promotion_refused", run_id="5101"))
+
+    def _refused(self):
+        with self.assertRaises(PublicationRegisterError):
+            self.store.continue_from(self.copy)
+        self.assertEqual(self.store.files(), [])
+
+    def test_a_whole_register_is_continued(self):
+        self.store.continue_from(self.copy)
+        self.assertEqual((len(self.store.records()), len(self.store.attempts())), (1, 1))
+        names = {path.relative_to(self.store.root) for path in self.store.files()}
+        self.assertEqual(names, {p.relative_to(self.copy) for p in self.copy.rglob("*") if p.is_file()})
+
+    def test_a_file_that_did_not_arrive_is_noticed(self):
+        for folder in ("records", "population", "attempts"):
+            with self.subTest(folder):
+                path = next((self.copy / folder).iterdir())
+                held = path.read_bytes()
+                path.unlink()
+                self._refused()
+                path.write_bytes(held)
+
+    def test_a_file_that_arrived_in_part_is_noticed(self):
+        path = next((self.copy / "attempts").iterdir())
+        path.write_bytes(path.read_bytes()[:100])
+        self._refused()
+
+    def test_a_list_of_files_that_is_missing_or_cut_short_is_noticed(self):
+        manifest = self.copy / "manifest.json"
+        manifest.write_bytes(manifest.read_bytes()[:40])
+        self._refused()
+        manifest.unlink()
+        self._refused()
+
+    def test_a_record_whose_writing_was_interrupted_is_left_behind(self):
+        """It was never listed. The run it belonged to is named as missing instead."""
+        (self.copy / "records/00002-2026-07-30-aaaaaaaaaaaa.json").write_text("{", encoding="utf-8")
+        self.store.continue_from(self.copy)
+        self.assertEqual(len(self.store.records()), 1)
+
+    def test_a_listed_name_cannot_leave_the_folder(self):
+        (self.copy / "manifest.json").write_text(
+            json.dumps({"files": {"records/../../x.json": "0" * 64}}), encoding="utf-8"
+        )
+        self._refused()
+
+
 class PopulationLookupTest(unittest.TestCase):
     """The auditor's question is a date, and the answer must not depend on a reader."""
 
@@ -671,7 +808,9 @@ class RegisterCliTest(unittest.TestCase):
         self.evidence_file = self.root / "publish.json"
         self.evidence_file.write_text(json.dumps(publish_evidence()), encoding="utf-8")
 
-    def _record(self, *extra):
+    def _record(self, *extra, history=()):
+        path = self.root / "production_runs.json"
+        path.write_text(json.dumps({"runs": list(history)}), encoding="utf-8")
         return register_main(
             [
                 "record",
@@ -697,10 +836,48 @@ class RegisterCliTest(unittest.TestCase):
                 MERGE_COMMIT,
                 "--run-id",
                 "5100",
+                "--deployment-history",
+                str(path),
                 "--json",
                 *extra,
             ]
         )
+
+    def test_a_publish_that_restarts_the_chain_is_recorded_and_says_so(self):
+        """The content is out, so the record is written. The pipeline reads the rest."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self._record(history=[
+                {"run_id": 5098, "published": True}, {"run_id": 5097, "published": False},
+            ]), 0)
+        printed = json.loads(out.getvalue())
+        self.assertEqual(printed["chain_state"], CHAIN_UNLINKED)
+        self.assertEqual(printed["missing_runs"], [ran(5097, published=False), ran(5098)])
+        written = RegisterStore(self.register_dir).records()[0]
+        self.assertEqual(written["chain"]["missing_runs"], printed["missing_runs"])
+
+    def test_seeding_with_nothing_to_continue_leaves_a_register_that_can_be(self):
+        self.assertEqual(register_main(["seed", "--register-dir", str(self.register_dir)]), 0)
+        following = self.root / "following"
+        self.assertEqual(register_main(
+            ["seed", "--register-dir", str(following), "--from", str(self.register_dir)]
+        ), 0)
+        self.assertEqual(register_main(
+            ["seed", "--register-dir", str(following), "--from", str(self.root / "nowhere")]
+        ), 2)
+
+    def test_a_history_that_is_not_one_stops_the_command(self):
+        """Read as "nothing was published", it would open a second chain."""
+        for text in ("{}", '{"runs": {}}', '{"runs": [{"run_id": 5098}]}', '{"runs": [5098]}'):
+            with self.subTest(text):
+                path = self.root / "bad.json"
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self._record("--deployment-history", str(path)), 2)
+                self.assertEqual(RegisterStore(self.register_dir).records(), [])
+
+    def test_leaving_the_history_out_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            register_main(["record", "--register-dir", str(self.register_dir)])
 
     def test_an_approval_azure_devops_did_not_confirm_is_not_recorded(self):
         """The register re-runs the gate, so it has to refuse what the gate refuses."""
@@ -914,6 +1091,8 @@ class RegisterPolicyMatchesTheControlExportTest(unittest.TestCase):
         return path
 
     def _recorded(self, config_path: Path) -> dict:
+        history = self.root / "production_runs.json"
+        history.write_text('{"runs": []}', encoding="utf-8")
         code = register_main(
             [
                 "record",
@@ -929,6 +1108,7 @@ class RegisterPolicyMatchesTheControlExportTest(unittest.TestCase):
                 "--confirmed-approval", str(self.confirmed_file),
                 "--commit-sha", MERGE_COMMIT,
                 "--run-id", "5100",
+                "--deployment-history", str(history),
                 "--json",
             ]
         )
@@ -1082,8 +1262,21 @@ class PipelineWiringTest(unittest.TestCase):
         conditions = {
             step.get("displayName"): step.get("condition") for step in template["steps"]
         }
-        self.assertEqual(conditions["Record this publication in the register"], "always()")
-        self.assertEqual(conditions["Verify the register chain"], "always()")
+        for name in (
+            "Find the register as it stood before this publish",
+            "Seed the register from the previous publish",
+        ):
+            self.assertEqual(conditions[name], "always()")
+        # Not `succeeded()`: only a register that could not be continued stops them.
+        for name in (
+            "Record this publication in the register",
+            "Verify the register chain",
+            "Publish the publication register",
+            "Copy the register to the durable evidence archive",
+        ):
+            self.assertEqual(
+                conditions[name], "and(always(), eq(variables['registerSeeded'], 'true'))"
+            )
 
     def test_the_register_artifact_is_published_before_the_archive_is_attempted(self):
         """A failed upload must still leave the record somewhere."""
@@ -1094,24 +1287,28 @@ class PipelineWiringTest(unittest.TestCase):
             names.index("Copy the register to the durable evidence archive"),
         )
 
-    def test_the_prior_register_download_tolerates_a_failed_previous_run(self):
-        """A main run that published then failed still produced a real record.
+    def test_the_prior_register_comes_from_the_run_that_holds_it(self):
+        """Not from the newest run of main, which need not have published at all.
 
-        Skipping it would break the chain for every run after it. Safe only
-        because the register is never read by a control.
+        And a download that fails is a failure: carrying on without the register
+        would open a second chain.
         """
         template = yaml.safe_load(RECORD_TEMPLATE_PATH.read_text(encoding="utf-8"))
-        download = next(
+        downloads = [
             step for step in template["steps"] if step.get("task", "").startswith("DownloadPipelineArtifact")
-        )
-        self.assertTrue(download["inputs"]["allowFailedBuilds"])
-        self.assertTrue(download["continueOnError"])
+        ]
+        self.assertEqual(len(downloads), 1, "two registers cannot be merged into one chain")
+        inputs = downloads[0]["inputs"]
+        self.assertEqual(inputs["buildVersionToDownload"], "specific")
+        self.assertEqual(inputs["pipelineId"], "$(priorRegisterRun)")
+        self.assertEqual(inputs["artifactName"], "$(priorRegisterArtifact)")
+        self.assertNotIn("continueOnError", downloads[0])
 
     def test_the_approval_download_is_not_taken_from_whichever_run_is_latest(self):
         """The contrast above must not have leaked into the evidence download.
 
-        The register may come from the latest run on `main`. The approval may
-        come only from the run Azure DevOps confirmed.
+        The register may come from a run that failed. The approval may come only
+        from the run Azure DevOps confirmed.
         """
         download = next(
             step
