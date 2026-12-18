@@ -177,13 +177,13 @@ def _require_sha256(value: Any, field_name: str) -> str:
     return cleaned
 
 
-def _records(timeline: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+def timeline_records(timeline: Mapping[str, Any]) -> List[Mapping[str, Any]]:
     if not isinstance(timeline, Mapping):
         raise EnvironmentApprovalError("A build timeline must be a JSON object.")
     records = timeline.get("records")
     if not isinstance(records, list):
         raise EnvironmentApprovalError(
-            "The build timeline has no records array, so no approval can be located.",
+            "The build timeline has no records array, so nothing can be read from it.",
             details={"keys": sorted(str(key) for key in timeline)},
         )
     return [record for record in records if isinstance(record, Mapping)]
@@ -206,7 +206,7 @@ def find_stage_approval_id(
     if not wanted:
         raise EnvironmentApprovalError("A stage identifier is required.")
 
-    records = _records(timeline)
+    records = timeline_records(timeline)
     stage_ids = {
         _text(record.get("id")).casefold()
         for record in records

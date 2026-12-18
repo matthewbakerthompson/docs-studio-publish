@@ -232,10 +232,11 @@ The search runs after the upload, so it can fail a run but never withhold a publ
 | Azure DevOps cannot be asked, or the register does not arrive whole | Nothing is recorded and no register is kept. The run fails. |
 
 In the last case, **re-run the failed job**. It publishes the same content again and
-records it. Do that before the next merge: until it passes, Azure DevOps does not
-count this content as published. If it keeps failing because the earlier run's
-register cannot be downloaded any more, delete that run. The next publish then
-continues the register before it, and names the deleted run as missing.
+records it. Do that before the next merge is published. After that, this run is
+older than what is live and is refused, and the register names it as missing
+instead. If it keeps failing because the earlier run's register cannot be
+downloaded any more, delete that run. The next publish then continues the register
+before it, and names the deleted run as missing.
 
 In the case before it, look for the named run's own record: first in that run's
 `publication-register-…` artifact, then in the evidence library. Two publishes that
@@ -251,7 +252,9 @@ could be continued after that.
 `azure-pipelines/templates/retain-run.yml` places a retention lease on the run,
 defaulting to 180 days (`evidenceLeaseDays`). It runs at the end of the `Validate`
 job — after the evidence artifacts are published, since a lease on a run with
-nothing attached protects nothing — and again at the end of `Publish`.
+nothing attached protects nothing — and again at the end of `Publish`, where it runs
+after a failure too. A publish can fail with its content live, and the run is what
+tells the next one so.
 
 This exists because the approval granted on a pull request now travels to the
 `main` build as an artifact. A pull request open across a quarter close would

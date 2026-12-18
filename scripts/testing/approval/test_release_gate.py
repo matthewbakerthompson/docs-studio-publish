@@ -27,6 +27,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -45,13 +46,20 @@ from docs_studio_publish.ado_approval import (
 )
 from docs_studio_publish.ado_approval_cli import main as ado_main
 from docs_studio_publish.ado_deployments import (
+    GATE_STEP,
+    PUBLISH_STAGE,
+    UPLOAD_STEP,
+    RunDetails,
     approved_run,
     confirm_approval,
     confirm_run,
     deployed_run_ids,
     deployment_history,
+    earlier_timelines,
     find_environment_id,
     held_register,
+    last_uploads,
+    upload_candidates,
 )
 from docs_studio_publish.approval import GATE_SELF_APPROVAL
 from docs_studio_publish.approval_cli import main as approval_main
@@ -74,6 +82,7 @@ APPROVAL_ENVIRONMENT = "docs-studio-governance-approval"
 PRODUCTION_ENVIRONMENT = "docs-studio-production"
 DEFINITION = 12
 PUBLISHED_COMMIT = "9c8b7a65" * 5
+EARLIER_ATTEMPT = "6884a131-87da-5381-61f3-d7acc3b91d76"
 
 
 def forged(status, **extra):
@@ -118,16 +127,52 @@ def promote(evidence, **overrides):
 
 
 def deployment(run_id, *, finished="2026-12-10T10:00:00Z", result="succeeded",
-               definition=DEFINITION, environment=7):
+               definition=DEFINITION, environment=7, started=None, stage=None):
+    """One attempt to deploy. It took ten minutes unless `started` says otherwise."""
+    if finished and not started:
+        started = (datetime.fromisoformat(finished) - timedelta(minutes=10)).isoformat()
     return {
         "id": 1000 + run_id,
         "environmentId": environment,
         "definition": {"id": definition, "name": "governance"},
         "owner": {"id": run_id, "name": f"2026.{run_id}"},
-        "stageName": "GovernanceApproval",
+        "stageName": stage or ("GovernanceApproval" if environment == 7 else "Publish"),
         "result": result,
+        "startTime": started,
         "finishTime": finished,
     }
+
+
+def publish_timeline(*, uploaded="2026-12-05T09:55:00Z", upload="succeeded", gate=None,
+                     stage="Publish", earlier=None):
+    """The timeline of a run whose Publish stage started, and failed in the end.
+
+    Shaped like one Azure DevOps returns. A step that never ran has a start time all
+    the same. It is `skipped` when the agent passed over it, and `abandoned` when the
+    job was ended from outside. Only the newest attempt of a stage is in the run's own
+    timeline, and `earlier` names the timeline that holds the one before it.
+    """
+    gate = gate or ("failed" if upload == "skipped" else "succeeded")
+
+    def record(record_id, kind, parent, name, result="failed", **extra):
+        return {
+            "id": record_id, "type": kind, "parentId": parent, "name": name, "state": "completed",
+            "result": result, "startTime": uploaded, "finishTime": uploaded, "identifier": None,
+            "previousAttempts": [], **extra,
+        }
+
+    attempts = [{"attempt": 1, "timelineId": earlier, "recordId": earlier}] if earlier else []
+    return {"records": [
+        record("stage-1", "Stage", None, "Publish To Downstream Targets",
+               identifier=stage, previousAttempts=attempts),
+        record("phase-1", "Phase", "stage-1", "Publish Approved Governance Content",
+               identifier=f"{stage}.PublishGovernance"),
+        record("job-1", "Job", "phase-1", "Publish Approved Governance Content",
+               identifier=f"{stage}.PublishGovernance.PublishGovernance"),
+        record("task-1", "Task", "job-1", "Check that nothing newer has been published", gate),
+        record("task-2", "Task", "job-1", "Publish document bundle to SharePoint", upload),
+        record("task-3", "Task", "job-1", "Verify the register chain", "failed"),
+    ]}
 
 
 def build(run_id, *, branch="refs/pull/42/merge", definition=DEFINITION, status="completed",
@@ -323,6 +368,201 @@ class DeploymentHistoryTest(unittest.TestCase):
             ),
             [],
         )
+
+
+class LastUploadsTest(unittest.TestCase):
+    """What is live, which is not always what the last successful deployment put there."""
+
+    BEFORE = "2026-12-01T10:00:00Z"
+    AFTER = "2026-12-05T10:00:00Z"
+
+    def _last(self, deployments, runs):
+        """`runs` maps a run to its timelines. Its commit is its number, repeated."""
+        found = last_uploads(
+            {"value": deployments},
+            {
+                run_id: details if isinstance(details, RunDetails) else RunDetails(
+                    build(run_id, branch="refs/heads/main", version=f"{run_id:040x}"), details
+                )
+                for run_id, details in runs.items()
+            },
+            environment_id=8, definition_id=DEFINITION, source_branch="refs/heads/main",
+        )
+        for item in found:
+            if item["commit"]:
+                self.assertEqual(item["commit"], f"{item['run_id']:040x}")
+        return [(item["run_id"], item["confirmed"]) for item in found]
+
+    def _deployed(self, run_id, finished, **extra):
+        return deployment(run_id, environment=8, finished=finished, **extra)
+
+    def _after_a_success(self, timeline, *, result="failed", **extra):
+        """Run 60 published, then run 70's deployment ended in `result`."""
+        return self._last(
+            [self._deployed(60, self.BEFORE), self._deployed(70, self.AFTER, result=result, **extra)],
+            {60: [], 70: [timeline] if timeline else []},
+        )
+
+    def test_a_run_that_failed_after_its_upload_is_what_is_live(self):
+        for result in ("failed", "canceled", "abandoned"):
+            with self.subTest(deployment=result):
+                self.assertEqual(self._after_a_success(publish_timeline(), result=result), [(70, True)])
+
+    def test_an_upload_that_broke_off_counts(self):
+        """It goes file by file, so some of what is live may be new."""
+        for result in ("failed", "canceled", "abandoned", "succeededWithIssues", None):
+            with self.subTest(upload=result):
+                self.assertEqual(
+                    self._after_a_success(publish_timeline(upload=result)), [(70, True)]
+                )
+
+    def test_a_job_that_died_before_the_gate_published_nothing(self):
+        """Azure DevOps ended the job, and wrote a start time on every step it had not
+        reached. Counting the upload would make content nobody approved the baseline."""
+        for gate in ("canceled", "abandoned", "skipped", "failed"):
+            with self.subTest(gate=gate):
+                timeline = publish_timeline(gate=gate, upload="abandoned")
+                self.assertEqual(self._after_a_success(timeline), [(60, True)])
+
+    def test_the_gate_has_to_be_in_the_same_job(self):
+        timeline = publish_timeline()
+        timeline["records"].append({"id": "job-2", "type": "Job", "parentId": "phase-1"})
+        gate = next(item for item in timeline["records"] if item["id"] == "task-1")
+        gate["parentId"] = "job-2"
+        self.assertEqual(self._after_a_success(timeline), [(60, True)])
+        timeline["records"].remove(gate)
+        self.assertEqual(self._after_a_success(timeline), [(60, True)])
+
+    def test_an_upload_whose_start_was_never_reported_counts_from_the_gate(self):
+        """The agent was lost right after the gate, and what it did next is not known."""
+        timeline = publish_timeline(upload="abandoned")
+        upload = next(item for item in timeline["records"] if item["id"] == "task-2")
+        upload["startTime"] = upload["finishTime"] = None
+        self.assertEqual(self._after_a_success(timeline), [(70, True)])
+
+    def test_a_run_that_stopped_before_its_upload_published_nothing(self):
+        """A step that was passed over has a start time too. The run was refused, or
+        cancelled between the gate and the upload."""
+        for gate in ("failed", "succeeded"):
+            with self.subTest(gate=gate):
+                timeline = publish_timeline(gate=gate, upload="skipped")
+                self.assertEqual(self._after_a_success(timeline), [(60, True)])
+
+    def test_a_run_whose_checks_refused_it_published_nothing(self):
+        stage = [item for item in publish_timeline()["records"] if item["type"] == "Stage"]
+        self.assertEqual(self._after_a_success({"records": stage}), [(60, True)])
+
+    def test_the_step_counts_only_in_the_stage_that_deployed(self):
+        """A check refused the stage that deploys, and another stage of the same run
+        has a step with the right name in it."""
+        other = {"id": "stage-2", "type": "Stage", "parentId": None}
+        for label, record, deployed_by in (
+            ("a stage of another name", {**other, "identifier": "Sneak", "name": "Sneak"}, "Sneak"),
+            ("a shared display name", {**other, "identifier": "Sneak",
+                                       "name": "Publish To Downstream Targets"},
+             "Publish To Downstream Targets"),
+            ("the identifier of one is the name of the other",
+             {**other, "identifier": "Publish To Downstream Targets", "name": "x"},
+             "Publish To Downstream Targets"),
+        ):
+            timeline = publish_timeline()
+            timeline["records"].append(record)
+            with self.subTest(label):
+                self.assertEqual(self._after_a_success(timeline, stage=deployed_by), [(60, True)])
+        self.assertEqual(self._after_a_success(publish_timeline(stage="Elsewhere")), [(60, True)])
+
+    def test_the_stage_may_be_recorded_by_its_display_name(self):
+        self.assertEqual(
+            self._after_a_success(publish_timeline(), stage="Publish To Downstream Targets"),
+            [(70, True)],
+        )
+
+    def test_a_run_of_anything_but_this_pipeline_on_main_is_passed_over(self):
+        """A check that refuses a pull request's run still leaves a failed deployment,
+        and that run can name its steps anything."""
+        for label, change in {
+            "a pull request": {"branch": "refs/pull/42/merge"}, "another pipeline": {"definition": 99},
+        }.items():
+            with self.subTest(label):
+                record = build(70, **{"branch": "refs/heads/main", **change})
+                self.assertEqual(
+                    self._last(
+                        [self._deployed(60, self.BEFORE),
+                         self._deployed(70, self.AFTER, result="failed")],
+                        {60: [], 70: RunDetails(record, [publish_timeline()])},
+                    ),
+                    [(60, True)],
+                )
+
+    def test_a_success_by_a_run_of_anything_else_is_still_refused(self):
+        with self.assertRaises(EnvironmentApprovalError):
+            self._last(
+                [self._deployed(60, self.BEFORE)],
+                {60: RunDetails(build(60, branch="refs/pull/42/merge"), [])},
+            )
+
+    def test_the_newest_upload_wins_and_not_the_newest_finish(self):
+        """Run 60 uploaded, and then its last steps hung while run 70 published."""
+        for result in ("failed", "succeeded"):
+            with self.subTest(result=result):
+                self.assertEqual(
+                    self._last(
+                        [self._deployed(60, "2026-12-05T11:00:00Z", result=result,
+                                        started="2026-12-05T09:00:00Z"),
+                         self._deployed(70, "2026-12-05T10:00:00Z")],
+                        {60: [publish_timeline(uploaded="2026-12-05T09:10:00Z")],
+                         70: [publish_timeline(uploaded="2026-12-05T09:55:00Z")]},
+                    ),
+                    [(70, True)],
+                )
+
+    def test_a_refused_second_attempt_does_not_make_the_first_one_newest(self):
+        """Run 60 uploaded and failed, run 70 published, and run 60 was run again."""
+        deployments = [
+            self._deployed(60, self.BEFORE, result="failed"),
+            self._deployed(70, self.AFTER),
+            self._deployed(60, "2026-12-06T10:00:00Z", result="failed"),
+        ]
+        self.assertEqual(
+            self._last(deployments, {
+                60: [publish_timeline(upload="skipped", uploaded="2026-12-06T09:55:00Z"),
+                     publish_timeline(uploaded="2026-12-01T09:55:00Z")],
+                70: [publish_timeline()],
+            }),
+            [(70, True)],
+        )
+
+    def test_a_deleted_run_that_may_have_uploaded_is_listed_before_the_last_certain_one(self):
+        """Its timeline goes first, and later its build record too."""
+        self.assertEqual(self._after_a_success(None), [(70, False), (60, True)])
+        deployments = [
+            self._deployed(60, self.BEFORE), self._deployed(70, self.AFTER, result="failed"),
+        ]
+        self.assertEqual(self._last(deployments, {60: []}), [(70, False), (60, True)])
+
+    def test_the_search_ends_at_the_newest_success_and_what_overlapped_it(self):
+        self.assertEqual(
+            upload_candidates(
+                {"value": [
+                    self._deployed(50, "2026-11-30T10:00:00Z"),
+                    self._deployed(55, "2026-11-30T11:00:00Z", result="failed"),
+                    self._deployed(58, "2026-12-01T09:55:00Z", result="failed"),
+                    self._deployed(60, self.BEFORE),
+                    self._deployed(65, "2026-12-02T10:00:00Z", result="skipped"),
+                    self._deployed(70, self.AFTER, result="failed"),
+                ]},
+                environment_id=8, definition_id=DEFINITION,
+            ),
+            [70, 60, 58],
+        )
+
+    def test_only_an_identifier_is_taken_for_an_earlier_timeline(self):
+        """It becomes part of an address."""
+        timeline = publish_timeline(earlier=EARLIER_ATTEMPT)
+        timeline["records"][2]["previousAttempts"] = [
+            {"attempt": 1, "timelineId": EARLIER_ATTEMPT}, {"attempt": 2, "timelineId": "../../x"},
+        ]
+        self.assertEqual(earlier_timelines(timeline), [EARLIER_ATTEMPT])
 
 
 class HeldRegisterTest(unittest.TestCase):
@@ -568,8 +808,17 @@ class FakeAzureDevOps(BaseHTTPRequestHandler):
                 if item["sourceBranch"] == query["branchName"]
                 and str(item["definition"]["id"]) == query["definitions"]
             ]})
-        if route.startswith("build/builds/") and route.endswith("/timeline"):
-            return self._reply(world["timelines"][int(route.split("/")[2])])
+        if re.fullmatch(r"build/builds/\d+/timeline(/[\w-]+)?", route):
+            # The run's own timeline, or the one that holds an earlier attempt.
+            parts = route.split("/")
+            run_id, key = int(parts[2]), parts[4] if len(parts) == 5 else int(parts[2])
+            found = [item for item in world["builds"] if item["id"] == run_id]
+            if not found:
+                return self._reply({"message": "gone"}, 404)
+            if found[0].get("deleted"):
+                self.send_response(204)
+                return self.end_headers()
+            return self._reply(world["timelines"].get(key, {"records": []}))
         if route.startswith("build/builds/") and route.endswith("/artifacts"):
             held = world["artifacts"].get(int(route.split("/")[2]), {})
             return self._reply({"value": [{"name": name} for name in held]})
@@ -701,6 +950,124 @@ class ApprovalScriptsTest(unittest.TestCase):
                 )
                 self.assertEqual(done.returncode, code, done.stdout + done.stderr)
 
+    def _failed_publish(self, run_id=70, *, version="2" * 40, finished="2026-12-05T10:00:00Z",
+                        result="failed", branch="refs/heads/main", timeline=None, stage=None):
+        """A run whose Publish stage did not end well, after run 60's had."""
+        self.world["builds"].append(
+            build(run_id, branch=branch, version=version, result="failed")
+        )
+        self.world["deployments"][8][0].append(deployment(
+            run_id, environment=8, finished=finished, result=result, stage=stage
+        ))
+        self.world["timelines"][run_id] = timeline or publish_timeline()
+
+    def test_a_publish_that_failed_after_its_upload_is_the_last_one(self):
+        """Its content is live. The steps after the upload are in the same job, so
+        one of them failing makes Azure DevOps call the whole deployment failed."""
+        self._failed_publish()
+        done, variables = self._published()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(variables["publishedCommit"], "2" * 40)
+
+    def test_an_older_run_cannot_publish_over_one_that_failed_after_its_upload(self):
+        repo, older, newer = self._history()
+        self._failed_publish(version=newer)
+        done, _ = self._publishing(older, repo)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("newer than this run's commit", done.stdout + done.stderr)
+
+    def test_a_run_that_never_uploaded_does_not_count(self):
+        """The gate refused it, say. The content before it is still what is live."""
+        self._failed_publish(timeline=publish_timeline(upload="skipped"))
+        done, variables = self._published()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(variables["publishedCommit"], PUBLISHED_COMMIT)
+
+    def test_an_upload_by_an_earlier_attempt_is_found(self):
+        """The run's own timeline shows only the second attempt, which was refused."""
+        self._failed_publish(
+            timeline=publish_timeline(upload="skipped", earlier=EARLIER_ATTEMPT)
+        )
+        self.world["timelines"][EARLIER_ATTEMPT] = publish_timeline()
+        done, variables = self._published()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(variables["publishedCommit"], "2" * 40)
+
+    def test_a_failed_run_that_was_deleted_leaves_no_baseline_and_keeps_its_place(self):
+        """Nothing can say whether it uploaded, so neither answer may assume it did not."""
+        repo, older, newer = self._history()
+        self._failed_publish(version=newer)
+        self.world["builds"][-1]["deleted"] = True
+        done, variables = self._published()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(variables["publishedCommit"], "")
+        for commit, code in ((older, 1), (newer, 0)):
+            with self.subTest(publishing=commit[:7]):
+                done, _ = self._publishing(commit, repo)
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+
+    def test_where_commits_have_no_order_the_later_run_is_the_newer_one(self):
+        """The run's record is gone, or main was rewritten and the old commit is still
+        on some branch. A new run has the highest number, so it always gets through."""
+        repo, _, newer = self._history()
+        elsewhere = subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "commit-tree", "-m", "another line", "HEAD^{tree}"],
+            cwd=repo, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self._failed_publish(version=elsewhere)
+        published = self.world["builds"][-1]
+        for label, builds in {
+            "another line": [published], "unknown to git": [{**published, "sourceVersion": "4" * 40}],
+            "gone": [],
+        }.items():
+            self.world["builds"] = builds
+            for run_id, code in ((69, 1), (71, 0)):
+                with self.subTest(label, this_run=run_id):
+                    done, _ = self._publishing(newer, repo, RunId=run_id)
+                    self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+
+    def test_a_deleted_run_does_not_hide_the_publish_before_it(self):
+        """Run 70 was an old run that was refused. Run 60 is what is live."""
+        repo, older, newer = self._history()
+        next(item for item in self.world["builds"] if item["id"] == 60)["sourceVersion"] = newer
+        self._failed_publish(version=older)
+        self.world["builds"][-1]["deleted"] = True
+        done, _ = self._publishing(older, repo)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+
+    def test_an_unchanged_publish_can_be_run_again_after_it_uploaded(self):
+        """By now its own commit is the last one published, and not the one it was
+        compared with. Running it again is how its record gets written."""
+        self._failed_publish()
+        for expected, publishing, code in (
+            (PUBLISHED_COMMIT, "2" * 40, 0),
+            (PUBLISHED_COMMIT, "3" * 40, 1),  # somebody else's commit is live
+            ("", "2" * 40, 1),  # the hand-off from Validate failed
+        ):
+            with self.subTest(expected=expected[:7], publishing=publishing[:7]):
+                done, _ = self._run(
+                    "Resolve-PublishedCommit.ps1",
+                    Environment=PRODUCTION_ENVIRONMENT,
+                    DefinitionId=DEFINITION,
+                    Branch="refs/heads/main",
+                    ExpectedCommit=expected,
+                    PublishingCommit=publishing,
+                )
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+
+    def _publishing(self, commit, repo, **parameters):
+        """The check an approved publish makes just before its upload."""
+        return self._run(
+            "Resolve-PublishedCommit.ps1",
+            Environment=PRODUCTION_ENVIRONMENT,
+            DefinitionId=DEFINITION,
+            Branch="refs/heads/main",
+            PublishingCommit=commit,
+            RepositoryRoot=repo,
+            **{"RunId": 100, **parameters},
+        )
+
     def _history(self):
         """A repository where `older` was committed before `newer`."""
         repo = self.work / "repo"
@@ -739,6 +1106,7 @@ class ApprovalScriptsTest(unittest.TestCase):
                     Branch="refs/heads/main",
                     PublishingCommit=publishing,
                     RepositoryRoot=repo,
+                    RunId=100,
                 )
                 self.assertEqual(done.returncode, code, done.stdout + done.stderr)
 
@@ -933,7 +1301,8 @@ class ReleaseGateWiringTest(unittest.TestCase):
         step = self.publish[check]
         self.assertNotIn("condition", step)
         self.assertIn("ExpectedCommit = '$(comparedWithCommit)'", step["powershell"])
-        self.assertIn('PublishingCommit = "$(Build.SourceVersion)"', step["powershell"])
+        self.assertIn('-PublishingCommit "$(Build.SourceVersion)"', step["powershell"])
+        self.assertIn("-RunId $(Build.BuildId)", step["powershell"])
         own = next(step for step in self.publish if step.get("checkout") == "self")
         self.assertEqual(own["fetchDepth"], 0, "the order needs the whole history")
         lookup = self._step(self.validate, "Find the commit that was last published")["name"]
@@ -946,6 +1315,35 @@ class ReleaseGateWiringTest(unittest.TestCase):
             "$[ stageDependencies.Validate.GovernanceApprovalGate.outputs"
             f"['{lookup}.publishedCommit'] ]",
         )
+
+    def test_the_upload_can_be_found_and_means_that_the_gate_let_it_through(self):
+        """Earlier runs are looked up by the names of this stage and this step."""
+        self.assertIn(PUBLISH_STAGE, self.stages)
+        names = self._names(self.publish)
+        self.assertEqual((names.count(GATE_STEP), names.count(UPLOAD_STEP)), (1, 1))
+        upload = names.index(UPLOAD_STEP)
+        self.assertEqual(names.index(GATE_STEP), upload - 1)
+        self.assertNotIn("condition", self.publish[upload])
+        self.assertNotIn("condition", self.publish[upload - 1])
+        for step in self.publish[:upload]:
+            with self.subTest(step=step.get("displayName")):
+                self.assertNotIn("continueOnError", step)
+
+    def test_a_publish_that_failed_is_kept_as_long_as_one_that_did_not(self):
+        """Once it is deleted, nothing can say whether its upload went through."""
+        lease = self._step(self.publish, "templates/retain-run.yml")
+        self.assertEqual(lease["parameters"]["condition"], "always()")
+        template = yaml.safe_load(
+            (REPO_ROOT / "azure-pipelines/templates/retain-run.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(template["steps"][0]["condition"], "${{ parameters.condition }}")
+        defaults = {item["name"]: item.get("default") for item in template["parameters"]}
+        self.assertEqual(defaults["condition"], "succeeded()")
+
+    def test_publishes_take_turns(self):
+        """Two at once would each miss the other's upload, and both continue the same
+        register. `sequential`, because the default drops every run but the latest."""
+        self.assertEqual(self.stages["Publish"]["lockBehavior"], "sequential")
 
     def test_the_gate_and_the_register_are_given_both_answers(self):
         gate = self._step(self.publish, "Enforce the approval this build is publishing under")
@@ -1225,7 +1623,7 @@ class ReRunTest(unittest.TestCase):
 
     def test_a_second_attempt_does_not_reuse_an_artifact_name(self):
         """A run keeps the first attempt's artifacts. A clash would fail the job
-        after the upload, so the publish would never be recorded as one."""
+        after the upload, each time it is run again."""
         names = [
             step["inputs"]["artifact"] for step in (*self.publish, *self.record)
             if str(step.get("task", "")).startswith("PublishPipelineArtifact")

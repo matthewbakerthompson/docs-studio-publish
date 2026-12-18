@@ -566,7 +566,8 @@ stages:
             workingDirectory: $(toolchainRoot)
 
           # What a build of main is compared with: the commit that was last
-          # published, from the deployment history of the production environment.
+          # published, from the deployment history of the production environment. A
+          # deployment that failed counts too, once the gate had let its upload start.
           # Not the previous commit on main. A change that was merged and then
           # refused is on main too, and comparing with it would let the next pull
           # request carry that change out under its own "nothing changed".
@@ -1354,6 +1355,12 @@ stages:
   - stage: Publish
     displayName: Publish To Downstream Targets
     dependsOn: Validate
+    # One run at a time, in turn. Azure DevOps makes a lock for a stage that says
+    # this. A deployment can be read only once it has finished, so without the lock
+    # two runs could each miss the other's upload, and both would continue the same
+    # register. Not the default, `runLatest`, which drops the runs that are waiting,
+    # and with them an approved change that the latest run is not approved to publish.
+    lockBehavior: sequential
     condition: >-
       and(
         succeeded(),
@@ -1621,13 +1628,19 @@ stages:
                 # weeks later. An unchanged publish must still match exactly what it
                 # was compared with. An approved one only has to be no older than what
                 # is live, so two changes merged close together both go out, in order,
-                # and an old approval cannot put old content back.
+                # and an old approval cannot put old content back. Either may publish its
+                # own commit again, which is what re-running this job does when a step
+                # after the upload failed.
+                #
+                # Later runs look for this step and the next one by name, in this run's
+                # timeline. Once this one has passed, this commit counts as the last one
+                # published, whatever becomes of the rest of the job. Renaming either
+                # hides the earlier ones: see UPLOAD_STEP in
+                # docs_studio_publish/ado_deployments.py.
                 - powershell: |
                     $check = @{}
                     if ('$(publishNeedsApproval)' -eq 'false') {
                       $check = @{ ExpectedCommit = '$(comparedWithCommit)' }
-                    } else {
-                      $check = @{ PublishingCommit = "$(Build.SourceVersion)"; RepositoryRoot = "$(governanceRoot)" }
                     }
                     & "$(toolchainRoot)\scripts\approval\Resolve-PublishedCommit.ps1" `
                       -CollectionUri "$(System.TeamFoundationCollectionUri)" `
@@ -1636,6 +1649,9 @@ stages:
                       -DefinitionId $(System.DefinitionId) `
                       -Branch "$(Build.SourceBranch)" `
                       -WorkDir "$(Agent.TempDirectory)/published" `
+                      -PublishingCommit "$(Build.SourceVersion)" `
+                      -RunId $(Build.BuildId) `
+                      -RepositoryRoot "$(governanceRoot)" `
                       @check
                     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                   displayName: Check that nothing newer has been published
@@ -1664,7 +1680,7 @@ stages:
 
                 # Artifact names from here on carry the attempt. A run keeps what its
                 # first attempt published, so a re-run that used the same names would
-                # fail after the upload and go down as a publish that never happened.
+                # fail here and skip the steps that need it.
                 #
                 # The approval that authorized this publish, republished alongside
                 # the publish record, so one artifact set answers "what went out
@@ -1708,8 +1724,10 @@ stages:
                 # The register artifact is the fallback copy of the record while
                 # the durable archive is still a documented setup step rather
                 # than a live one, so this run is worth holding on to for the
-                # same reason a pull request run is.
+                # same reason a pull request run is. After a failure too. Its upload may
+                # have gone through, and only its timeline can tell the next publish so.
                 - template: templates/retain-run.yml
                   parameters:
                     context: Publish
                     daysValid: ${{ variables.evidenceLeaseDays }}
+                    condition: always()

@@ -36,11 +36,13 @@ from .ado_approval import (
     write_json,
 )
 from .ado_deployments import (
+    RunDetails,
     approved_run,
     confirm_approval,
-    confirm_run,
-    deployed_run_ids,
+    earlier_timelines,
     find_environment_id,
+    last_uploads,
+    upload_candidates,
 )
 from .approval import record_approval_decision
 from .errors import PublishError
@@ -156,25 +158,36 @@ def _cmd_environment_id(args: argparse.Namespace) -> int:
     return _emit({"environment_id": identifier}, as_json=args.json)
 
 
-def _cmd_last_deployed_run(args: argparse.Namespace) -> int:
-    """The newest successful deployment, or 0. Only the newest: an older one
-    describes content that has since been replaced."""
-    run_ids = deployed_run_ids(
+def _cmd_upload_candidates(args: argparse.Namespace) -> int:
+    run_ids = upload_candidates(
         merged_pages(args.records),
         environment_id=args.environment_id,
         definition_id=args.definition_id,
     )
-    return _emit({"run_id": run_ids[0] if run_ids else 0}, as_json=args.json)
+    return _emit({"run_ids": run_ids}, as_json=args.json)
 
 
-def _cmd_run_commit(args: argparse.Namespace) -> int:
-    run = confirm_run(
-        load_json(args.build),
-        run_id=args.run_id,
+def _cmd_earlier_timelines(args: argparse.Namespace) -> int:
+    return _emit({"timeline_ids": earlier_timelines(load_json(args.timeline))}, as_json=args.json)
+
+
+def _cmd_last_uploads(args: argparse.Namespace) -> int:
+    """Read `<runs-dir>/<run id>/build.json` and the `timeline*.json` beside it."""
+    runs = {
+        int(build.parent.name): RunDetails(
+            build=load_json(build),
+            timelines=[load_json(path) for path in sorted(build.parent.glob("timeline*.json"))],
+        )
+        for build in args.runs_dir.glob("*/build.json")
+    }
+    found = last_uploads(
+        merged_pages(args.records),
+        runs,
+        environment_id=args.environment_id,
         definition_id=args.definition_id,
         source_branch=args.branch,
     )
-    return _emit({"run_id": run.run_id, "commit": run.source_version}, as_json=args.json)
+    return _emit({"uploads": found}, as_json=args.json)
 
 
 def _approved_run(args: argparse.Namespace):
@@ -360,12 +373,19 @@ def build_parser() -> argparse.ArgumentParser:
     environment.add_argument("--json", action="store_true", help="Emit structured JSON")
     environment.set_defaults(func=_cmd_environment_id)
 
-    last_deployed = subparsers.add_parser(
-        "last-deployed-run",
-        help="Find the run that last deployed to an environment (0 when none has)",
+    candidates = subparsers.add_parser(
+        "upload-candidates",
+        help="List the runs one of which made the newest upload to an environment",
     )
-    run_commit = subparsers.add_parser(
-        "run-commit", help="Confirm a run's pipeline and branch, and print its commit"
+    attempts = subparsers.add_parser(
+        "earlier-timelines", help="List the timelines that hold a run's earlier attempts"
+    )
+    attempts.add_argument("--timeline", type=Path, required=True)
+    attempts.add_argument("--json", action="store_true", help="Emit structured JSON")
+    attempts.set_defaults(func=_cmd_earlier_timelines)
+    uploaded = subparsers.add_parser(
+        "last-uploads",
+        help="Name the commit of the newest upload, after any that may be newer still",
     )
     approved = subparsers.add_parser(
         "approved-run", help="Find the newest approved run of a pull request"
@@ -374,25 +394,24 @@ def build_parser() -> argparse.ArgumentParser:
         "confirm-approval",
         help="Write the approval of a pull request's run as Azure DevOps reports it",
     )
-    for command in (last_deployed, approved, confirm):
+    for command in (candidates, uploaded, approved, confirm):
         command.add_argument("--records", type=Path, nargs="+", required=True)
         command.add_argument("--environment-id", type=int, required=True)
     for command in (approved, confirm):
         command.add_argument("--builds", type=Path, nargs="+", required=True)
         command.add_argument("--pull-request-id", type=int, required=True)
-    for command in (last_deployed, run_commit, approved, confirm):
+    for command in (candidates, uploaded, approved, confirm):
         command.add_argument("--definition-id", type=int, required=True)
         command.add_argument("--json", action="store_true", help="Emit structured JSON")
-    run_commit.add_argument("--build", type=Path, required=True)
-    run_commit.add_argument("--run-id", type=int, required=True)
-    run_commit.add_argument("--branch", required=True)
+    uploaded.add_argument("--runs-dir", type=Path, required=True)
+    uploaded.add_argument("--branch", required=True)
     confirm.add_argument("--timeline", type=Path, required=True)
     confirm.add_argument("--approvals", type=Path, required=True)
     confirm.add_argument("--environment", required=True)
     confirm.add_argument("--stage", required=True)
     confirm.add_argument("--output", type=Path, required=True)
-    last_deployed.set_defaults(func=_cmd_last_deployed_run)
-    run_commit.set_defaults(func=_cmd_run_commit)
+    candidates.set_defaults(func=_cmd_upload_candidates)
+    uploaded.set_defaults(func=_cmd_last_uploads)
     approved.set_defaults(func=_cmd_approved_run)
     confirm.set_defaults(func=_cmd_confirm_approval)
 

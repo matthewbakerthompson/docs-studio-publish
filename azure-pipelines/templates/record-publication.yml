@@ -27,8 +27,8 @@
 # record 1 verifies. So two things here come from Azure DevOps and not from the
 # register: which run holds it, and which runs have deployed. A record names every
 # run the register says nothing about, and this run then ends with an error on it.
-# It does not fail. The content is live, and a failed deployment would leave an
-# older one counting as the last published, which the next release check reads.
+# It does not fail. The content is live and recorded, and running the job again
+# would not bring the missing record back.
 #
 # The steps run in one of two ways. With a register to continue, or the knowledge
 # that there is none, every step runs, after a refused publish too. Without that,
