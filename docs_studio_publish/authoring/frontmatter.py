@@ -141,7 +141,10 @@ def read(text: str) -> Tuple[Frontmatter | None, str, str]:
     second is the state a file is in after someone hand-edits it badly, and it
     has to arrive as a refusal rather than as a traceback.
     """
-    lead = len(text) - len(text.lstrip())
+    # A byte-order mark, as the parser drops it, counts as lead. It stays in
+    # `text`, so the offsets are offsets into the file and a write keeps it.
+    lead = 1 if text.startswith("\ufeff") else 0
+    lead += len(text[lead:]) - len(text[lead:].lstrip())
     if not text[lead:].startswith("---"):
         return None, NO_FRONTMATTER, "This file opens with no `---` frontmatter block."
 

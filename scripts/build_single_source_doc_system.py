@@ -1192,7 +1192,8 @@ def publish_source_documents(ctx: BuildContext, cfg: Dict[str, Any]) -> List[Pat
     published: List[Path] = []
     for source in collect_source_documents(cfg):
         target = ctx.docs_dir / source.name
-        write_text(target, resolve_outside_fences(ctx.template_engine, source.read_text(encoding="utf-8"),
+        # utf-8-sig: a byte-order mark is how the source was saved, not part of the document.
+        write_text(target, resolve_outside_fences(ctx.template_engine, source.read_text(encoding="utf-8-sig"),
                                                   source.parent))
         published.append(target)
     if published:

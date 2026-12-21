@@ -355,6 +355,9 @@ def derive_narrative(text: str, domain_standards: Sequence[str], facts: Facts) -
 
 
 def _read(path: Path) -> Tuple[str, str]:
+    """The file's text with `\\n` newlines, and the newline it was written with.
+    A byte-order mark stays in the text: the parse reads past it, and a
+    rewrite keeps it, as it keeps the line endings."""
     raw = path.read_bytes().decode("utf-8")
     return raw.replace("\r\n", "\n"), ("\r\n" if "\r\n" in raw else "\n")
 
