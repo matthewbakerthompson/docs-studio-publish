@@ -574,9 +574,10 @@ def set_field(record: Record, key: str, value: str) -> Optional[str]:
     """One of the record's own field lines set to `value`, every other byte
     kept: the frontmatter's `key:`, else the first `**Field**:` line whose
     label reads as `key`. What it said before, or None where the record
-    has no such line (none is added)."""
+    has no such line (none is added). A byte-order mark is one of the bytes
+    kept."""
     raw = record.source.read_bytes().decode("utf-8")
-    front = re.match(r"\A---\r?\n.*?\r?\n---[ \t]*\r?\n", raw, re.S)
+    front = re.match(r"\A\ufeff?---\r?\n.*?\r?\n---[ \t]*\r?\n", raw, re.S)
     if front:
         line = re.compile(r"^(%s:[ \t]*)([\"']?)([^\r\n]*?)\2([ \t]*\r?)$" % re.escape(key), re.M)
         m = line.search(front.group(0))

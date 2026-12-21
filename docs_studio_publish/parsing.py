@@ -39,13 +39,24 @@ from typing import Any, Dict, List, Tuple
 
 # -- frontmatter ---------------------------------------------------------
 
+#: The UTF-8 byte-order mark as text. Records are read as `utf-8-sig`, which
+#: drops it; text that still carries it (a writer that puts it back) is read
+#: past it.
+BOM = "\ufeff"
+
 
 def _parse_frontmatter(text: str) -> Tuple[Dict[str, Any], str]:
     """Extract YAML frontmatter and return (metadata_dict, body_text).
 
     Uses a minimal parser to avoid hard dependency on PyYAML at import time,
     but will prefer PyYAML if available for full YAML support.
+
+    A leading byte-order mark (U+FEFF, which Windows PowerShell 5.1's
+    `Set-Content -Encoding utf8` writes) is how the file was encoded, not what
+    it says, and is dropped: kept, it hid the frontmatter, and the record fell
+    out of everything that reads it here.
     """
+    text = text[1:] if text.startswith(BOM) else text
     stripped = text.lstrip()
     if not stripped.startswith("---"):
         return {}, text
@@ -194,7 +205,7 @@ def parse_principle_file(path: Path, *, root: Path) -> Dict[str, str] | None:
     filename prefix; a file offering neither is not a principle and is skipped
     rather than admitted with an empty id.
     """
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     meta, body = _parse_frontmatter(text)
     pid = meta.get("principle_id", "")
     if not pid:
@@ -235,7 +246,7 @@ def parse_principles_md(path: Path) -> List[Dict[str, str]]:
     individual principle files. It carries no `source_path`, because there is
     no file per principle to point at.
     """
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     lines = text.splitlines()
     out: List[Dict[str, str]] = []
     current_domain = ""
@@ -296,7 +307,7 @@ def parse_pattern_file(path: Path, *, root: Path) -> Dict[str, Any]:
     Patterns carry their metadata as a bold definition list rather than
     frontmatter, so everything is read by pattern-matching the body.
     """
-    t = path.read_text(encoding="utf-8")
+    t = path.read_text(encoding="utf-8-sig")
 
     def m1(rx: str) -> str:
         m = re.search(rx, t, flags=re.M)
@@ -378,7 +389,7 @@ def parse_standard_file(path: Path, *, root: Path) -> Dict[str, Any] | None:
     contributes only the `## Standard Statement` section, joined as prose and
     kept as individual items.
     """
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     meta, body = _parse_frontmatter(text)
     sid = meta.get("standard_id", "")
     if not sid:
