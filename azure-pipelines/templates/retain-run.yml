@@ -69,6 +69,11 @@ parameters:
     type: boolean
     default: false
 
+  # `always()` for a run that is worth keeping when it failed, too.
+  - name: condition
+    type: string
+    default: succeeded()
+
 steps:
   - powershell: |
       $ErrorActionPreference = "Stop"
@@ -149,6 +154,7 @@ steps:
       Write-Host "Retention lease held on run $(Build.BuildId) for ${{ parameters.context }}. $($held.Count) lease(s), latest valid until $until."
       Write-Host "This protects the pull-request-to-main evidence hand-off. It is not the records-retention answer: that is the publication register and the evidence archive."
     displayName: Retain this run's evidence (${{ parameters.context }})
+    condition: ${{ parameters.condition }}
     target:
       settableVariables: none
     env:

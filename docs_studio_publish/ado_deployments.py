@@ -5,12 +5,12 @@ wrote. A pull request can change the pipeline file it runs, so its run can write
 any file it likes, under the same artifact name. The publishing build therefore
 takes two facts from Azure DevOps rather than from that file:
 
-  * **Which commit was last published.** The newest successful deployment to the
-    production environment names a run, and the run names its commit. Comparing
-    this build with that commit decides whether an approval is needed at all.
-    "Last published" rather than "the previous commit on main", because a change
-    that was merged and refused is on `main` too, and the next pull request must
-    not carry it out under its own "nothing changed".
+  * **Which commit was last published.** The deployment history of the production
+    environment names the runs, each run's timeline says when its upload step ran,
+    and the run names its commit. Comparing this build with that commit decides
+    whether an approval is needed at all. "Last published" rather than "the previous
+    commit on main", because a change that was merged and refused is on `main` too,
+    and the next pull request must not carry it out under its own "nothing changed".
   * **Which run of this pull request was approved, and by whom.** The newest
     successful deployment to the approval environment by a run of this pull
     request. A run reaches that environment only once its checks have passed.
@@ -37,22 +37,32 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, NamedTuple, Sequence, Tuple
 
 from .ado_approval import (
     CONFIRMED_WITH_AZURE_DEVOPS,
+    TIMELINE_STAGE,
     EnvironmentApprovalError,
     find_stage_approval_id,
     parse_environment_approval,
+    timeline_records,
 )
 
 # A job that finished with a warning did deploy; the other results did not.
 DEPLOYED_RESULTS = frozenset({"succeeded", "succeededwithissues"})
 
+# The step that changes what is live, the last check before it, and their stage. Runs
+# of earlier releases are looked up by these names too, so a step that is renamed is no
+# longer found there.
+PUBLISH_STAGE = "Publish"
+GATE_STEP = "Check that nothing newer has been published"
+UPLOAD_STEP = "Publish document bundle to SharePoint"
+
 # What the Publish stage calls the register it keeps, stage attempt then job attempt.
 _REGISTER_ARTIFACT = re.compile(r"publication-register-(\d+)-(\d+)")
 
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
+_GUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 _TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(?:Z|\+00:00)?$")
 
 
@@ -64,6 +74,16 @@ class RunRecord:
     source_branch: str
     source_version: str
     requested_for: str
+
+
+class _Deployment(NamedTuple):
+    """One attempt to deploy to an environment, as its deployment record describes it."""
+
+    finished: Tuple[str, str]
+    run_id: int
+    result: str
+    started: Tuple[str, str] | None
+    stage: str
 
 
 def _items(payload: Any, what: str) -> List[Mapping[str, Any]]:
@@ -117,10 +137,11 @@ def find_environment_id(payload: Any, *, name: str) -> int:
 
 def _finished_deployments(
     payload: Any, *, environment_id: int, definition_id: int
-) -> List[Tuple[Tuple[str, str], int, str]]:
-    """This pipeline's deployments to the environment: when, by which run, and how it went.
+) -> List[_Deployment]:
+    """This pipeline's deployments to the environment, newest first.
 
-    A record with no finish time cannot be placed in order and is left out.
+    A record with no finish time cannot be placed in order and is left out. The
+    order records come back in is not documented, so they are sorted here.
     """
     found = []
     for record in _items(payload, "deployment records"):
@@ -132,23 +153,34 @@ def _finished_deployments(
             and _number(record.get("environmentId")) == environment_id
             and _nested_id(record, "definition") == definition_id
         ):
-            found.append((finished, run_id, str(record.get("result") or "").casefold()))
-    return found
+            found.append(_Deployment(
+                finished=finished,
+                run_id=run_id,
+                result=str(record.get("result") or "").casefold(),
+                started=_instant(record.get("startTime")),
+                stage=str(record.get("stageName") or "").casefold(),
+            ))
+    return sorted(found, key=lambda item: (item.finished, item.run_id), reverse=True)
 
 
-def _newest_first(deployments: Sequence[Tuple[Tuple[str, str], int, str]]) -> List[int]:
-    """The order records come back in is not documented, so they are sorted here."""
-    return list(dict.fromkeys(run_id for _, run_id, _ in sorted(deployments, reverse=True)))
+def _deployments_that_ran(payload: Any, **of: int) -> List[_Deployment]:
+    """Those that finished, however they ended, and were not passed over."""
+    return [item for item in _finished_deployments(payload, **of) if item.result != "skipped"]
+
+
+def _run_ids(deployments: Sequence[_Deployment]) -> List[int]:
+    """Each run once, in the order given."""
+    return list(dict.fromkeys(deployment.run_id for deployment in deployments))
 
 
 def deployed_run_ids(payload: Any, *, environment_id: int, definition_id: int) -> List[int]:
     """Runs of this pipeline that deployed to the environment, newest first."""
-    return _newest_first([
+    return _run_ids([
         deployment
         for deployment in _finished_deployments(
             payload, environment_id=environment_id, definition_id=definition_id
         )
-        if deployment[2] in DEPLOYED_RESULTS
+        if deployment.result in DEPLOYED_RESULTS
     ])
 
 
@@ -162,15 +194,185 @@ def deployment_history(
     newest one. `published` says whether any attempt succeeded, which none can do
     without having recorded the publish.
     """
-    ran = [
-        deployment
-        for deployment in _finished_deployments(
-            payload, environment_id=environment_id, definition_id=definition_id
-        )
-        if deployment[2] != "skipped"
+    ran = _deployments_that_ran(
+        payload, environment_id=environment_id, definition_id=definition_id
+    )
+    published = {item.run_id for item in ran if item.result in DEPLOYED_RESULTS}
+    return [{"run_id": run_id, "published": run_id in published} for run_id in _run_ids(ran)]
+
+
+def upload_candidates(payload: Any, *, environment_id: int, definition_id: int) -> List[int]:
+    """The runs one of which made the newest upload, newest deployment first.
+
+    The newest deployment that succeeded did upload, after it started. One that
+    finished before then is older, so the search ends there.
+    """
+    ran = _deployments_that_ran(
+        payload, environment_id=environment_id, definition_id=definition_id
+    )
+    newest = next((item for item in ran if item.result in DEPLOYED_RESULTS), None)
+    if newest is None:
+        return _run_ids(ran)
+    since = newest.started or newest.finished
+    return _run_ids([item for item in ran if item is newest or item.finished > since])
+
+
+def earlier_timelines(timeline: Any) -> List[str]:
+    """The timelines that hold a run's earlier attempts.
+
+    Re-running a stage replaces its records in the run's own timeline, and each
+    replaced attempt keeps a timeline of its own.
+    """
+    found = [
+        str(attempt.get("timelineId") or "")
+        for record in timeline_records(timeline)
+        for attempt in record.get("previousAttempts") or []
+        if isinstance(attempt, Mapping)
     ]
-    published = {run_id for _, run_id, result in ran if result in DEPLOYED_RESULTS}
-    return [{"run_id": run_id, "published": run_id in published} for run_id in _newest_first(ran)]
+    return [item for item in dict.fromkeys(found) if _GUID.fullmatch(item)]
+
+
+def _named(value: Any, *names: str) -> bool:
+    return str(value or "").strip().casefold() in {name.casefold() for name in names}
+
+
+def _upload_times(timeline: Any, *, deployed_by: Sequence[str]) -> List[Tuple[str, str]]:
+    """When the upload step ran, in the stage that deployed to the environment.
+
+    The step counts once the last check before it has passed, unless the agent passed
+    over it. What became of it does not matter. It uploads file by file, so one that
+    failed or was cancelled can have replaced some of them.
+
+    The check is what proves that the gate let this commit through. A start time does
+    not. When Azure DevOps ends a job itself, after its agent was lost say, every step
+    the job had not reached gets one, and `abandoned` as its result.
+
+    Both count in that stage only. Azure DevOps starts no step of a stage until the
+    checks on its environment have passed, so a step that ran there came from this
+    template. A step of the same name in another stage proves nothing.
+    """
+    records = timeline_records(timeline)
+    # The documentation does not say whether a deployment record's `stageName` is the
+    # stage's identifier or its display name. Every stage it could mean has to be the
+    # one that publishes, because two stages can share a display name.
+    deployed = [
+        record
+        for record in records
+        if record.get("type") == TIMELINE_STAGE
+        and any(_named(record.get(key), *deployed_by) for key in ("identifier", "name"))
+    ]
+    if not all(_named(record.get("identifier"), PUBLISH_STAGE) for record in deployed):
+        return []
+    stages = {str(record.get("id") or "").casefold() for record in deployed} - {""}
+    parents = {
+        str(record.get("id") or "").casefold(): str(record.get("parentId") or "").casefold()
+        for record in records
+    }
+
+    def in_stage(record: Mapping[str, Any]) -> bool:
+        above = str(record.get("parentId") or "").casefold()
+        for _ in parents:
+            if above in stages:
+                return True
+            above = parents.get(above, "")
+        return False
+
+    steps = [record for record in records if record.get("type") == "Task" and in_stage(record)]
+    let_through = {
+        record.get("parentId"): record
+        for record in steps
+        if _named(record.get("name"), GATE_STEP) and _named(record.get("result"), *DEPLOYED_RESULTS)
+    }
+    times = [
+        # The last write decides what is live. One that was cut off may have no finish,
+        # and one whose agent was lost at once may have no start either.
+        _instant(record.get("finishTime"))
+        or _instant(record.get("startTime"))
+        or _instant(let_through[record.get("parentId")].get("finishTime"))
+        for record in steps
+        if _named(record.get("name"), UPLOAD_STEP)
+        and not _named(record.get("result"), "skipped")
+        and record.get("parentId") in let_through
+    ]
+    return [time for time in times if time]
+
+
+@dataclass(frozen=True)
+class RunDetails:
+    """What was fetched about a run: its build record, and the timeline of each attempt.
+
+    A deleted run keeps its build record for a while and has no timeline.
+    """
+
+    build: Any
+    timelines: Sequence[Any]
+
+
+def last_uploads(
+    payload: Any,
+    runs: Mapping[int, RunDetails],
+    *,
+    environment_id: int,
+    definition_id: int,
+    source_branch: str,
+) -> List[Dict[str, Any]]:
+    """The newest upload, after any that may be newer still.
+
+    The result of the deployment does not decide it. The steps that record a publish
+    follow the upload in the same job, so a deployment can fail with its content
+    live. Neither does the order the deployments finished in, because one whose last
+    steps hang can finish after a newer publish.
+
+    An upload counts only where the gate let that commit through, so comparing the
+    next build with it lets nothing unapproved out.
+
+    A failed run that has been deleted may have uploaded, and nothing can say any
+    more. It is listed with `confirmed` false, and without a commit once its build
+    record is gone too. The list ends at the first upload that is certain.
+    """
+    deployments = _deployments_that_ran(
+        payload, environment_id=environment_id, definition_id=definition_id
+    )
+    found: List[Tuple[Tuple[str, str], int, str, bool]] = []
+    for run_id in upload_candidates(
+        payload, environment_id=environment_id, definition_id=definition_id
+    ):
+        own = [item for item in deployments if item.run_id == run_id]
+        succeeded = [item for item in own if item.result in DEPLOYED_RESULTS]
+        details = runs.get(run_id)
+        if details is None:
+            found.append((own[0].finished, run_id, "", False))
+            continue
+        try:
+            commit = confirm_run(
+                details.build,
+                run_id=run_id,
+                definition_id=definition_id,
+                source_branch=source_branch,
+            ).source_version
+        except EnvironmentApprovalError:
+            # A check that refuses a run fails its deployment, so any run can be here.
+            if succeeded:
+                raise
+            continue
+        times = [
+            time
+            for timeline in details.timelines
+            for time in _upload_times(timeline, deployed_by=[item.stage for item in own])
+        ]
+        if not times and succeeded:
+            times = [succeeded[0].finished]
+        if times:
+            found.append((max(times), run_id, commit, True))
+        elif not details.timelines:
+            found.append((own[0].finished, run_id, commit, False))
+
+    listed = []
+    for _, run_id, commit, confirmed in sorted(found, reverse=True):
+        listed.append({"run_id": run_id, "commit": commit, "confirmed": confirmed})
+        if confirmed:
+            break
+    return listed
 
 
 def confirm_run(

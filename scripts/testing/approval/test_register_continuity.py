@@ -373,8 +373,8 @@ class RegisterContinuityTest(unittest.TestCase):
     def test_a_restart_is_reported_once_and_does_not_fail_the_deployment(self):
         """The earlier run was deleted, and its register with it.
 
-        The content is live and recorded. A failed deployment would leave an older
-        one counting as the last published, and let older content go out over it.
+        The content is live and recorded, and running the job again would not bring
+        the missing record back.
         """
         self._ran(10, deployed="succeeded")
         self.world["builds"] = [item for item in self.world["builds"] if item["id"] != 10]

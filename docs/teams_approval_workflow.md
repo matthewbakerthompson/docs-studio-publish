@@ -307,15 +307,28 @@ changed, and the refused change would go out with it. Compared with what was las
 published, it needs an approval it does not have.
 
 The cost: while an approved change is still publishing, or after its publish
-failed, the next merge is refused as well. To recover, get the first one
-published. Then start a **new run** of this pipeline on `main` for the next one.
-Re-running its failed stage is not enough, because that keeps the answer
+stopped before the upload, the next merge is refused as well. To recover, get the
+first one published. Then start a **new run** of this pipeline on `main` for the
+next one. Re-running its failed stage is not enough, because that keeps the answer
 `Validate` reached before.
+
+### What counts as published
+
+A commit counts once the last check before its upload has let it through, even if
+the run fails after that. The steps that record the publish come after the upload in
+the same job, so Azure DevOps can call a deployment failed while its content is live.
+The build therefore reads the timeline of each recent run in the deployment history,
+and takes the newest upload it finds there
+([decision 0011](decisions/0011-an-upload-that-started-counts-as-published.md)).
 
 Just before the upload, the build asks again what was last published. An unchanged
 publish stops if that has moved. An approved one stops if something newer is
-already live, so re-running an old run cannot put its content back. To go back on
-purpose, revert the change through a pull request.
+already live, so re-running an old run cannot put its content back. Either may
+publish its own commit again, so a job that failed after its upload can be re-run.
+To go back on purpose, revert the change through a pull request.
+
+Publishes run one at a time, in turn. The `Publish` stage sets
+`lockBehavior: sequential` for this.
 
 ### A direct push to main fails closed
 
@@ -419,10 +432,21 @@ things that remain true even when it confirms them:
   is merged. Without a required review of the pipeline file, one that still extends
   the template can do the same by swapping the toolchain or setting a variable the
   steps inherit.
-- **The check before the upload leaves a short gap.** Two runs that publish within
-  the same minute or so could still finish in the wrong order.
-- **The order of two commits needs main's history.** If `main` is rewritten so that
-  the last published commit is gone, the order is not checked.
+- **The check before the upload relies on publishes taking turns.** A run cannot see
+  the upload of another run that has not finished yet. The lock on the `Publish` stage
+  keeps two from running at once, and no run of this pipeline has confirmed that yet
+  ([`setup_checklist.md`](setup_checklist.md#42-create-the-docs-studio-production-environment)
+  4.2 says how to check).
+- **A failed publish is recognized by the names of its stage and steps.** Microsoft's
+  reference does not say whether a deployment record's `stageName` is the stage's
+  identifier or its display name, so either is accepted. If it is neither, a publish
+  that failed after its upload is passed over.
+- **A failed run that was deleted leaves a question.** Nothing can say whether it
+  uploaded, so the next publish needs an approval. The retention lease on every publish
+  run keeps this rare.
+- **The order of two commits needs main's history.** If `main` is rewritten, so that
+  neither commit comes before the other, the run with the higher number counts as the
+  newer one.
 - **`actualApprover.uniqueName` can be absent for some identity types**, notably
   service principals and certain guest accounts. The code falls back to the object
   id, and the gate will then report `approver_identity_unresolved` and refuse. That
