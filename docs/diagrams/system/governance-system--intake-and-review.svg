@@ -35,13 +35,13 @@
 <text x="1921.1" y="388.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Copies attachment, sets permissions</text>
 </g>
 <g class="edge" data-id="e3::SYS-FLOW-CREATED::SYS-INTAKE-PIPE">
-<title>Queues copy</title>
+<title>Requests copy</title>
 <path d="M1495.2 318 L1835.94 318" fill="none" stroke="#7b8798" stroke-width="1.6"/>
 <path d="M1839.46 318 L1829.89 322.79 L1829.89 313.21 Z" fill="#7b8798"/>
 </g>
 <g class="edge-label" data-edge="e3::SYS-FLOW-CREATED::SYS-INTAKE-PIPE">
-<rect x="1614.53" y="324.5" width="66.75" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
-<text x="1647.9" y="336.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Queues copy</text>
+<rect x="1610.25" y="324.5" width="75.31" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
+<text x="1647.9" y="336.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Requests copy</text>
 </g>
 <g class="edge" data-id="e4::SYS-SUBMISSIONS::SYS-FLOW-ACTIONS">
 <title>Item action</title>
@@ -53,13 +53,13 @@
 <text x="1201.3" y="266.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Item action</text>
 </g>
 <g class="edge" data-id="e5::SYS-FLOW-ACTIONS::SYS-INTAKE-PIPE">
-<title>Queues check, draw</title>
+<title>Requests check, draw</title>
 <path d="M1495.2 258 L1756.6 258 A10 10 0 0 1 1766.6 268 L1766.6 287 A10 10 0 0 0 1776.6 297 L1835.94 297" fill="none" stroke="#7b8798" stroke-width="1.6"/>
 <path d="M1839.46 297 L1829.89 301.79 L1829.89 292.21 Z" fill="#7b8798"/>
 </g>
 <g class="edge-label" data-edge="e5::SYS-FLOW-ACTIONS::SYS-INTAKE-PIPE">
-<rect x="1597.69" y="264.5" width="100.42" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
-<text x="1647.9" y="276.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Queues check, draw</text>
+<rect x="1593.41" y="264.5" width="108.98" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
+<text x="1647.9" y="276.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Requests check, draw</text>
 </g>
 <g class="edge" data-id="e6::SYS-FLOW-ROUND::SYS-TEAMS">
 <title>Approval to each editor</title>
@@ -71,13 +71,13 @@
 <text x="1647.9" y="217.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Approval to each editor</text>
 </g>
 <g class="edge" data-id="e7::SYS-FLOW-ROUND::SYS-INTAKE-PIPE">
-<title>Queues log, prepare</title>
+<title>Requests log, prepare</title>
 <path d="M1501.2 167 L1515.7 167 A1.5 1.5 0 0 0 1517.2 165.5 L1517.2 165.5 A1.5 1.5 0 0 1 1518.7 164 L1786.6 164 A10 10 0 0 1 1796.6 174 L1796.6 266 A10 10 0 0 0 1806.6 276 L1835.94 276" fill="none" stroke="#7b8798" stroke-width="1.6"/>
 <path d="M1839.46 276 L1829.89 280.79 L1829.89 271.21 Z" fill="#7b8798"/>
 </g>
 <g class="edge-label" data-edge="e7::SYS-FLOW-ROUND::SYS-INTAKE-PIPE">
-<rect x="1598.18" y="170.5" width="99.44" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
-<text x="1647.9" y="182.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Queues log, prepare</text>
+<rect x="1593.9" y="170.5" width="108" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
+<text x="1647.9" y="182.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Requests log, prepare</text>
 </g>
 <g class="edge" data-id="e8::SYS-SUBMISSIONS::SYS-FLOW-NOTICES">
 <title>Status changed</title>
@@ -116,13 +116,13 @@
 <text x="1647.9" y="428.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Re-issued approvals, reminders</text>
 </g>
 <g class="edge" data-id="e12::SYS-INTAKE-PIPE::SYS-INTAKE-CMDS">
-<title>intake run --step</title>
+<title>intake run</title>
 <path d="M2009.46 305 L2042.1 305 A3.5 3.5 0 0 0 2045.6 301.5 L2045.6 301.5 A3.5 3.5 0 0 1 2049.1 298 L2395.48 298" fill="none" stroke="#7b8798" stroke-width="1.6"/>
 <path d="M2399 298 L2389.43 302.79 L2389.43 293.21 Z" fill="#7b8798"/>
 </g>
 <g class="edge-label" data-edge="e12::SYS-INTAKE-PIPE::SYS-INTAKE-CMDS">
-<rect x="2163.04" y="304.5" width="84.53" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
-<text x="2205.3" y="316.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">intake run --step</text>
+<rect x="2178.82" y="304.5" width="52.97" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
+<text x="2205.3" y="316.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">intake run</text>
 </g>
 <g class="edge" data-id="e13::SYS-INTAKE-PIPE::SYS-SUBFILES">
 <title>Word copy, drawings, clean copy, review log</title>
@@ -242,13 +242,13 @@
 <text x="1647.9" y="511.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">Approve when an approver wrote it</text>
 </g>
 <g class="edge" data-id="e26::SYS-INTAKE-PIPE::DA-APPROVALS">
-<title>checked, prepared rows</title>
+<title>takes requests, adds results</title>
 <path d="M2009.46 289 L2045.6 289 A10 10 0 0 0 2055.6 279 L2055.6 273 A10 10 0 0 1 2065.6 263 L2373 263 A10 10 0 0 0 2383 253 L2383 231.24 A6.24 6.24 0 0 1 2389.24 225 L2395.48 225" fill="none" stroke="#7b8798" stroke-width="1.6"/>
 <path d="M2399 225 L2389.43 229.78 L2389.43 220.22 Z" fill="#7b8798"/>
 </g>
 <g class="edge-label" data-edge="e26::SYS-INTAKE-PIPE::DA-APPROVALS">
-<rect x="2146.56" y="269.5" width="117.48" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
-<text x="2205.3" y="281.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">checked, prepared rows</text>
+<rect x="2136.53" y="269.5" width="137.55" height="16" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#cdd5e1" stroke-width="1"/>
+<text x="2205.3" y="281.05" font-size="10" font-weight="500" fill="#3f4a5c" text-anchor="middle">takes requests, adds results</text>
 </g>
 <g class="edge" data-id="e27::SYS-FLOW-ACTIONS::DA-APPROVALS">
 <title>ea_check row</title>
