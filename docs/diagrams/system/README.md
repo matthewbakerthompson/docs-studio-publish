@@ -147,9 +147,7 @@ crosses its cylinder.
 - The pipeline's Publish stage uploads only the SharePoint document bundle
   and the publication register. Backstage entities, the OSCAL and AuditBoard
   exports and the HTML site are pipeline artifacts for those systems to
-  import. SharePoint site pages are published from the CLI. Section 5.2 of
-  the governance repository's operating guide says Publish also covers
-  Backstage and the GRC exports.
+  import. SharePoint site pages are published from the CLI.
 - Terrane importing policies and controls from the index is on Terrane's
   `governance/register-reconciled` branch. process-studio reading the
   registers is on its `governance-register-complete` branch. Neither is
