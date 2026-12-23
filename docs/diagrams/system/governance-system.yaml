@@ -16,8 +16,8 @@
 # unmerged branch says "(branch)" in its label.
 #
 # The approval environment is a system because approvers act on it. The
-# production environment is a technology service: it only gates the
-# Publish stage.
+# production environment is a technology service: nobody acts on it. It
+# limits what the Publish stage may run, and keeps its history.
 #
 # The intake's Approvals list and the Submissions list's Status column are
 # data assets, not systems. Flows and pipelines both read and write them, and
@@ -354,7 +354,11 @@ tech_services:
   - tech_service_id: TS-PROD-ENV
     name: Production environment
     product: Azure DevOps
-    description: docs-studio-production. main branch only, no approvals check.
+    description: >-
+      docs-studio-production. Branch control (main and the toolchain's
+      release tag) and the Required template check; no approvals check. Its
+      deployment history records what was last published, so it must not be
+      deleted and recreated.
   - tech_service_id: TS-VARGROUPS
     name: Variable groups
     product: Azure DevOps
