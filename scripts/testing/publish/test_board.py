@@ -20,7 +20,7 @@ from docs_studio_publish.governance_repo import load_manifest
 from docs_studio_publish.record_governance import RecordGovernance
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from governance_corpus import source_root  # noqa: E402
+from governance_corpus import make_adoptable, source_root  # noqa: E402
 
 ROOT = source_root()
 TODAY = dt.date.today().isoformat()
@@ -79,6 +79,7 @@ class SignoffRegisterTest(unittest.TestCase):
     def test_a_change_to_what_the_decision_moves_keeps_it(self):
         """Its status and review dates are what a decision moves, so adopting it
         on the board's word does not void the approval that adopted it."""
+        make_adoptable(self.root, self.doc)
         self.record(adopt=True)
         self.assertIn("status: Adopted", self.doc.read_text(encoding="utf-8"))
         self.assertEqual(self.state()["state"], "approved")

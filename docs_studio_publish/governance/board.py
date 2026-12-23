@@ -111,34 +111,55 @@ def index_report(root: Path, *, check: bool) -> Dict[str, object]:
 # -- the board's decisions --------------------------------------------------------
 
 
-def record_errors(root: Path) -> List[Finding]:
+def record_errors(root: Path, adopting: str = "") -> List[Finding]:
     """The errors this toolchain's quality gate finds in each record, which a
     board does not sign off over (a missing sign-off aside: that is what the
-    decision gives)."""
+    decision gives).
+
+    The gate holds a record to the adoption bar only once it is in force. The
+    record named by `adopting` is about to be, so what stands between it and
+    adoption counts as its errors too: `--adopt` never puts in force what the
+    next build refuses."""
     from ..authoring.corpus import load_config as load_build_config, parse_sources
     from ..lifecycle import GovernancePolicy
-    from ..quality import evaluate_model_quality
+    from ..quality import entity_adoption_gaps, evaluate_model_quality
 
     cfg = load_build_config(Path(root))
     model = parse_sources(Path(root), cfg)
     policy = GovernancePolicy.from_mapping(cfg.get("governance"))
     report = evaluate_model_quality(model, policy)
-    return [Finding(f.code, "error", f.entity_id, f.message) for f in report.errors
-            if f.code not in ("adopted_signoff_missing", "signoff_missing")]
+    found = [(f.code, f.entity_id, f.message) for f in report.errors]
+    found += [(gap["code"], row["entity_id"], gap["message"]) for row in entity_adoption_gaps(model, policy)
+              if row["entity_id"] == adopting for gap in row["reasons"]]
+    # One already in force has the same gaps from both.
+    return [Finding(code, "error", rid, message) for code, rid, message in dict.fromkeys(found)
+            if code not in ("adopted_signoff_missing", "signoff_missing")]
 
 
 def _check_adoption(state: Board, record_id: str, reference: str) -> None:
-    """Under rules that ask for an adoption review, ARB adopts the text its
+    """The sign-offs the rules ask for before the board's own cover the text it
+    adopts. Under rules that ask for an adoption review, that is the text its
     submission's reviewer approved: a baseline text whose entry carries the
     adoption review, or one a live adoption_review sign-off on this reference
     covers."""
+    from .signoffs import SignoffError
+
+    if record_id not in state.digests:
+        return
+    needed = state.config.approval.needed_kinds("Adopted")
+    if "adoption_review" in needed:
+        _check_reviewed_text(state, record_id, reference)
+    standing = state.standings[record_id]
+    missing = [k for k in needed if k != "board" and k not in standing.kinds and k not in standing.baseline_kinds]
+    if missing:
+        raise SignoffError("%s cannot be adopted before the sign-offs its rules ask for cover its present text "
+                           "(governance.yaml approval.require); missing: %s" % (record_id, ", ".join(missing)))
+
+
+def _check_reviewed_text(state: Board, record_id: str, reference: str) -> None:
     from .signoffs import SignoffError, _covering
 
-    if "adoption_review" not in state.config.approval.needed_kinds("Adopted"):
-        return
-    digest = state.digests.get(record_id)
-    if digest is None:
-        return
+    digest = state.digests[record_id]
     if "adoption_review" in state.standings[record_id].baseline_kinds:
         return
     on = dt.date.fromisoformat(state.date)
@@ -187,7 +208,7 @@ def signoff_report(root: Path, action: str, target: str = "", *, date: Optional[
             if adopt and kind != "board":
                 return {"ok": False, "exit_code": 2, "report": [
                     "error: --adopt goes with a board sign-off, not with %s: only the board adopts a record" % kind]}
-            state = prepare(root, date, record_errors(root))
+            state = prepare(root, date, record_errors(root, adopting=target if adopt else ""))
             if adopt:
                 _check_adoption(state, target, reference)
             s = record_signoff(state, target, decision, board, by.split(","), decided, reference, evidence,

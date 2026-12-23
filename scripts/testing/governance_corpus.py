@@ -67,6 +67,19 @@ def require_corpus() -> None:
         )
 
 
+def make_adoptable(root: Path, doc: Path) -> None:
+    """Give a copy what the repository as shipped leaves to the organization
+    and a record in force needs: the organization's name, and the record's
+    review dates. Neither moves the text a sign-off is bound to."""
+    manifest = root / "governance.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("<YOUR_ORG>", "Example Financial"),
+                        encoding="utf-8")
+    text = doc.read_text(encoding="utf-8")
+    dated = text.replace("\nstatus: ", "\neffective_date: 2027-01-04\nnext_review_date: 2028-01-04\nstatus: ", 1)
+    assert dated != text, f"{doc.name} has no status field to put the dates beside"
+    doc.write_text(dated, encoding="utf-8")
+
+
 def missing_root() -> Path:
     """A path that is never a governance repository, so a module whose corpus
     is missing still imports and its setUpModule can skip it."""
