@@ -624,6 +624,7 @@ what was installed.
 
 | Topic | Document |
 |---|---|
+| Editors and executives approving in SharePoint and Teams, and bringing both repositories into Azure Repos | [`intake/m365_approvals_setup.md`](intake/m365_approvals_setup.md) |
 | Entra app, secrets, troubleshooting a live publish | [`sharepoint_publish_runbook.md`](sharepoint_publish_runbook.md) |
 | Every tenant assumption, how to test it, and certificate rotation | [`sharepoint_tenant_verification.md`](sharepoint_tenant_verification.md) |
 | Why the permission ask is staged, and what could not be verified | [`sharepoint_site_publishing_research.md`](sharepoint_site_publishing_research.md) |

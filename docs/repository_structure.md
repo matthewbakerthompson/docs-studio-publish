@@ -18,6 +18,7 @@ scripts/
   approval/                 the PowerShell the pipeline's approval steps run
   tools/                    diagnostics; governance_checkout.py finds the governance repository
   testing/                  the test suite; governance_corpus.py gives content tests a copy of it
+docs/intake/                setting up approvals in SharePoint and Teams
 docs/diagrams/system/       pictures of the whole governance system: Terrane and Mermaid
                             sources, SVG and PNG; the same folder is in the governance repository
 docs/single_source/
