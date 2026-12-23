@@ -18,7 +18,9 @@ sequenceDiagram
   W->>SITE: Submits a Word file, or starts a change
   Note over SITE,IP: For a change, the pipeline puts a Word copy of the current<br/>version in the folder, Track Changes on. Diagrams are pictures.<br/>A record still in the baseline needs no sign-offs until this first change.
   W->>SITE: Send for review
-  FL-)IP: Queues check
+  FL->>AL: requested row: check
+  Note over AL,IP: No flow starts the pipeline.<br/>It looks for requests every<br/>15 minutes in working hours
+  IP->>AL: Takes the request
   IP->>AL: checked row
   opt Check fails
     FL-)W: With writer, with the report
@@ -26,7 +28,7 @@ sequenceDiagram
   opt A sketch or a replaced picture
     FL-)EA: With EA for drawing
     EA->>SITE: Draws it in Mermaid (drawings/), Drawings done
-    FL-)IP: Queues draw
+    FL->>AL: requested row: draw
     IP->>SITE: Diagram into the Word file, source hidden in the picture
     IP->>AL: checked row (check runs again)
   end
@@ -40,7 +42,7 @@ sequenceDiagram
       W->>SITE: Revises the file, sends it for review
     end
   end
-  FL-)IP: Queues prepare
+  FL->>AL: requested row: prepare
   IP->>REPO: Draft PR on intake/#lt;id#gt;: clean copy, comparison
   IP->>AL: prepared row
   EA->>REPO: Technical check of the draft PR
@@ -56,7 +58,7 @@ sequenceDiagram
   else SVP approves
     SVP->>FL: Approve
     FL->>AL: adoption_review row
-    FL-)IP: Queues land
+    FL->>AL: requested row: land
     IP->>REPO: Editors' and SVP's sign-offs, review log
     Note over IP,REPO: A submission covering several records gets<br/>one decision and a sign-off for each record
   end

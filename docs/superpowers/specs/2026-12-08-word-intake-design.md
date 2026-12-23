@@ -1,7 +1,8 @@
 # Word intake and review for standards and patterns: design
 
-Status: draft for approval, 2026-12-09. Revision 2: review and approval move
-into SharePoint and Teams.
+Status: approved 2026-12-09, at revision 2 (review and approval move into
+SharePoint and Teams). Revision 3, 2026-12-23: the intake pipeline looks for
+work on a schedule, instead of being started by the flows.
 Repositories: `docs-studio-publish` (the toolchain, where the code goes) and
 `architecture-governance-method` (the governance content, which gains a
 pipeline file, settings and two Word templates).
@@ -41,10 +42,10 @@ From revision 1 (earlier on 2026-12-08), still standing:
 - A submission is a **standard or a pattern**, as a Word file: a **new**
   record or a **change** to an existing one.
 - The front door is a **SharePoint page**.
-- **Approach A**: Power Automate starts an Azure DevOps intake pipeline. The
-  pipeline fetches the file from SharePoint, converts and checks it, writes
-  to the repository, and writes the status back. Power Automate handles
-  people: approvals and notices.
+- **Approach A**: an Azure DevOps intake pipeline fetches the file from
+  SharePoint, converts and checks it, writes to the repository, and writes
+  the status back. Power Automate handles people: approvals and notices.
+  Revision 3 changes what starts the pipeline.
 - **Page option 1**: a SharePoint list, one row per submission, submitted
   through the list's own new-item form, opened from a button on the page. The
   list is also the tracker. A Power Apps form can replace the list form later
@@ -99,14 +100,20 @@ Revision 2:
   fill in every record, as they do today. Approvals do not cover them, so
   changing them breaks no approval.
 
+Revision 3 (2026-12-23):
+
+- **The intake pipeline runs on a schedule**, every 15 minutes, and looks in
+  SharePoint for work. The flows were going to start it through the Azure
+  DevOps connector, which needs a Power Automate Premium licence. The other
+  choice was one service account with that licence (3.5).
+
 ## 3. Approaches
 
 ### 3.1 How a submission reaches the repository
 
-- **A. The pipeline fetches it (chosen).** A flow starts an Azure DevOps
-  pipeline with the submission number. The pipeline reads the file through
-  Microsoft Graph, converts it with the toolchain, and writes to the
-  repository. Only the pinned toolchain writes governance, and nothing in it
+- **A. The pipeline fetches it (chosen).** An Azure DevOps pipeline finds
+  the submission on its schedule, reads the file through Microsoft Graph,
+  converts it with the toolchain, and writes to the repository. Only the pinned toolchain writes governance, and nothing in it
   depends on the repository's host.
 - **B. The flow pushes the Word file into the repository.** This needs no
   extra SharePoint permission. But a flow edited in the portal would write to
@@ -148,6 +155,21 @@ Revision 2:
   edits, and a changed link can change the meaning.
 - **C. Every change takes the full route.** Nothing to build, but a typo
   would need both editors, the SVP and ARB.
+
+### 3.5 What starts the pipeline (revision 3)
+
+- **A. A schedule (chosen).** A flow leaves a request in the Approvals list,
+  and the pipeline looks for requests every 15 minutes. This needs no
+  Premium licence, and nothing in Power Automate can start a pipeline. A
+  step can wait up to 15 minutes, and runs that find nothing still use agent
+  time (section 5).
+- **B. One licensed service account.** An automated flow, owned by an
+  account with a Premium licence, starts the pipeline through the Azure
+  DevOps connector. Steps start at once. There is a licence to pay for, and
+  an account with rights in both systems to look after.
+- Dropped outright: the connector inside the item actions. A flow a person
+  runs from a row uses that person's licence, so every writer would need
+  Premium.
 
 ## 4. Goals, non-goals, anti-goals
 
@@ -196,8 +218,8 @@ Anti-goals (a failure even if it works):
 
 - **Hosting is deferred.** The governance repository may be on Azure Repos or
   GitHub (`platform.yaml`, `repository.host`). Azure DevOps runs the
-  pipelines either way. The flows talk only to SharePoint, Teams, Outlook and
-  Azure DevOps pipelines, so they do not change with the host. The
+  pipelines either way. The flows talk only to SharePoint, Teams and
+  Outlook, so they do not change with the host. The
   toolchain's pull-request code must handle both hosts, as
   `docs_studio_publish/platform.py` already does when resolving pull
   requests.
@@ -211,10 +233,21 @@ Anti-goals (a failure even if it works):
   items and drive files, never list-item attachments, which Graph does not
   expose.
 - **Licensing.** The flows use only standard connectors: SharePoint
-  (including the "For a selected item" trigger), Approvals, Microsoft Teams,
-  Office 365 Outlook and Azure DevOps. They avoid the "When an HTTP request is
+  (including the "For a selected item" trigger), Approvals, Microsoft Teams
+  and Office 365 Outlook. They avoid the
+  [Azure DevOps connector](https://learn.microsoft.com/en-us/connectors/visualstudioteamservices/),
+  which Microsoft lists as Premium, and the "When an HTTP request is
   received" trigger, which needs a premium licence. Confirm these connectors'
   licensing in the tenant before building.
+- **Scheduled runs and agent time.** Azure Pipelines allows
+  [about 1,000 scheduled runs of a pipeline a week](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/scheduled-triggers);
+  one every 15 minutes, day and night, is 672. Every run uses agent time,
+  even when it finds nothing to do. Microsoft's
+  [free tier of hosted agents](https://learn.microsoft.com/en-us/azure/devops/pipelines/licensing/concurrent-jobs)
+  is 1,800 minutes a month, and the governance pipeline draws on it too.
+  Running day and night is about 2,900 runs a month, which would use it up
+  even at a minute each. Twelve hours each weekday is about 1,050. A paid
+  hosted job has no monthly limit.
 - **Power Automate's time limits.** A flow run stops after 30 days, and an
   approval waiting longer than that times out. Rounds can run long, so no
   flow waits across a round. Each step is a short flow started by an event,
@@ -287,6 +320,9 @@ Land (pipeline): write the editors' and the SVP's sign-offs into the branch
 ARB approves at its meeting → an EA dev records it with `signoff record --board ARB --reference <submission> ... --adopt`
   (on the held branch for a change; on branch intake/<id>-arb for a Proposed record) → Adopted → published
 ```
+
+Each pipeline step starts at the next scheduled run after it is asked for,
+up to 15 minutes later in the pipeline's running hours (6.8).
 
 ARB's sign-off names the submission it approves. `--adopt` refuses unless
 the record's present text is that submission's approved text, directly or
@@ -515,16 +551,16 @@ it writes the same record and report. It needs no network.
 
 | Status | Set by | Means | Who is told |
 |---|---|---|---|
-| Making copy | Flow, on a new Change or Minor change row | The pipeline is exporting the current version | No one |
+| Making copy | Flow, on a new Change or Minor change row | Waiting for the next pipeline run, or being exported from the current version | No one |
 | With writer | Flow or pipeline | The file is with the writer: new, sent back by an editor, the EA dev or the SVP, or failing the check. The notice says why | Writer |
-| Checking | Pipeline | Converting and checking | No one |
+| Checking | Flow | Waiting for the next pipeline run, or being converted and checked | No one |
 | With EA for drawing | Pipeline | The file has a sketch or a replaced picture for an EA dev to draw in Mermaid before the editors see it | EA channel, writer |
 | In editorial review | Flow | Round n is out with both editors | Editors (Teams approval), writer |
 | With an editor | Flow | A minor change is out with the editors; the first answer counts | Editors, writer |
-| Preparing | Pipeline | Converting the approved version and building the clean copy | No one |
+| Preparing | Flow | Waiting for the next pipeline run, or converting the approved version and building the clean copy | No one |
 | EA check | Pipeline | The draft pull request is open for an EA dev | EA channel (Teams card) |
 | With SVP | Flow | The adoption review is out | SVP (Teams approval), writer |
-| Landing | Pipeline | Writing the sign-offs | No one |
+| Landing | Flow | Waiting for the next pipeline run, or writing the sign-offs | No one |
 | Ready to merge | Pipeline | The pull request is ready for an EA dev | EA channel |
 | Awaiting ARB | Pipeline, or Publish stage on merge | The SVP approved. A new or Proposed record is merged and published as Proposed, or a change to an in-force record is held unmerged | Writer, EA channel |
 | Published | Publish stage | A minor change, merged and published | Writer |
@@ -640,12 +676,15 @@ sign-off. A `governance-signoff/2` file is matched only against the new
 full-text fingerprint, and a format 1 file only against the old digest.
 
 **Where approvals live: the Approvals list.** A second SharePoint list,
-`<Submission approvals>`, is append-only. It has one row per decision or
-pipeline result:
+`<Submission approvals>`, is append-only. It has one row per decision, per
+request to the pipeline, and per pipeline result:
 
 - the submission and the record;
-- the kind: `checked`, `editorial`, `ea_check`, `prepared`,
-  `adoption_review` or `minor`;
+- the kind:
+  - a decision: `editorial`, `ea_check`, `adoption_review` or `minor`;
+  - a request: `requested`, with the step asked for;
+  - a result: `checked`, `prepared`, `done` or `failed`, with the request it
+    answers;
 - the person and their decision, with comments;
 - the time;
 - the file version that was approved;
@@ -656,10 +695,14 @@ Only the flows' service account and the pipeline's identity can write to it.
 Everyone else can read it.
 
 The Status column on the Submissions list is for people to read, and
-nothing decides on it. Each flow decides what to do next from the Approvals
-list. For example, the SVP's approval is requested only when the list holds
+nothing decides on it. The flows and the pipeline decide what to do next from
+the Approvals list. For example, the SVP's approval is requested only when the list holds
 both editors' approvals of the current text, a `prepared` result and a
 passed `ea_check`.
+
+**A request is not an approval.** It only names the step to run next.
+`prepare` and `land` read the decisions themselves from the list, and refuse
+when the approvals they need are not there.
 
 **An approval stands for the text as it was when it was given.** The flow
 records the file's version at the moment each editor answers. When Prepare
@@ -700,20 +743,54 @@ sign-offs cover every change.
 
 `azure-pipelines/governance-intake.yml` in the toolchain, extended by
 `pipelines/azure-pipelines.intake.yml` in the governance repository. It has
-no CI or pull-request trigger. Flows start it with the queue-time variables
-`INTAKE_SUBMISSION_ID` and `INTAKE_STEP`. Each step is `intake run --step
-<step>`, so the logic is tested Python, not pipeline script. Every step
-checks out the governance repository and the pinned toolchain, and installs
-as Validate does, without the Node and PDF tool chains except where noted.
+no CI or pull-request trigger, and no flow starts it. It runs on a schedule,
+every 15 minutes, and an EA dev can run it by hand when something cannot
+wait. The logic is `intake run`, so it is tested Python, not pipeline script.
 
-| Step | Started when | Does |
+**How it finds work.** When a step is needed, a flow appends a `requested`
+row to the Approvals list with the submission, the step and the file version
+it is for. Each run takes the requests that no result answers yet, oldest
+first. After each one it appends the row that answers it: `checked` for
+`check` and `draw`, `prepared` for `prepare`, `done` for `copy`, `log` and
+`land`, or `failed` with the reason.
+
+- The request names the file version because the writer may have started
+  revising by the time the pipeline reads it. `log` reads the version the
+  round ended on, not the newest.
+- One failed request does not stop the others. It sets the status to Failed
+  and is not tried again by itself. An EA dev tries it again with a run by
+  hand that names the request (`intake run --request <row>`).
+- A run that dies before it answers a request leaves it open, and the next
+  run takes it. Doing a step twice is harmless (section 7, decision 8).
+
+**A run with nothing to do stops early.** The first stage only reads the
+list. The second starts only when a request is open. It checks out the
+governance repository and the pinned toolchain, and installs as Validate
+does, without the Node and PDF tool chains except where noted.
+
+**One run works at a time.** The second stage takes an
+[exclusive lock](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals#exclusive-lock)
+with `lockBehavior: runLatest`: a run that finds another one working waits,
+and only the newest waiting run goes on. It reads the list again once it has
+the lock. The schedule's `batch` setting cannot do this. It has no effect
+when `always` is on, and `always` has to be on because most runs follow no
+commit.
+
+**The schedule is in the governance repository's file,** because Azure
+Pipelines does not read schedules from a template. Its times are in UTC and
+cannot come from a variable, so each organization sets its running hours in
+that line. It ships as every 15 minutes in working hours on weekdays. A
+request made outside those hours waits for the next working morning. An
+organization with paid agent capacity can run it day and night (section 5).
+
+| Step | Asked for when | Does |
 |---|---|---|
 | `copy` | A Change or Minor change row is created | Exports the current record to Word (stamp, Record details, Track Changes on) into the folder; status With writer |
 | `check` | The writer sends for review | Reads the newest file version through Graph. Stops if its hash equals the last check's. Converts, then runs `derive`, `index` and the quality gate in a scratch working tree. For a minor change, compares the requirements fingerprint with the current record's. Writes the report, adds to the review log, and appends a `checked` row (pass or fail, fingerprints, version) |
 | `draw` | An EA dev marks the drawings done | Renders the EA dev's Mermaid files from `Submission files/<id>/drawings/`, puts each into the Word file in place of its sketch with the source attached, then runs `check` again |
 | `log` | A round ends | Adds that version's comments and tracked changes to the review log; saves approved versions to `approved/` |
-| `prepare` | Both editors approved | Converts each approved version and requires the same text from each (else that editor is asked again). Sets the next major version. Commits to `intake/<id>` (from `main`, or onto the held branch). Builds the clean copy (Word and PDF, with the PDF tool chain) and, for a change, the comparison. Opens a draft pull request. Appends a `prepared` row. Status EA check |
-| `land` | The SVP approved, or an editor approved a minor change | Checks the branch head is the prepared commit (for a minor change, it prepares first, setting the next minor version). Runs `intake collect`. Sets Proposed for a new record. Marks the pull request ready, or leaves it a draft and sets Awaiting ARB for a change to an in-force record |
+| `prepare` | Both editors approved | Reads both approvals from the Approvals list, and refuses without them. Converts each approved version and requires the same text from each (else that editor is asked again). Sets the next major version. Commits to `intake/<id>` (from `main`, or onto the held branch). Builds the clean copy (Word and PDF, with the PDF tool chain) and, for a change, the comparison. Opens a draft pull request. Appends a `prepared` row. Status EA check |
+| `land` | The SVP approved, or an editor approved a minor change | Reads that approval from the Approvals list, and refuses without it. Checks the branch head is the prepared commit (for a minor change, it prepares first, setting the next minor version). Runs `intake collect`. Sets Proposed for a new record. Marks the pull request ready, or leaves it a draft and sets Awaiting ARB for a change to an in-force record |
 
 - Commits name the writer as author (from Created by) and the build identity
   as committer.
@@ -736,14 +813,18 @@ Credentials:
 
 ### 6.9 The flows, by job
 
+To ask for a pipeline step, a flow appends a `requested` row to the Approvals
+list and sets the status that goes with the step (6.6, 6.8).
+
 1. **Submission created.** For a new submission, copies the attachment to
    `Submission files/<id>/` and links it as the working file. For a change or
-   minor change, queues `copy`. Either way, it sets the folder's
-   permissions. If the record already has an open submission, it sets
+   minor change, asks for `copy`. For an EA dev's own change, where the
+   folder is already filled, asks for `check`. In each case it sets the
+   folder's permissions. If the record already has an open submission, it sets
    Waiting instead.
-2. **Item actions** (For a selected item). Send for review queues `check`.
+2. **Item actions** (For a selected item). Send for review asks for `check`.
    Withdraw closes the submission. Pass EA check appends an `ea_check` row.
-   Drawings done queues `draw`. Send back records the EA dev's comments and
+   Drawings done asks for `draw`. Send back records the EA dev's comments and
    sets With writer. Close rejects the submission. Each action checks the
    person's role.
 3. **Editorial round.** Starts on a passing `checked` row for a full-route
@@ -752,16 +833,16 @@ Credentials:
      file and the report. Each approval offers "Approve" and "Send back" and
      says that approving accepts every tracked change left in the file.
    - Records each answer, with the file version, in the Approvals list.
-   - A send-back ends the round: it cancels the other approval, queues
+   - A send-back ends the round: it cancels the other approval, asks for
      `log`, and sets With writer.
-   - When both editors approve, it queues `log` and then `prepare`.
+   - When both editors approve, it asks for `log` and then `prepare`.
 4. **SVP review.** Starts on an `ea_check` pass. Sends the SVP, or the
    stand-in, a Teams approval with the clean copy, the comparison and the
    review log. The choices are Approve, Send back and Reject. Approve
-   queues `land`; Send back sets With writer; Reject sets Rejected.
+   asks for `land`; Send back sets With writer; Reject sets Rejected.
 5. **Minor approval.** Starts on a passing `checked` row for a minor change.
    Sends one approval to both editors, and the first answer counts. An
-   editor who wrote the submission is left out.
+   editor who wrote the submission is left out. An approval asks for `land`.
 6. **Notices.** Start on a status change. They email the writer and post a
    card to the EA Teams channel for the statuses marked in 6.6. A card
    informs; it has no approve button.
@@ -799,6 +880,9 @@ The tenant and client come from the existing `publishing.sharepoint` block.
 The roles are set here, under governance, and the approval stage verifies
 against these values. The flows use the same values.
 
+The intake pipeline's running hours are not here. They are in its own file
+(6.8).
+
 ## 7. Decisions inside the design
 
 1. **The working copy is where the change was written.** That is the Word
@@ -820,7 +904,7 @@ against these values. The flows use the same values.
    stay in SharePoint. The review log (text) is committed with the
    sign-offs, so the commentary survives SharePoint retention.
 8. **The pipeline is idempotent.** It compares file hashes and fingerprints,
-   and does nothing when there is nothing new. A flow that fires too often is
+   and does nothing when there is nothing new. A step asked for twice is
    harmless.
 9. **The system decides what counts as minor**, by comparing requirements
    fingerprints, not by anyone's judgement.
@@ -831,6 +915,9 @@ against these values. The flows use the same values.
 12. **Existing approvals stand.** Records approved under the existing
     process are exempt until their first change, against a fingerprint
     baseline written once.
+13. **The pipeline looks for work; nothing calls it.** Requests wait in the
+    Approvals list, so one made while the pipeline is down, or outside its
+    hours, is not lost.
 
 ## 8. Testing
 
@@ -872,6 +959,15 @@ against these values. The flows use the same values.
   - a sign-off with no row behind it.
 - **Pipeline steps.** Each step runs against a fake Graph and a fake
   repository host, for both hosts.
+- **Finding work.** Against a fake Approvals list:
+  - open requests are taken oldest first, and an answered one is not taken
+    again;
+  - a failed request does not stop the next one, and is taken again only
+    when a run names it;
+  - a request left open by a run that died is taken by the next run;
+  - `log` reads the version its request names when the file has a newer one;
+  - `prepare` and `land` refuse a request with no approvals behind it;
+  - with no open request, nothing is checked out or installed.
 - **Flows.** A written test script, run in a test site, for each route:
   - a new record;
   - a change with two editorial rounds and an SVP send-back;
@@ -907,6 +1003,9 @@ against these values. The flows use the same values.
   5. the flows.
 - The identity the pull-request check uses to read the Approvals list. It
   should be its own, read-only.
+- How many times a request is taken when its run keeps dying, before it is
+  marked failed.
+- How `intake request` asks for a check on the rounds after the first.
 - Edge cases:
   - a held branch that picks up a shared-block change when it is rebased:
     no rebased text may land without an approval covering it, so it needs

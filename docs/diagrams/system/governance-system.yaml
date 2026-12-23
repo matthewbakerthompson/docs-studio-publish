@@ -160,8 +160,9 @@ systems:
     provider: Azure DevOps
     component_type: workflow-service
     description: >
-      pipelines/azure-pipelines.intake.yml, queued by the flows. Steps copy,
-      check, draw, log, prepare, land.
+      pipelines/azure-pipelines.intake.yml. Runs every 15 minutes in working
+      hours and takes the requests the flows leave in the Approvals list.
+      Steps copy, check, draw, log, prepare, land.
   - system_id: SYS-SP-LIBRARY
     name: SharePoint document library
     provider: Microsoft SharePoint
@@ -430,23 +431,23 @@ interfaces:
   - {interface_id: INT-CREATED-FILES, source_system_id: SYS-FLOW-CREATED, target_system_id: SYS-SUBFILES,
      name: "Copies attachment, sets permissions", status: Planned, integration_style: Event}
   - {interface_id: INT-CREATED-PIPE, source_system_id: SYS-FLOW-CREATED, target_system_id: SYS-INTAKE-PIPE,
-     name: Queues copy, status: Planned, integration_style: Event}
+     name: "Requests copy", status: Planned, integration_style: Batch}
   - {interface_id: INT-LIST-ACTIONS, source_system_id: SYS-SUBMISSIONS, target_system_id: SYS-FLOW-ACTIONS,
      name: Item action, status: Planned, integration_style: Event}
   - {interface_id: INT-ACTIONS-PIPE, source_system_id: SYS-FLOW-ACTIONS, target_system_id: SYS-INTAKE-PIPE,
-     name: "Queues check, draw", status: Planned, integration_style: Event}
+     name: "Requests check, draw", status: Planned, integration_style: Batch}
   - {interface_id: INT-ROUND-TEAMS, source_system_id: SYS-FLOW-ROUND, target_system_id: SYS-TEAMS,
      name: Approval to each editor, status: Planned, integration_style: Event}
   - {interface_id: INT-ROUND-PIPE, source_system_id: SYS-FLOW-ROUND, target_system_id: SYS-INTAKE-PIPE,
-     name: "Queues log, prepare", status: Planned, integration_style: Event}
+     name: "Requests log, prepare", status: Planned, integration_style: Batch}
   - {interface_id: INT-SVP-TEAMS, source_system_id: SYS-FLOW-SVP, target_system_id: SYS-TEAMS,
      name: Approval to the SVP, status: Planned, integration_style: Event}
   - {interface_id: INT-SVP-PIPE, source_system_id: SYS-FLOW-SVP, target_system_id: SYS-INTAKE-PIPE,
-     name: Queues land, status: Planned, integration_style: Event}
+     name: Requests land, status: Planned, integration_style: Batch}
   - {interface_id: INT-MINOR-TEAMS, source_system_id: SYS-FLOW-MINOR, target_system_id: SYS-TEAMS,
      name: "One approval, first answer counts", status: Planned, integration_style: Event}
   - {interface_id: INT-MINOR-PIPE, source_system_id: SYS-FLOW-MINOR, target_system_id: SYS-INTAKE-PIPE,
-     name: Queues land, status: Planned, integration_style: Event}
+     name: Requests land, status: Planned, integration_style: Batch}
   - {interface_id: INT-LIST-NOTICES, source_system_id: SYS-SUBMISSIONS, target_system_id: SYS-FLOW-NOTICES,
      name: Status changed, status: Planned, integration_style: Event}
   - {interface_id: INT-NOTICES-OUTLOOK, source_system_id: SYS-FLOW-NOTICES, target_system_id: SYS-OUTLOOK,
@@ -456,7 +457,7 @@ interfaces:
   - {interface_id: INT-DAILY-TEAMS, source_system_id: SYS-FLOW-DAILY, target_system_id: SYS-TEAMS,
      name: "Re-issued approvals, reminders", status: Planned, integration_style: Batch}
   - {interface_id: INT-PIPE-CMDS, source_system_id: SYS-INTAKE-PIPE, target_system_id: SYS-INTAKE-CMDS,
-     name: intake run --step, status: Planned, integration_style: Event}
+     name: intake run, status: Planned, integration_style: Event}
   - {interface_id: INT-PIPE-FILES, source_system_id: SYS-INTAKE-PIPE, target_system_id: SYS-SUBFILES,
      name: "Word copy, drawings, clean copy, review log", status: Planned, integration_style: Event}
   - {interface_id: INT-PIPE-REPO, source_system_id: SYS-INTAKE-PIPE, target_system_id: SYS-GOV-REPO,
@@ -497,7 +498,7 @@ relations:
     - {system_id: SYS-PIPELINE, data_asset_id: DA-PUBREG, operation: append}
     - {system_id: SYS-PIPELINE, data_asset_id: DA-APPROVALS, operation: Verifies sign-offs (Graph)}
     - {system_id: SYS-PIPELINE, data_asset_id: DA-SUB-STATUS, operation: "Published, Adopted"}
-    - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-APPROVALS, operation: "checked, prepared rows"}
+    - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-APPROVALS, operation: "takes requests, adds results"}
     - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-SUB-STATUS, operation: write}
     - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-SIGNOFFS, operation: write (collect)}
     - {system_id: SYS-INTAKE-PIPE, data_asset_id: DA-REVIEWS, operation: write (collect)}

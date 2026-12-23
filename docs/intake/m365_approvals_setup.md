@@ -870,10 +870,8 @@ replaces:**
 | A second person checking the evidence links | Plan 4 checks each sign-off against the approvals list |
 | The Azure DevOps approval on every governed change | Plan 4 asks only when no recorded approval covers the change |
 
-The design has its flows start the pipeline through the Azure DevOps connector,
-which it lists as standard. Microsoft now lists it as Premium, so plan 3 has to
-settle that first: either the pipeline checks the list on a schedule, or one
-licensed account starts it.
+The planned pipeline looks in SharePoint for work every 15 minutes, so the
+flows still need no Azure DevOps connector and no Premium licence.
 
 The lists, the libraries and the people's part of the flows are meant to carry
 over, with changes. The design records one row per person in the approvals

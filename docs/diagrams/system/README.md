@@ -81,6 +81,9 @@ this folder. These two commands draw the full route; run the same two with
 - Amber ellipse: person or role. Indigo box: system. Green barrel: file,
   list or register. Orange slanted box: platform setting or identity.
 - Dashed border: planned.
+- "Requests" on a line from a flow to the intake pipeline: the flow leaves a
+  row in the Approvals list, and the pipeline takes it at its next run, up to
+  15 minutes later. No flow starts the pipeline.
 - "(branch)" in a label: built on a branch that is not merged.
 - Angle brackets, such as `<APPROVER_GROUP>`: a value the organization
   supplies.
@@ -175,6 +178,7 @@ crosses its cylinder.
 - docs-studio-publish `feature/location-neutral-config` at `ce4cc7a`.
 - The Word intake design: `docs/superpowers/specs/2026-12-08-word-intake-design.md`
   in docs-studio-publish, `feature/word-intake` at `58f8aa4`, after its
-  builder review. Sections 6.1, 6.2, 6.4, 6.6, 6.7, 6.8 and 6.9.
+  builder review. Sections 6.1, 6.2, 6.4, 6.6, 6.7, 6.8 and 6.9. What starts
+  the intake pipeline is from revision 3, 2026-12-23.
 - Terrane 1.4.0; Terrane `governance/register-reconciled` at `10242b8d`.
 - process-studio `governance-register-complete` at `1ac3db3`.

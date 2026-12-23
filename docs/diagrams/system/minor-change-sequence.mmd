@@ -15,7 +15,9 @@ sequenceDiagram
   W->>SITE: Start a change, marked Minor
   Note over SITE,IP: The pipeline puts a Word copy of the current<br/>version in the folder, Track Changes on
   W->>SITE: Send for review
-  FL-)IP: Queues check
+  FL->>AL: requested row: check
+  Note over AL,IP: No flow starts the pipeline.<br/>It looks for requests every<br/>15 minutes in working hours
+  IP->>AL: Takes the request
   IP->>IP: Compares the requirements fingerprint with the record's
   alt Requirements changed, or the record is still in the baseline
     IP-)W: Moved to the full route, with the part that changed
@@ -24,7 +26,7 @@ sequenceDiagram
     FL-)ED: One Teams approval, sent to both editors
     ED->>FL: Approves (the first answer counts)
     FL->>AL: minor row
-    FL-)IP: Queues land
+    FL->>AL: requested row: land
     IP->>REPO: v1.0 to v1.1, minor sign-off, PR
     Note right of REPO: The record keeps its status
     REPO->>GP: Validate, GovernanceApproval verifies
