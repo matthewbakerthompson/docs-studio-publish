@@ -438,8 +438,20 @@ quality gate fails on it with `signoff_register_invalid`, naming the file.
 #### The `--adopt` check
 
 `--adopt` goes with a board approval only; with any other kind it is refused.
-Under the mapping form, when `Adopted` needs `adoption_review`,
-`signoff record ... --adopt` checks the text before it writes anything.
+`signoff record ... --adopt` checks the record before it writes anything. If a
+check fails it says why, writes no sign-off and leaves the status as it was.
+
+**The adoption bar,** under both forms. The record must already meet what the
+build holds a record in force to: a named organization, a real owner, its
+governance blocks, evidence and verification, requirement ids, a severity,
+`effective_date` and `next_review_date`, and no value left unfilled. The
+organization's name and the two dates can be filled in after the other
+sign-offs without voiding them. A decision recorded without `--adopt` is not
+held to this bar.
+
+**The other sign-offs,** under the mapping form. Every kind `Adopted` needs,
+other than the board's own, must cover the record's present text. When
+`adoption_review` is one of them:
 
 - It adopts a baseline record whose text is unchanged and whose entry carries
   the adoption review (it was baselined at a status whose rules include
@@ -449,11 +461,9 @@ Under the mapping form, when `Adopted` needs `adoption_review`,
   sign-off with that same reference must cover the record's present text,
   directly or through minor sign-offs.
 
-If neither holds it refuses, writes no sign-off and leaves the status as it
-was. It says the present text is not the text its submission was approved on,
-and that the later submission goes to the board. The text ARB adopts is the
-text the submission's reviewer approved. Under the list form `--adopt` is
-unchecked, as before.
+If neither holds it says the present text is not the text its submission was
+approved on, and that the later submission goes to the board. The text ARB
+adopts is the text the submission's reviewer approved.
 
 ---
 

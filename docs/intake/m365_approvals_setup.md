@@ -798,9 +798,10 @@ python -m docs_studio_publish.cli signoff record SEC-03 --governance-root . --de
 `--adopt` refuses if the text is not what the SVP approved under that
 reference. Open the pull request, and set the row to Adopted when it has merged.
 The operating guide's section 4.2 lists everything else a record in force needs,
-such as your organization's name in `governance.yaml`. The first time a record is
-adopted, `--adopt` does not check that list. The build does, and refuses the
-record until everything is there.
+such as your organization's name in `governance.yaml`. If anything on that list is
+missing, `--adopt` says what, and records nothing. Fix it and run the same
+command again. If the fix changes the owner or the text, it needs new approvals
+first.
 
 ### 6.5 Record a minor change
 

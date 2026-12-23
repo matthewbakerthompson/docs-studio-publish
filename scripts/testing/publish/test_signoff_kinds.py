@@ -22,7 +22,7 @@ from docs_studio_publish.governance_repo import load_manifest
 from docs_studio_publish.record_governance import RecordGovernance
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from governance_corpus import source_root  # noqa: E402
+from governance_corpus import make_adoptable, source_root  # noqa: E402
 
 ROOT = source_root()
 TODAY = dt.date.today().isoformat()
@@ -417,6 +417,7 @@ class SignoffKindsTest(unittest.TestCase):
         refused = signoff_report(self.root, "record", "AI-07", adopt=True, **dict(self.ARGS, reference="SUB-99"))
         self.assertEqual(refused["exit_code"], 1)
         self.assertIn("not the text its submission SUB-99", refused["report"][-1])
+        make_adoptable(self.root, self.doc)
         self.record(adopt=True, reference="SUB-12")
         self.assertIn("status: Adopted", self.doc.read_text(encoding="utf-8"))
 
@@ -450,6 +451,7 @@ class SignoffKindsTest(unittest.TestCase):
         self.set_status("AI-07", "Draft", "Proposed")
         signoff_report(self.root, "baseline")
         self.assertEqual(self.state()["kinds"], ["adoption_review", "editorial"])
+        make_adoptable(self.root, self.doc)
         self.record(adopt=True, reference="ARB-2026-12 item 4")
         self.assertEqual(self.state()["kinds"], ["adoption_review", "board", "editorial"])
 
@@ -584,8 +586,47 @@ class SignoffKindsTest(unittest.TestCase):
         self.assertEqual(state["kinds"], [])
         self.assertEqual(state["state"], "revoked")
 
-    def test_adopt_under_the_list_form_is_unchanged(self):
+    def test_adopt_under_the_list_form_needs_no_adoption_review(self):
+        make_adoptable(self.root, self.doc)
         self.record(adopt=True)   # the copy's governance.yaml keeps require: [Adopted, Deprecated]
+
+    def adopt_refused(self, **options):
+        """What `--adopt` says when it refuses, having written nothing."""
+        index = self.root / "index/governance.v1.json"
+        before = self.signoff_files(), self.doc.read_bytes(), index.read_bytes()
+        report = signoff_report(self.root, "record", "AI-07", adopt=True, **dict(self.ARGS, **options))
+        self.assertEqual(report["exit_code"], 1, report["report"])
+        self.assertEqual((self.signoff_files(), self.doc.read_bytes(), index.read_bytes()), before)
+        return report["report"][-1]
+
+    def test_adopt_refuses_a_record_the_build_would_refuse_in_force(self):
+        """The first adoption, of a record not in force yet: the repository as
+        shipped names no organization, and AI-07 states no review dates."""
+        said = self.adopt_refused()
+        self.assertIn("still names its organization <YOUR_ORG>", said)
+        self.assertIn("states no effective date or next review date", said)
+
+    def test_a_board_decision_without_adopt_is_not_held_to_the_adoption_bar(self):
+        self.record()
+        self.assertIn("\nstatus: Draft\n", self.doc.read_text(encoding="utf-8"))
+
+    def test_what_adopt_accepts_the_quality_gate_accepts(self):
+        make_adoptable(self.root, self.doc)
+        self.record(adopt=True)
+        self.assertEqual(self.gate_codes("AI-07"), set())
+
+    def test_adopt_refuses_while_another_required_kind_is_missing(self):
+        self.use_mapped_rules()
+        make_adoptable(self.root, self.doc)
+        self.record(kind="adoption_review", reference="SUB-12")
+        self.assertIn("missing: editorial", self.adopt_refused(reference="SUB-12"))
+        self.record(kind="editorial", reference="SUB-12")
+        self.record(adopt=True, reference="SUB-12")
+        self.assertEqual(self.gate_codes("AI-07"), set())
+
+    def test_adopting_a_record_in_force_again_names_each_gap_once(self):
+        self.set_status("AI-07", "Draft", "Adopted")
+        self.assertEqual(self.adopt_refused().count("states no effective date"), 1)
 
     def test_a_malformed_baseline_is_reported_and_exempts_nothing(self):
         digest = prepare(self.root, TODAY).digests["AI-07"]

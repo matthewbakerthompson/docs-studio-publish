@@ -178,7 +178,8 @@ def _build_parser() -> argparse.ArgumentParser:
     signoff.add_argument("--conditions", default="", help="the board's conditions, separated by semicolons")
     signoff.add_argument("--expires", default="", help="the date the approval lapses, YYYY-MM-DD")
     signoff.add_argument("--adopt", action="store_true",
-                         help="set the record's status to Adopted with the approval; a board sign-off only")
+                         help="set the record's status to Adopted with the approval; a board sign-off only, "
+                              "refused while the build would refuse the record in force")
     signoff.add_argument("--reason", default="", help="why it is revoked, or how the conditions were met")
     signoff.add_argument("--at", default=None, help="the instant it is recorded; now by default")
     signoff.add_argument("--json", action="store_true")
