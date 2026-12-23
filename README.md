@@ -33,6 +33,7 @@ this one reads it through that repository's `governance.yaml`. See
 - `docs/single_source/export_templates/export_toolchain.v1.json`: the pinned Pandoc and PDF-engine versions, covered by `presentation_sha256`.
 - `examples/doc_system_config.sample.json`: publish-settings sample for every target.
 - `docs/setup_checklist.md`: everything a human has to do in a portal before any of this works. **Start here for a new deployment.**
+- `docs/intake/m365_approvals_setup.md`: setting up editors' and executives' approvals in SharePoint and Teams, by hand, until the Word intake is built. Also how to bring both repositories into Azure Repos.
 - `docs/sharepoint_publish_runbook.md`: setup and operating runbook.
 - `docs/architecture.md`: architecture and data flow, with diagrams.
 - `docs/diagrams/system/`: pictures of the whole governance system, toolchain and governance repository together, including the planned Word intake. Drawn from a Terrane model and two Mermaid files; the same folder is in the governance repository.
